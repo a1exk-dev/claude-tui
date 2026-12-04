@@ -9,6 +9,7 @@
     "*.png"
   ],
   "words": [
+    "agentprobe",
     "agentskills",
     "Aliaksandr",
     "anomalyco",
@@ -19,6 +20,7 @@
     "authy",
     "authylocal",
     "autocompact",
+    "bgnamed",
     "blit",
     "bunfs",
     "buser",
@@ -128,6 +130,7 @@
     "SMIL",
     "Soria",
     "Spahr",
+    "statusline",
     "strikethrough",
     "styleable",
     "Supabase",

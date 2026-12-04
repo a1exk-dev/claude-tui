@@ -1,0 +1,46 @@
+{"t":"00:18:50","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"session.start","data":{}}
+{"t":"00:18:51","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[]}
+{"kind":"MARK","data":"P1 foreground"}
+{"t":"00:19:12","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.call","data":{"type":"web-fetch"}}
+{"t":"00:19:13","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.result","data":{"isError":true,"err":"\"Agent type 'web-fetch' not found. Available agents: claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup\""}}
+{"t":"00:19:14","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.call","data":{"type":"general-purpose"}}
+{"t":"00:19:15","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.result","data":{"status":"async_launched","agentId":"ac7d72c3d4dec02cc","canContinueAgent":true}}
+{"t":"00:19:16","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"ac7d72c3d4dec02cc","status":"running","type":"general-purpose"}]}
+{"t":"00:19:21","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"ac7d72c3d4dec02cc","status":"completed","type":"general-purpose"}]}
+{"t":"00:19:22","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.call","data":{"name":"probe","type":"general-purpose"}}
+{"t":"00:19:25","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.result","data":{"status":"async_launched","agentId":"ac87d8278fdc8228f","canContinueAgent":true}}
+{"t":"00:19:25","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"ac7d72c3d4dec02cc","status":"completed","type":"general-purpose"},{"id":"ac87d8278fdc8228f","status":"running","name":"probe","type":"general-purpose"}]}
+{"t":"00:19:31","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"ac7d72c3d4dec02cc","status":"completed","type":"general-purpose"},{"id":"ac87d8278fdc8228f","status":"idle","name":"probe","type":"general-purpose"}]}
+{"t":"00:19:52","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"ac87d8278fdc8228f","status":"idle","name":"probe","type":"general-purpose"}]}
+{"t":"00:20:02","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[]}
+{"kind":"MARK","data":"P2 background"}
+{"t":"00:20:55","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.call","data":{"bg":"true","type":"general-purpose"}}
+{"t":"00:20:55","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.call","data":{"name":"bgnamed","bg":"true","type":"general-purpose"}}
+{"t":"00:20:56","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.result","data":{"status":"async_launched","agentId":"a92255a8467631b2e","canContinueAgent":true}}
+{"t":"00:20:56","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.result","data":{"status":"async_launched","agentId":"a9d4e88a3e52165ee","canContinueAgent":true}}
+{"t":"00:20:56","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"a92255a8467631b2e","status":"running","type":"general-purpose"},{"id":"a9d4e88a3e52165ee","status":"running","name":"bgnamed","type":"general-purpose"}]}
+{"t":"00:20:58","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"a92255a8467631b2e","status":"completed","type":"general-purpose"},{"id":"a9d4e88a3e52165ee","status":"idle","name":"bgnamed","type":"general-purpose"}]}
+{"t":"00:21:30","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[]}
+{"kind":"MARK","data":"P3 launch sleeper then clear"}
+{"t":"00:22:58","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.call","data":{"bg":"true","type":"general-purpose"}}
+{"t":"00:22:59","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"agent.result","data":{"status":"async_launched","agentId":"a9a62db9eed5f0b3e","canContinueAgent":true}}
+{"t":"00:23:00","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"a9a62db9eed5f0b3e","status":"running","type":"general-purpose"}]}
+{"t":"00:23:08","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"notification","data":{"taskId":"a9a62db9eed5f0b3e","status":"completed","summary":"Agent \"Sleep then reply done\" is waiting on its own background work"}}
+{"t":"00:23:09","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"a9a62db9eed5f0b3e","status":"waiting","type":"general-purpose"}]}
+{"kind":"MARK","data":"P3 /clear now"}
+{"t":"00:23:21","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"session.end","data":{"reason":"clear"}}
+{"t":"00:23:21","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"list","data":[{"id":"a9a62db9eed5f0b3e","status":"waiting","type":"general-purpose"}]}
+{"t":"00:24:04","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"list","data":[{"id":"a9a62db9eed5f0b3e","status":"running","type":"general-purpose"}]}
+{"t":"00:24:07","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"list","data":[{"id":"a9a62db9eed5f0b3e","status":"completed","type":"general-purpose"}]}
+{"t":"00:24:38","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"list","data":[]}
+{"kind":"MARK","data":"P4 launch sleeper then resume"}
+{"t":"00:25:06","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"agent.call","data":{"bg":"true","type":"general-purpose"}}
+{"t":"00:25:06","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"agent.result","data":{"status":"async_launched","agentId":"a0d772cf3fcccd272","canContinueAgent":true}}
+{"t":"00:25:07","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"list","data":[{"id":"a0d772cf3fcccd272","status":"running","type":"general-purpose"}]}
+{"t":"00:25:12","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"list","data":[{"id":"a0d772cf3fcccd272","status":"completed","type":"general-purpose"}]}
+{"kind":"MARK","data":"P4 /resume now"}
+{"t":"00:25:30","sid":"562fe9fa-1704-4de0-b4df-fd7102dde22f","kind":"session.end","data":{"reason":"resume"}}
+{"t":"00:25:30","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[{"id":"a0d772cf3fcccd272","status":"completed","type":"general-purpose"}]}
+{"t":"00:25:43","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"list","data":[]}
+{"kind":"MARK","data":"done"}
+{"t":"00:27:19","sid":"1102dea2-45c6-4e03-98d5-8fe0d955d60d","kind":"session.end","data":{"reason":"other"}}

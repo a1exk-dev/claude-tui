@@ -1,0 +1,13 @@
+{"t":"00:31:53","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"session.start","data":{}}
+{"t":"00:31:54","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"list","data":[]}
+{"kind":"MARK","data":"F foreground"}
+{"t":"00:32:16","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"agent.call","data":{"bg":false,"type":"general-purpose"}}
+{"t":"00:32:16","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"list","data":[{"id":"a51cabfc677cfa83a","status":"running","type":"general-purpose"}]}
+{"t":"00:32:18","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"agent.result","data":{"status":"completed","agentId":"a51cabfc677cfa83a","canContinueAgent":true}}
+{"t":"00:32:18","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"list","data":[]}
+{"t":"00:32:23","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"agent.call","data":{"name":"probe","bg":false,"type":"general-purpose"}}
+{"t":"00:32:24","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"list","data":[{"id":"a764e1d35c3a5ee69","status":"running","name":"probe","type":"general-purpose"}]}
+{"t":"00:32:26","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"agent.result","data":{"status":"completed","agentId":"a764e1d35c3a5ee69","canContinueAgent":true}}
+{"t":"00:32:26","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"list","data":[]}
+{"kind":"MARK","data":"done"}
+{"t":"00:33:30","sid":"0407beb4-3ec3-4229-bdd3-e131cf0ccaea","kind":"session.end","data":{"reason":"other"}}

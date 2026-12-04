@@ -1,0 +1,39 @@
+{"t":"00:27:55","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"session.start","data":{}}
+{"t":"00:27:56","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[]}
+{"kind":"MARK","data":"F foreground"}
+{"t":"00:28:17","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.call","data":{"bg":"false","type":"general-purpose"}}
+{"t":"00:28:18","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.result","data":{"status":"async_launched","agentId":"a76a37cf4754b98cd","canContinueAgent":true}}
+{"t":"00:28:18","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"a76a37cf4754b98cd","status":"running","type":"general-purpose"}]}
+{"t":"00:28:20","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"queue","type":"user","origin":"engine","taskId":"a76a37cf4754b98cd","status":"completed","summary":"Agent \"First done reply\" finished"}}
+{"t":"00:28:20","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"a76a37cf4754b98cd","status":"completed","type":"general-purpose"}]}
+{"t":"00:28:21","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.call","data":{"name":"probe","bg":"false","type":"general-purpose"}}
+{"t":"00:28:22","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.result","data":{"status":"async_launched","agentId":"ade93b9938e9e7c9b","canContinueAgent":true}}
+{"t":"00:28:22","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"a76a37cf4754b98cd","status":"completed","type":"general-purpose"},{"id":"ade93b9938e9e7c9b","status":"running","name":"probe","type":"general-purpose"}]}
+{"t":"00:28:22","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"delivery.queued","data":{"taskId":"a76a37cf4754b98cd","status":"completed","summary":"Agent \"First done reply\" finished"}}
+{"t":"00:28:22","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"delivery","name":"queued_command","type":"attachment","origin":"task-notification","taskId":"a76a37cf4754b98cd","status":"completed","summary":"Agent \"First done reply\" finished"}}
+{"t":"00:28:22","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"queue","type":"user","origin":"engine","taskId":"a76a37cf4754b98cd","status":"completed","summary":"Agent \"First done reply\" finished"}}
+{"t":"00:28:24","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"queue","type":"user","origin":"engine","taskId":"ade93b9938e9e7c9b","status":"completed","summary":"Agent \"Second done reply\" finished"}}
+{"t":"00:28:24","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"a76a37cf4754b98cd","status":"completed","type":"general-purpose"},{"id":"ade93b9938e9e7c9b","status":"idle","name":"probe","type":"general-purpose"}]}
+{"t":"00:28:25","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.prompt","data":{"taskId":"ade93b9938e9e7c9b","status":"completed","summary":"Agent \"Second done reply\" finished"}}
+{"t":"00:28:25","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"prompt","type":"user","origin":"task-notification","taskId":"ade93b9938e9e7c9b","status":"completed","summary":"Agent \"Second done reply\" finished"}}
+{"t":"00:28:51","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"ade93b9938e9e7c9b","status":"idle","name":"probe","type":"general-purpose"}]}
+{"t":"00:28:55","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[]}
+{"kind":"MARK","data":"B background"}
+{"t":"00:29:35","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.call","data":{"bg":"true","type":"general-purpose"}}
+{"t":"00:29:35","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.call","data":{"name":"bgnamed","bg":"true","type":"general-purpose"}}
+{"t":"00:29:36","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.result","data":{"status":"async_launched","agentId":"aac926dd65e8685b8","canContinueAgent":true}}
+{"t":"00:29:36","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"agent.result","data":{"status":"async_launched","agentId":"a65dee344e7e874c0","canContinueAgent":true}}
+{"t":"00:29:36","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"aac926dd65e8685b8","status":"running","type":"general-purpose"},{"id":"a65dee344e7e874c0","status":"running","name":"bgnamed","type":"general-purpose"}]}
+{"t":"00:29:38","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"queue","type":"user","origin":"engine","taskId":"a65dee344e7e874c0","status":"completed","summary":"Agent \"Named background done reply\" finished"}}
+{"t":"00:29:38","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"aac926dd65e8685b8","status":"running","type":"general-purpose"},{"id":"a65dee344e7e874c0","status":"idle","name":"bgnamed","type":"general-purpose"}]}
+{"t":"00:29:39","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"queue","type":"user","origin":"engine","taskId":"aac926dd65e8685b8","status":"completed","summary":"Agent \"Background done reply\" finished"}}
+{"t":"00:29:39","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.prompt","data":{"taskId":"a65dee344e7e874c0","status":"completed","summary":"Agent \"Named background done reply\" finished"}}
+{"t":"00:29:39","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"prompt","type":"user","origin":"task-notification","taskId":"a65dee344e7e874c0","status":"completed","summary":"Agent \"Named background done reply\" finished"}}
+{"t":"00:29:39","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.prompt","data":{"taskId":"aac926dd65e8685b8","status":"completed","summary":"Agent \"Background done reply\" finished"}}
+{"t":"00:29:39","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"append.any","data":{"door":"prompt","type":"user","origin":"task-notification","taskId":"aac926dd65e8685b8","status":"completed","summary":"Agent \"Background done reply\" finished"}}
+{"t":"00:29:39","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"aac926dd65e8685b8","status":"completed","type":"general-purpose"},{"id":"a65dee344e7e874c0","status":"idle","name":"bgnamed","type":"general-purpose"}]}
+{"t":"00:30:08","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[{"id":"aac926dd65e8685b8","status":"completed","type":"general-purpose"}]}
+{"t":"00:30:09","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"list","data":[]}
+{"kind":"MARK","data":"done"}
+{"t":"00:31:05","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"session.end","data":{"reason":"other"}}
+{"t":"00:31:06","sid":"ca386c67-0992-4a53-9995-8c77034ba8a4","kind":"error","data":"HooksError: agentprobe: $.agent.list is not available in this mode: no session is bound in this process (the REPL has not mounted and no headless session is built); catch it and carry on"}

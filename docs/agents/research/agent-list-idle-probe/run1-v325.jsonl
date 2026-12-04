@@ -1,0 +1,50 @@
+{"t":"00:18:50","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"session.start","data":{}}
+{"t":"00:18:51","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[]}
+{"kind":"MARK","data":"P1 foreground"}
+{"t":"00:19:12","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.call","data":{"type":"general-purpose"}}
+{"t":"00:19:13","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.result","data":{"status":"async_launched","agentId":"a0feb1719d8e4b79b","canContinueAgent":true}}
+{"t":"00:19:13","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a0feb1719d8e4b79b","status":"running","type":"general-purpose"}]}
+{"t":"00:19:20","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a0feb1719d8e4b79b","status":"completed","type":"general-purpose"}]}
+{"t":"00:19:21","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.call","data":{"name":"probe","type":"general-purpose"}}
+{"t":"00:19:22","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.result","data":{"status":"async_launched","agentId":"afcaea20b14bbfccd","canContinueAgent":true}}
+{"t":"00:19:22","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a0feb1719d8e4b79b","status":"completed","type":"general-purpose"},{"id":"afcaea20b14bbfccd","status":"running","name":"probe","type":"general-purpose"}]}
+{"t":"00:19:28","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a0feb1719d8e4b79b","status":"completed","type":"general-purpose"},{"id":"afcaea20b14bbfccd","status":"idle","name":"probe","type":"general-purpose"}]}
+{"t":"00:19:50","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"afcaea20b14bbfccd","status":"idle","name":"probe","type":"general-purpose"}]}
+{"t":"00:19:58","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[]}
+{"kind":"MARK","data":"P2 background"}
+{"t":"00:20:55","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.call","data":{"bg":"true","type":"general-purpose"}}
+{"t":"00:20:55","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.call","data":{"name":"bgnamed","bg":"true","type":"general-purpose"}}
+{"t":"00:20:56","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.result","data":{"status":"async_launched","agentId":"a03324f80667d9d68","canContinueAgent":true}}
+{"t":"00:20:56","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.result","data":{"status":"async_launched","agentId":"a151423a3ab84e4dc","canContinueAgent":true}}
+{"t":"00:20:57","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a03324f80667d9d68","status":"running","type":"general-purpose"},{"id":"a151423a3ab84e4dc","status":"running","name":"bgnamed","type":"general-purpose"}]}
+{"t":"00:20:59","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a03324f80667d9d68","status":"completed","type":"general-purpose"},{"id":"a151423a3ab84e4dc","status":"idle","name":"bgnamed","type":"general-purpose"}]}
+{"t":"00:21:30","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[]}
+{"kind":"MARK","data":"P3 launch sleeper then clear"}
+{"t":"00:22:59","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.call","data":{"bg":"true","type":"general-purpose"}}
+{"t":"00:22:59","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"agent.result","data":{"status":"async_launched","agentId":"a6849aa60319e1ca0","canContinueAgent":true}}
+{"t":"00:23:00","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"running","type":"general-purpose"}]}
+{"t":"00:23:15","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"waiting","type":"general-purpose"}]}
+{"t":"00:23:17","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"notification","data":{"taskId":"a6849aa60319e1ca0","status":"completed","summary":"Agent \"Sleep then done\" is waiting on its own background work"}}
+{"kind":"MARK","data":"P3 /clear now"}
+{"t":"00:23:21","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"session.end","data":{"reason":"clear"}}
+{"t":"00:23:21","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"waiting","type":"general-purpose"}]}
+{"t":"00:24:06","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"running","type":"general-purpose"}]}
+{"t":"00:24:09","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"notification","data":{"taskId":"a6849aa60319e1ca0","status":"completed","summary":"Agent \"Sleep then done\" is waiting on its own background work"}}
+{"t":"00:24:09","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"waiting","type":"general-purpose"}]}
+{"kind":"MARK","data":"P4 launch sleeper then resume"}
+{"t":"00:25:06","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"agent.call","data":{"bg":"true","type":"general-purpose"}}
+{"t":"00:25:06","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"completed","type":"general-purpose"}]}
+{"t":"00:25:07","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"agent.result","data":{"status":"async_launched","agentId":"a27188c85376f1e36","canContinueAgent":true}}
+{"t":"00:25:07","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"completed","type":"general-purpose"},{"id":"a27188c85376f1e36","status":"running","type":"general-purpose"}]}
+{"t":"00:25:15","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"completed","type":"general-purpose"},{"id":"a27188c85376f1e36","status":"waiting","type":"general-purpose"}]}
+{"t":"00:25:16","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"notification","data":{"taskId":"a27188c85376f1e36","status":"completed","summary":"Agent \"Sleep then done\" is waiting on its own background work"}}
+{"kind":"MARK","data":"P4 /resume now"}
+{"t":"00:25:30","sid":"5509f090-a789-4596-b092-7cc7342bbaed","kind":"session.end","data":{"reason":"resume"}}
+{"t":"00:25:30","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a6849aa60319e1ca0","status":"completed","type":"general-purpose"},{"id":"a27188c85376f1e36","status":"waiting","type":"general-purpose"}]}
+{"t":"00:25:36","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a27188c85376f1e36","status":"waiting","type":"general-purpose"}]}
+{"t":"00:26:12","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a27188c85376f1e36","status":"running","type":"general-purpose"}]}
+{"t":"00:26:13","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"notification","data":{"taskId":"a27188c85376f1e36","status":"completed","summary":"Agent \"(resumed)\" finished"}}
+{"t":"00:26:14","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[{"id":"a27188c85376f1e36","status":"completed","type":"general-purpose"}]}
+{"t":"00:26:44","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"list","data":[]}
+{"kind":"MARK","data":"done"}
+{"t":"00:27:19","sid":"46882a5d-c391-46a2-8973-5e949234fad8","kind":"session.end","data":{"reason":"other"}}

@@ -139,3 +139,37 @@ Each probe is a live session: a mod with a `$.clock.every(1000)` tick that logs 
 3. **`tengu_zinc_harbor`.** In probe 2, an unnamed background agent that reads `idle` for about 30 s before `completed`, or that the list gives a `name`, shows the flag is on for the account.
 4. **`/clear` carry.** Start a background agent with a 60 s `sleep`, run `/clear` while it runs, and log the list in the new session. Expect its id still listed, then its end and notification in the new session. Repeat with `/resume` back to the same session.
 5. **`me()` gate.** No probe planned. Its effect, a background run that ends with no notification, would only show in a process that hands the run over, which ctui does not drive.
+
+## 10. Live probe results (2026-12-04)
+
+Settles the open rows of section 1 and the probes of section 9, for the task "Probe agent.list live across /clear on 2.1.300 and 2.1.325". Each run booted the real engine in the live-check pty harness on a seeded config dir, `--model sonnet`, subagents on Haiku, once on 2.1.300 (the pin) and once on 2.1.325. A probe mod logged `$.agent.list()` on every change (1 s tick), every Agent `tool.call` and its result, and the task notifications. The mod and the raw logs are in [`agent-list-idle-probe/`](agent-list-idle-probe/):
+
+- `run1-*`: background, `/clear` and `/resume`. This run hooked only `prompt.submit` for notifications.
+- `f*`: the same background pair again, with every `session.append` row that carries a `<task-id>` logged too.
+- `g*`: foreground, with `CLAUDE_CODE_FORK_SUBAGENT=false`.
+
+Both versions gave the same sequence in every probe. Timings differ by a second at most.
+
+### Foreground, and when a call is foreground at all
+
+- With the fork-subagent gate on (the default when `CLAUDE_CODE_FORK_SUBAGENT` is unset), **every** Agent call returned `status: "async_launched"`, even with `run_in_background: false` stated explicitly. BIN-325: `forceAsync = Dwe() && EFt() && …`, and `shouldRunAsync = r===true || agent.background===true || !BE(agent) && (… || forceAsync || …)`. `BE` is the built-in `web-fetch` agent, so under the default gate, `web-fetch` is the one agent type that still runs in the foreground. That matches the bug's row. The seeded config dir has no `web-fetch` agent ("Agent type 'web-fetch' not found"), so the foreground probe used `general-purpose` with the gate off. **confirmed (live + code)**
+- Foreground, unnamed and named `probe`, gate off: the list reads `running` from the tick after the call, then stops naming the id on the same tick that the Agent result returns `status: "completed"`. No `idle`, no `completed` in the list, and no task notification on any path. **confirmed**
+
+### Background
+
+- Unnamed: `running`, then `completed` about 2 s later, then absent about 30 s after that. Named (`bgnamed`, `probe`): `running`, then `idle`, then absent about 30 s later. No unnamed agent read `idle` or got a `name`, so `tengu_zinc_harbor` is **off** for this account on both versions. **confirmed**
+- A completed notification came for every background agent, named or not, while the list read `idle` or `completed`. **confirmed**
+- **How it arrives depends on whether the main loop is mid-turn.** When the agent ended while the main turn was still running (every short agent here), there was **no `prompt.submit`**. Instead, `session.append` gave these rows (`f*` logs):
+  - door `queue`, origin `engine`, at the moment of the end;
+  - door `prompt`, origin kind `task-notification`, **no `agentId`**, about 1 s later;
+  - sometimes also a door `delivery` `queued_command` attachment.
+  
+  `prompt.submit` with origin kind `task-notification` came only when the main loop was idle (the 60 s sleepers in `run1-*`). ctui today reads door `prompt` rows only when `agentId` is set, and reads door `delivery` only for `queued_command`. So it misses every mid-turn agent notification that has no `queued_command` row, for example the named `probe` agent's in `f300` and `f325`. **confirmed**
+- A background agent whose own Bash moved to the background (the `sleep 60`, auto-backgrounded) ended its turn with a `completed` notification whose summary reads "is waiting on its own background work", and the list read `waiting`. When the shell finished, the list read `running`, then `completed`, then absent about 30 s later. On 2.1.325 one such agent sent a second "waiting on its own background work" notification after its wake-up turn and then read `completed` with no further notification seen. That run hooked only `prompt.submit`, so a `session.append`-only notification would not show in that log. **confirmed** (list); notification after the last wake **open**
+
+### `/clear` and `/resume`
+
+- `/clear` while a background agent ran (list `waiting`): the new session's first tick still named the same id with the same status, with no gap. Its later `running`, `completed` and eviction all showed in the new session's list, on both versions. **confirmed**
+- `/resume` back to the first session while a background agent from the second ran (`waiting` on 2.1.325, `completed` on 2.1.300): the resumed session's list named it at once. On 2.1.325 it then ran, its `completed` notification arrived through `prompt.submit` in the resumed session (summary `Agent "(resumed)" finished`), and the list read `completed`, then absent about 30 s later. **confirmed**
+- So `$.agent.list()` is **not** emptied by `/clear` or `/resume`. It keeps every background agent from the old session, under the same id, until eviction. MEMORY.md "Task ends come from notifications…" is wrong on this point for agents. (Its claim about `$.state` was not probed.) **confirmed**
+- On a normal quit, the tick after `session.end` (reason `other`) rejected `$.agent.list` with "no session is bound in this process". Harmless to the probe; a mod's tick should catch it. **confirmed**
