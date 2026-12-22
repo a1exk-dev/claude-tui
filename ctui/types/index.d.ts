@@ -61,11 +61,13 @@ export type Task = {
   label: string // description, the command's first line, or workflowName
   parent?: string // parent agent id or Workflow taskId: draws └
   transcriptDir?: string // workflow only
-  status: string // running | completed | failed | killed | other engine words
+  status: string // running | completed | failed | killed | interrupted | other engine words
   startedAt: number // $.clock.now()
   endedAt?: number
   reason?: string // short failure reason
-  listed?: string // agent only: the status $.agent.list() last gave
+  listed?: string // agent only: the status $.agent.list() last gave, absent once it stops naming the agent
+  provenAt?: number // agent only: when a list read or a turn.complete first proved the list held it
+  aborted?: boolean // agent only: its last turn was aborted
 }
 
 // The `/ctui` menu's level, its Theme filter, and the top level's last pick.
