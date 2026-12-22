@@ -2,7 +2,7 @@
 // Nothing signed-in is ever written into the repo: every file below lands in a temp dir.
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
@@ -11,6 +11,9 @@ export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '
 
 /** This folder's `fixtures/`, which holds the stub MCP server. */
 const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures')
+
+/** Starts every seeded dir's name, and is what `removeConfigDir` knows one by. */
+const PREFIX = 'ctui-live-check-'
 
 export interface SeedOptions {
   /** Names the temp dir, so a kept one says which scenario failed. */
@@ -57,7 +60,7 @@ const object = (value: unknown): Record<string, unknown> =>
 
 /** Writes a fresh config dir and returns its path. The caller passes it to the engine as CLAUDE_CONFIG_DIR. */
 export const seedConfigDir = (options: SeedOptions): string => {
-  const dir = mkdtempSync(join(tmpdir(), `ctui-live-check-${options.scenario}-`))
+  const dir = mkdtempSync(join(tmpdir(), `${PREFIX}${options.scenario}-`))
   mkdirSync(join(dir, 'projects'), { recursive: true })
   mkdirSync(join(dir, 'themes'), { recursive: true })
 
@@ -104,6 +107,9 @@ export const seedConfigDir = (options: SeedOptions): string => {
 
 /** Delete a seeded dir. A scenario deletes its dir on pass and keeps it on failure, so the report can name it. */
 export const removeConfigDir = (dir: string): void => {
-  if (dir.startsWith(tmpdir())) rmSync(dir, { recursive: true, force: true })
-  else throw new Error(`refusing to delete ${dir}: not under ${tmpdir()}`)
+  if (dirname(dir) !== tmpdir() || !basename(dir).startsWith(PREFIX)) {
+    throw new Error(`refusing to delete ${dir}: not a seeded config dir in ${tmpdir()}`)
+  }
+  // Retries: a session that was just stopped can still be writing its last files.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }

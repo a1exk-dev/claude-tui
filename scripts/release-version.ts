@@ -14,7 +14,7 @@ const semver = (match: RegExpExecArray): Semver => [Number(match[1]), Number(mat
 const compare = (a: Semver, b: Semver) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 
 // The highest v<semver> tag, ignoring any other.
-export const latestTag = (tags: string[]): Semver | undefined =>
+const latestTag = (tags: string[]): Semver | undefined =>
   tags
     .map((tag) => /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag))
     .filter((match) => match !== null)

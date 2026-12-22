@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.4] - 2026-12-22
+
+### Fixed
+
+- End each agent row in Agents & shells when its agent ends, and show an interrupted agent as `interrupted` ([`6eb2a14`](https://github.com/a1exk-dev/claude-tui/commit/6eb2a14)) ([#491](https://github.com/a1exk-dev/claude-tui/pull/491)) (Aliaksandr Katkou)
+- Remove the rows of agents that no longer exist after `/clear` and `/resume` ([`6eb2a14`](https://github.com/a1exk-dev/claude-tui/commit/6eb2a14)) ([#491](https://github.com/a1exk-dev/claude-tui/pull/491)) (Aliaksandr Katkou)
+- Show a refused background agent as `refused`, not as completed ([`8fd7b06`](https://github.com/a1exk-dev/claude-tui/commit/8fd7b06)) ([#492](https://github.com/a1exk-dev/claude-tui/pull/492)) (Aliaksandr Katkou)
+
 ## 1.0.3 (2026-10-24)
 
 ### Features
@@ -367,3 +375,5 @@
 ### Continuous Integration
 
 - auto-merge the owner's pull requests into develop
+
+[1.0.4]: https://github.com/a1exk-dev/claude-tui/releases/tag/v1.0.4

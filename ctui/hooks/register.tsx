@@ -40,6 +40,8 @@ import {
   enqueue,
   failureReason,
   firstLine,
+  markTurn,
+  mergeCarry,
   parseTaskNotification,
   startedToast,
   type Toast,
@@ -633,26 +635,34 @@ async function drainToasts($: EngineInterface) {
   }
 }
 
-// Agent status from the list, which has no change event.
+// Agent status from the list, which has no change event. The first list read
+// in a new session decides the rows carried into it, so the carry is taken
+// before the read: a read the session changed under leaves it to the next
+// tick, as a failed read does.
 async function refreshAgents($: EngineInterface) {
   if (agentsRunning) return
   agentsRunning = true
   try {
-    const list = (await $.agent.list()).filter((agent) => agent.type !== 'teammate')
-    await updateTasks($, (tasks, now) => applyAgentList(tasks, list, now))
+    const readAt = await $.clock.now()
+    const carried = carry
+    const read = { agents: (await $.agent.list()).filter((agent) => agent.type !== 'teammate'), readAt }
+    await updateTasks($, (tasks, now) => {
+      if (carried && carried === carry) {
+        carry = undefined
+        mergeCarry(tasks, carried, read)
+      }
+      return applyAgentList(tasks, read, now)
+    })
   } finally {
     agentsRunning = false
   }
 }
 
-// The tick's share: merges the /clear carry, drops rows ended ENDED_MS ago,
-// and moves `now` while a row shows.
+// The tick's share: drops rows ended ENDED_MS ago, and moves `now` while a row
+// shows.
 async function tickTasks($: EngineInterface, timers: boolean) {
-  const carried = carry
-  carry = undefined
   let shown = false
   await updateTasks($, (tasks, now) => {
-    for (const task of Object.values(carried ?? {})) tasks[task.id] ??= task
     dropEnded(tasks, now)
     shown = Object.keys(tasks).length > 0
   })
@@ -665,9 +675,12 @@ async function refreshAgentsAndTasks($: EngineInterface, timers: boolean) {
   await tickTasks($, timers)
 }
 
-function onNotification($: EngineInterface, text: string) {
+// Applies a task's notification to its row. After /clear or /resume the row
+// can still wait in `carry` for the first list read: it takes its end there.
+async function onNotification($: EngineInterface, text: string, { completedOnly = false } = {}) {
   const note = parseTaskNotification(text)
-  if (note) return updateTasks($, (tasks, now) => applyNotification(tasks, note, now))
+  if (!note || (completedOnly && note.status !== 'completed')) return
+  await updateTasks($, (tasks, now) => applyNotification(!tasks[note.id] && carry?.[note.id] ? carry : tasks, note, now))
 }
 
 const textOf = (content: readonly { type: string; text?: string }[]) =>
@@ -1071,8 +1084,8 @@ export const register: Register = (on, options) => {
   })
 
   // MEMORY.md "Agent and shell events go to toasts, the live list goes to the
-  // sidebar", "Task ends come from notifications" and "A Workflow run is one
-  // task row; teammates stay hidden". Every task hook observes only.
+  // sidebar", "Task ends come from notifications and the agent list" and "A
+  // Workflow run is one task row; teammates stay hidden". Every task hook observes only.
   on('agent.spawn', async ($, e, next) => {
     const done = await next(e)
     if (tracking && done.agentId && !e.isTeammate && !e.workflow) {
@@ -1179,11 +1192,14 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A subagent's shell reports its end into that subagent's loop, with no
-  // `prompt.submit`. The main loop's door-`prompt` rows (the synthetic
-  // `stopped` after /resume) carry no `agentId` and stay unread.
+  // Ends that send no task-notification `prompt.submit`: a subagent's shell
+  // reports into that subagent's loop, with its `agentId`, and an agent that
+  // ends while the main turn runs reports into the main loop, with none. /resume
+  // writes false ends through this door with no `agentId` too, so only
+  // `completed` counts there. A main-loop shell always sends the `prompt.submit`.
   on('session.append', { door: 'prompt', origin: { kind: 'task-notification' } }, async ($, e, next) => {
-    if (tracking && e.agentId) await onNotification($, textOf(e.message.content))
+    // Refused, the end is lost: a shell or a Workflow run then shows as running for good.
+    if (tracking) await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
     return next(e)
   })
 
@@ -1195,7 +1211,8 @@ export const register: Register = (on, options) => {
   })
 
   // /clear and /resume empty `$.state` while running work goes on: the tick
-  // merges it into the new session.
+  // merges it into the new session, less the agents its first list read
+  // doesn't name and their shells.
   // An order the menu moved and never saved is written as the session ends,
   // but not on /clear or /resume: the write's reload would lose `carry` and
   // `effortCarry`, and the menu's next write, Esc or close still saves it.
@@ -1205,7 +1222,9 @@ export const register: Register = (on, options) => {
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
     if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
       const { value = {} } = await $.state.get(TASKS)
-      carry = Object.fromEntries(Object.entries(value).filter(([, task]) => task.status === 'running'))
+      // Rows no list read has decided yet carry on, less any a notification ended.
+      const held = Object.entries({ ...carry, ...value })
+      carry = Object.fromEntries(held.filter(([, task]) => task.status === 'running'))
     }
     return next(e)
   })
@@ -1426,6 +1445,7 @@ export const register: Register = (on, options) => {
   })
 
   // An aborted turn draws no footer. The next turn names its own model.
+  // A held agent's turn marks its row, for the end when the list drops the agent.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       const model = stepModel
@@ -1435,6 +1455,10 @@ export const register: Register = (on, options) => {
         lastTurn = { turn, at: await $.clock.now() }
         await addTurn($, turn)
       }
+    } else if (tracking) {
+      const id = e.agentId
+      // Refused, the mark is lost: an interrupted or refused agent can then show as done.
+      await updateTasks($, (tasks, now) => markTurn(tasks, id, e.reason, now)).catch(() => undefined)
     }
     return next(e)
   })

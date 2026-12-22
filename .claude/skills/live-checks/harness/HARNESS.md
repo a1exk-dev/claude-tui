@@ -8,7 +8,7 @@ The files, all under `.claude/skills/live-checks/harness/`:
 
 | File | What it holds |
 |---|---|
-| `harness.ts` | the `seed`, `once`, `serve` and `send` commands |
+| `harness.ts` | the `seed`, `once`, `serve`, `send` and `teardown` commands |
 | `screen.ts` | `dump`, `dumpbg`, `cells`, `runs`, `grep` over the parsed screen |
 | `steps.ts` | the step vocabulary below |
 | `config.ts` | seeds a signed-in `CLAUDE_CONFIG_DIR` under `$TMPDIR` |
@@ -33,8 +33,8 @@ foreground are committed here, so the check runs on any machine and its expected
 local-scope stdio server named `ctuistub` with two tools, so a session has one MCP server and one child process
 to read: a stub, with no network and no real server behind it. It answers each `tools/call` after **10 s**, so a
 call to it stays in flight long enough for a check to sample the row twice. **Nothing signed-in is ever written into the
-repo**; the dir lives under `$TMPDIR` and grows to about 24 MB. Delete it on pass (`rm -rf`), keep it on failure
-and name its path in the report.
+repo**; the dir lives under `$TMPDIR` and grows to about 24 MB. Delete it on pass and keep it on
+failure, both with `teardown` below, and name a kept path in the report.
 
 ## Run a scenario
 
@@ -51,12 +51,21 @@ Interactive, when a step depends on what the last one showed — the usual shape
     printf 'wait 20\ngrep Context:\n' | node .claude/skills/live-checks/harness/harness.ts send $S/fifo $S/out 4
 
 `send` writes the steps on its stdin to the fifo, waits that many seconds, and prints what the session appended
-to `<out>`. End every session with a `quit` step; `pkill -f 'harness.ts serve'` is the fallback.
+to `<out>`. End every session with a `quit` step.
 
 `--cwd` is the directory the session runs in (the checkout by default; pass a scratch repo and `--trust` it when
 seeding). Everything after `--` goes to `claude`, such as `-- --settings '{"tui":"default"}'`. The child's env is
 scrubbed of the parent's `CLAUDE*` and `TMUX*`, and `setopt` writes under the `pluginConfigs` key the harness's
 own `--plugin-dir` load uses, `ctui@inline`.
+
+## Tear a scenario down
+
+    node .claude/skills/live-checks/harness/harness.ts teardown <scenario dir> [--keep]
+
+Reads the config dir's path from `<scenario dir>/cfg` and the pid of its `serve` from `<scenario dir>/pid`. It
+stops that `serve` when it still runs, and no other scenario's, then deletes the config dir. `--keep` stops the
+session and leaves the dir. A scenario run with `once` has no `pid` file and needs none. This is the one way to
+end a scenario: Claude Code denies `rm -rf "$(cat …)"` whatever `--allowed-tools` grants.
 
 ## Steps
 
