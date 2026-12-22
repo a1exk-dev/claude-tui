@@ -78,17 +78,18 @@ jobs:
         if: steps.existing.outputs.exists != 'true'
         working-directory: ctui
         run: npm publish
+      # npm took from 1 to almost 3 minutes for 1.0.1 to 1.0.4, so 10 minutes leaves room.
       - name: Wait for npm to show the version
         if: steps.existing.outputs.exists != 'true'
         env:
           VERSION: ${{ needs.release.outputs.version }}
         run: |
-          for try in $(seq 1 12); do
+          for try in $(seq 1 60); do
             if [ -n "$(npm view "@a1exk-dev/ctui@$VERSION" version 2>/dev/null)" ]; then
               echo "@a1exk-dev/ctui@$VERSION is on npm."
               exit 0
             fi
-            echo "Try $try of 12: @a1exk-dev/ctui@$VERSION is not on npm yet."
+            echo "Try $try of 60: @a1exk-dev/ctui@$VERSION is not on npm yet."
             sleep 10
           done
           echo "::error::@a1exk-dev/ctui@$VERSION never showed on npm."
