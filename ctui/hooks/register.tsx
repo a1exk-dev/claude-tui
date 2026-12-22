@@ -1192,10 +1192,11 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // Ends that send no `prompt.submit`: a subagent's shell reports into that
-  // subagent's loop, with its `agentId`, and a task that ends while the main
-  // turn runs reports into the main loop, with none. /resume writes false ends
-  // through this door with no `agentId` too, so only `completed` counts there.
+  // Ends that send no task-notification `prompt.submit`: a subagent's shell
+  // reports into that subagent's loop, with its `agentId`, and an agent that
+  // ends while the main turn runs reports into the main loop, with none. /resume
+  // writes false ends through this door with no `agentId` too, so only
+  // `completed` counts there. A main-loop shell always sends the `prompt.submit`.
   on('session.append', { door: 'prompt', origin: { kind: 'task-notification' } }, async ($, e, next) => {
     // Refused, the end is lost: a shell or a Workflow run then shows as running for good.
     if (tracking) await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
