@@ -40,6 +40,7 @@ import {
   enqueue,
   failureReason,
   firstLine,
+  mergeCarry,
   parseTaskNotification,
   startedToast,
   type Toast,
@@ -633,26 +634,33 @@ async function drainToasts($: EngineInterface) {
   }
 }
 
-// Agent status from the list, which has no change event.
+// Agent status from the list, which has no change event. The first list read
+// in a new session decides the rows carried into it, so the carry is taken
+// before the read: a read the session changed under leaves it to the next
+// tick, as a failed read does.
 async function refreshAgents($: EngineInterface) {
   if (agentsRunning) return
   agentsRunning = true
   try {
+    const carried = carry
     const list = (await $.agent.list()).filter((agent) => agent.type !== 'teammate')
-    await updateTasks($, (tasks, now) => applyAgentList(tasks, list, now))
+    await updateTasks($, (tasks, now) => {
+      if (carried && carried === carry) {
+        carry = undefined
+        mergeCarry(tasks, carried, list)
+      }
+      return applyAgentList(tasks, list, now)
+    })
   } finally {
     agentsRunning = false
   }
 }
 
-// The tick's share: merges the /clear carry, drops rows ended ENDED_MS ago,
-// and moves `now` while a row shows.
+// The tick's share: drops rows ended ENDED_MS ago, and moves `now` while a row
+// shows.
 async function tickTasks($: EngineInterface, timers: boolean) {
-  const carried = carry
-  carry = undefined
   let shown = false
   await updateTasks($, (tasks, now) => {
-    for (const task of Object.values(carried ?? {})) tasks[task.id] ??= task
     dropEnded(tasks, now)
     shown = Object.keys(tasks).length > 0
   })
@@ -1195,7 +1203,8 @@ export const register: Register = (on, options) => {
   })
 
   // /clear and /resume empty `$.state` while running work goes on: the tick
-  // merges it into the new session.
+  // merges it into the new session, less the agents its first list read
+  // doesn't name and their shells.
   // An order the menu moved and never saved is written as the session ends,
   // but not on /clear or /resume: the write's reload would lose `carry` and
   // `effortCarry`, and the menu's next write, Esc or close still saves it.
@@ -1205,7 +1214,8 @@ export const register: Register = (on, options) => {
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
     if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
       const { value = {} } = await $.state.get(TASKS)
-      carry = Object.fromEntries(Object.entries(value).filter(([, task]) => task.status === 'running'))
+      const running = Object.fromEntries(Object.entries(value).filter(([, task]) => task.status === 'running'))
+      carry = { ...carry, ...running } // rows no list read has decided yet carry on
     }
     return next(e)
   })

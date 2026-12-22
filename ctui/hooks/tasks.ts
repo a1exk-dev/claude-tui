@@ -105,6 +105,21 @@ export function endTask(
 // own background work, `idle`, ...) is live (#246).
 const ENDED_STATUSES = new Set(['completed', 'failed', 'killed'])
 
+// Merges the rows carried across /clear or /resume. An agent the list doesn't
+// name no longer exists: it stays out, with the shells under it and no toast.
+export function mergeCarry(
+  tasks: Record<string, Task>,
+  carried: Record<string, Task>,
+  list: readonly { id: string }[],
+) {
+  const named = new Set(list.map((agent) => agent.id))
+  const gone = (task: Task | undefined) => task?.kind === 'agent' && !named.has(task.id)
+  for (const task of Object.values(carried)) {
+    if (gone(task) || (task.kind === 'shell' && gone(carried[task.parent ?? '']))) continue
+    tasks[task.id] ??= task
+  }
+}
+
 // Held agents take the list's status when it changes, a live word as running:
 // a failed notice can end an agent the list still calls running (#67).
 // `completed` isn't final: an agent can run again, but a failure doesn't turn
