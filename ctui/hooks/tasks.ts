@@ -101,12 +101,13 @@ export function endTask(
   return toast && !quiet ? [{ id: task.id, end: true, text: toastText.ended(ended) }] : []
 }
 
-// The list's words that end an agent; any other (`pending`, `waiting` on its
-// own background work, `idle`, ...) is live (#246).
+// The list's words that end an agent. `running` starts an ended one again, and
+// any other (`pending`, `waiting` on its own background work, `idle` after a
+// named agent's turn, ...) changes no row (#246, #474).
 const ENDED_STATUSES = new Set(['completed', 'failed', 'killed'])
 
-// Held agents take the list's status when it changes, a live word as running:
-// a failed notice can end an agent the list still calls running (#67).
+// Held agents take an end word or `running` when the list's status changes: a
+// notice can end an agent the list still calls running (#67).
 // `completed` isn't final: an agent can run again, but a failure doesn't turn
 // into a success. A kill seen here is the person's own from /tasks: no toast.
 export function applyAgentList(
@@ -121,10 +122,11 @@ export function applyAgentList(
     const task: Task = { ...held, listed: agent.status }
     tasks[agent.id] = task
     if (task.status === agent.status) continue
-    if (!ENDED_STATUSES.has(agent.status)) {
-      if (task.status === 'running') continue
+    if (agent.status === 'running') {
       const { endedAt, reason, ...rest } = task
       tasks[agent.id] = { ...rest, status: 'running' }
+    } else if (!ENDED_STATUSES.has(agent.status)) {
+      continue
     } else if (task.status === 'running') {
       raised.push(...endTask(tasks, task, agent.status, now, agent.status !== 'killed'))
     } else if (task.status !== 'failed') {
@@ -134,9 +136,10 @@ export function applyAgentList(
   return raised
 }
 
-// A notification ends a held shell or Workflow run, and a failed agent. For
-// another agent it only gives a failure reason: the agent list is its status.
-// A kill (the person's, from /tasks) raises no toast.
+// A notification ends a held shell or Workflow run, and a held agent that
+// failed or completed. Claude Code also sends `completed` when an agent's turn
+// ends with its own shell live, then wakes the agent: a running row under the
+// agent keeps it running (#474). A kill (the person's, from /tasks) raises no toast.
 export function applyNotification(tasks: Record<string, Task>, note: TaskNotification, now: number): Toast[] {
   const task = tasks[note.id]
   if (!task) return []
@@ -144,7 +147,9 @@ export function applyNotification(tasks: Record<string, Task>, note: TaskNotific
   if (task.kind === 'agent') {
     const reasoned = reason && !task.reason ? { ...task, reason } : task
     tasks[task.id] = reasoned
-    return note.status === 'failed' && task.status === 'running' ? endTask(tasks, reasoned, 'failed', now, true) : []
+    const waits = Object.values(tasks).some((child) => child.parent === task.id && child.status === 'running')
+    const ends = note.status === 'failed' || (note.status === 'completed' && !waits)
+    return ends && task.status === 'running' ? endTask(tasks, reasoned, note.status, now, true) : []
   }
   if (task.status !== 'running') return []
   const toast = note.status === 'completed' || note.status === 'failed'

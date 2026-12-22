@@ -166,23 +166,36 @@ test('the agent list acts on a change of its own status only', () => {
   expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(['failed', 1])
 })
 
-// From 2.1.292 an agent reads `waiting` while it waits on its own background
-// work (#246); only completed, failed and killed end a row.
-test('the agent list keeps a waiting agent running, and an ended agent that reads waiting runs again', () => {
-  const tasks = { a1: task({ id: 'a1' }), a2: task({ id: 'a2', status: 'completed', endedAt: 1 }) }
-  const waiting = [
-    { id: 'a1', status: 'waiting' },
-    { id: 'a2', status: 'waiting' },
-  ]
-  expect(applyAgentList(tasks, waiting, 4000)).toEqual([])
-  expect(Object.values(tasks).map(({ status, endedAt }) => [status, endedAt])).toEqual([
-    ['running', undefined],
-    ['running', undefined],
-  ])
-  expect(applyAgentList(tasks, [{ id: 'a1', status: 'running' }], 5000)).toEqual([])
-  const raised = applyAgentList(tasks, [{ id: 'a1', status: 'completed' }], 6000)
-  expect(raised.map((toast) => toast.text)).toEqual(['✓ Explore done · list work dir · 6s'])
-})
+// Each word the list gives, against a running row and an ended one (#246, #474).
+const LIVE: Partial<Task> = { status: 'running', listed: 'running' }
+const ENDED: Partial<Task> = { status: 'completed', listed: 'completed', endedAt: 1 }
+const DONE = '✓ Explore done · list work dir · 4s'
+const FAILED = '✗ Explore failed'
+for (const [row, held, word, status, endedAt, toasts] of [
+  ['a running row', LIVE, 'running', 'running', undefined, []],
+  ['a running row', LIVE, 'idle', 'running', undefined, []],
+  ['a running row', LIVE, 'waiting', 'running', undefined, []],
+  ['a running row', LIVE, 'pending', 'running', undefined, []],
+  ['a running row', LIVE, 'a word no version has', 'running', undefined, []],
+  ['a running row', LIVE, 'completed', 'completed', 4000, [DONE]],
+  ['a running row', LIVE, 'failed', 'failed', 4000, [FAILED]],
+  ['a running row', LIVE, 'killed', 'killed', 4000, []],
+  ['an ended row', ENDED, 'running', 'running', undefined, []],
+  ['an ended row', ENDED, 'idle', 'completed', 1, []],
+  ['an ended row', ENDED, 'waiting', 'completed', 1, []],
+  ['an ended row', ENDED, 'pending', 'completed', 1, []],
+  ['an ended row', ENDED, 'a word no version has', 'completed', 1, []],
+  ['an ended row', ENDED, 'completed', 'completed', 1, []],
+  ['an ended row', ENDED, 'failed', 'failed', 1, []],
+  ['an ended row', ENDED, 'killed', 'killed', 1, []],
+] as const) {
+  test(`the agent list: ${word} against ${row}`, () => {
+    const tasks = { a1: task(held) }
+    const raised = applyAgentList(tasks, [{ id: 'a1', status: word }], 4000)
+    expect([tasks.a1.status, tasks.a1.endedAt]).toEqual([status, endedAt])
+    expect(raised.map((toast) => toast.text)).toEqual([...toasts])
+  })
+}
 
 const start = (id: string): Toast => ({ id, end: false, text: `start ${id}` })
 const end = (id: string): Toast => ({ id, end: true, text: `end ${id}` })

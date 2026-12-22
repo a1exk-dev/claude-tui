@@ -665,9 +665,9 @@ async function refreshAgentsAndTasks($: EngineInterface, timers: boolean) {
   await tickTasks($, timers)
 }
 
-function onNotification($: EngineInterface, text: string) {
+function onNotification($: EngineInterface, text: string, completedOnly = false) {
   const note = parseTaskNotification(text)
-  if (note) return updateTasks($, (tasks, now) => applyNotification(tasks, note, now))
+  if (note && (!completedOnly || note.status === 'completed')) return updateTasks($, (tasks, now) => applyNotification(tasks, note, now))
 }
 
 const textOf = (content: readonly { type: string; text?: string }[]) =>
@@ -1179,11 +1179,12 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A subagent's shell reports its end into that subagent's loop, with no
-  // `prompt.submit`. The main loop's door-`prompt` rows (the synthetic
-  // `stopped` after /resume) carry no `agentId` and stay unread.
+  // Ends that send no `prompt.submit`: a subagent's shell reports into that
+  // subagent's loop, with its `agentId`, and a task that ends while the main
+  // turn runs reports into the main loop, with none. /resume writes false ends
+  // through this door with no `agentId` too, so only `completed` counts there.
   on('session.append', { door: 'prompt', origin: { kind: 'task-notification' } }, async ($, e, next) => {
-    if (tracking && e.agentId) await onNotification($, textOf(e.message.content))
+    if (tracking) await onNotification($, textOf(e.message.content), !e.agentId)
     return next(e)
   })
 
