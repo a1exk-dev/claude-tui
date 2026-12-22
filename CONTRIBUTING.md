@@ -66,9 +66,12 @@ A release's pull request into `main` pastes both reports whole, a live-check run
 
 ## Releasing
 
-On the `release/X.Y.Z` or `hotfix/<name>` branch, run `node scripts/prepare-release.ts` and commit the entry it writes on top of [`ctui/CHANGELOG.md`](ctui/CHANGELOG.md) and the version it writes into `ctui/.claude-plugin/plugin.json`. It takes the version from the branch name, dates the entry today and lists the commits since the latest `v*` tag by Conventional Commits type, skipping merges and any line an earlier entry lists. Prose the subjects can't say goes in a file passed as `--note-file <path>`, which puts it under the heading; keep it to prose, since a line starting with `- ` reads as a listed change next time. The script is the only writer of an entry, so regenerate rather than hand-edit.
+On the `release/X.Y.Z` or `hotfix/<name>` branch, do these steps and commit the result:
 
-Review the entry in the pull request into `main`. Its required check fails unless the top entry names the branch's version and `plugin.json`'s `version` equals it, and on the merge `release.yml` uses that entry as the GitHub Release body.
+1. Run `node scripts/prepare-release.ts`. It takes the version from the branch name and writes it into `ctui/.claude-plugin/plugin.json`.
+2. Write the release's entry on top of [`ctui/CHANGELOG.md`](ctui/CHANGELOG.md) with the `common-changelog` skill, which [`docs/agents/changelog-policy.md`](docs/agents/changelog-policy.md) configures. On a `hotfix/<name>` branch, give the skill the version that step 1 printed. The entry lists only the changes that a user of ctui sees. Entries up to 1.0.3 keep their older form.
+
+Review the entry in the pull request into `main`. Its required check fails unless the top entry names the branch's version and `plugin.json`'s `version` equals it, and on the merge `release.yml` uses that entry, without its heading, as the GitHub Release body.
 
 ## Pull requests and pin bumps
 
