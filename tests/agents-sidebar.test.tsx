@@ -1,6 +1,7 @@
 import type { AgentInfo, On } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 
+import { register } from '../hooks/register'
 import agents from '../plugins/agents'
 import { colors } from '../plugins/colors'
 import type { Task } from '../types'
@@ -160,7 +161,7 @@ test('folded, the tally counts running, completed and every other end', async ($
 
 // The world beneath the plugin: a session outside any repo, the agent list,
 // spawns that answer with an id, and every toast shown.
-function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: string[] }) {
+function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: string[]; read?: () => Promise<AgentInfo[]> }) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/srv/x' }))
   on('session.version', () => ({ value: { version: '2.1.300' } }))
@@ -179,7 +180,7 @@ function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: st
   on('fs.read', () => ({ value: '{}' }))
   on('env.get', () => ({ value: '1' }))
   on('tool.list', () => ({ value: [] }))
-  on('agent.list', () => ({ value: world.agents }))
+  on('agent.list', async () => ({ value: world.read ? await world.read() : world.agents }))
   // A workflow agent runs as `x9`, and no list names it.
   on('agent.spawn', (_, e) => {
     if (e.workflow) return { model: 'claude-haiku-4-5-20251001', agentId: 'x9' }
@@ -201,6 +202,7 @@ function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: st
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('classic.StopFailure', () => ({}))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   on('ui.toast', (_, e) => {
     world.toasts.push(e.text)
     return { value: undefined }
@@ -232,18 +234,43 @@ const spawn = (
     ...extra,
   })
 
+const noticeOf = (id: string, status: string, summary: string) =>
+  [
+    '<task-notification>',
+    `<task-id>${id}</task-id>`,
+    `<status>${status}</status>`,
+    `<summary>${summary}</summary>`,
+    '</task-notification>',
+  ].join('\n')
+
 const notify = ($: Engine, id: string, status: string, summary: string) =>
   $.prompt.submit({
-    text: [
-      '<task-notification>',
-      `<task-id>${id}</task-id>`,
-      `<status>${status}</status>`,
-      `<summary>${summary}</summary>`,
-      '</task-notification>',
-    ].join('\n'),
+    text: noticeOf(id, status, summary),
     wait: false,
     origin: { kind: 'task-notification' },
   })
+
+// The door-`prompt` row of a notification that sends no `prompt.submit`: into
+// a subagent's loop with its `agentId`, else into the main loop mid-turn. The
+// test kit can't keep a row (see the queued_command test).
+const appendNotice = ($: Engine, id: string, status: string, summary: string, agentId?: string) =>
+  $.session
+    .append({
+      message: { type: 'user', content: [{ type: 'text', text: noticeOf(id, status, summary) }] },
+      door: 'prompt',
+      origin: { kind: 'task-notification' },
+      uuid: `u-${id}`,
+      ...(agentId && { agentId }),
+    })
+    .catch(() => undefined)
+
+// The end of a subagent's turn. A refusal's shape is the typings': no probe saw one.
+const turnEnds = ($: Engine, agentId: string, reason: 'answer' | 'aborted' | 'refusal') => {
+  const turn = { agentId, answer: '', durationMs: 1000, isAborted: reason === 'aborted', turnId: `t-${agentId}` }
+  return $.turn.complete(
+    reason === 'refusal' ? { ...turn, reason, refusal: { category: null, explanation: null } } : { ...turn, reason },
+  )
+}
 
 const background = ($: Engine, command: string, agentId?: string) =>
   $.tool.call({ tool: 'Bash', command, run_in_background: true, ...(agentId && { agentId }) })
@@ -381,6 +408,173 @@ test('a failed notice ends an agent the list still calls running, until the list
   expect(await rows()).toEqual(['  List ctui folder files'])
 })
 
+// #474: an agent with a SendMessage name reads `idle` after its turn, never
+// `completed`, so its notification is its end.
+for (const word of ['idle', 'waiting']) {
+  test(`a completed notice ends an agent once, and the list turning ${word} leaves it ended`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+    host(on, world)
+    await start($)
+    await spawn($, 'list work dir', 'Explore', { name: 'lister' })
+    await clock.advance(4000)
+    await notify($, 'a1', 'completed', 'Agent "list work dir" finished')
+    await clock.advance(1000)
+    world.agents[0]!.status = word as AgentInfo['status']
+    await clock.advance(3000)
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([`${DONE}  list work dir`])
+    expect(world.toasts).toEqual(['◆ Explore started: list work dir', '✓ Explore done · list work dir · 4s'])
+  })
+}
+
+// #474: the list stops naming a foreground agent as its Agent call returns,
+// with no end word and no notification.
+type End = { name: string; readMs: number; events: ($: Engine) => Promise<unknown>; row: string; toasts: string[] }
+const ENDS: End[] = [
+  {
+    name: 'its answer',
+    readMs: 3000,
+    events: ($) => turnEnds($, 'a1', 'answer'),
+    row: `${DONE}  read the docs`,
+    toasts: ['✓ web-fetch done · read the docs · 4s'],
+  },
+  {
+    name: 'an API error',
+    readMs: 3000,
+    events: ($) => $.classic.StopFailure({ agent_id: 'a1', error: 'overloaded', last_assistant_message: '' }),
+    row: `${GONE}  read the docs · API overloaded`,
+    toasts: ['✗ web-fetch failed: API overloaded'],
+  },
+  {
+    name: 'an interrupt',
+    readMs: 3000,
+    events: ($) => turnEnds($, 'a1', 'aborted'),
+    row: `${GONE}  read the docs · interrupted`,
+    toasts: [],
+  },
+  {
+    name: 'an interrupt before the first list read',
+    readMs: 0,
+    events: ($) => turnEnds($, 'a1', 'aborted'),
+    row: `${GONE}  read the docs · interrupted`,
+    toasts: [],
+  },
+  {
+    name: 'an interrupted turn, then an answered one',
+    readMs: 3000,
+    events: async ($) => {
+      await turnEnds($, 'a1', 'aborted')
+      await turnEnds($, 'a1', 'answer')
+    },
+    row: `${DONE}  read the docs`,
+    toasts: ['✓ web-fetch done · read the docs · 4s'],
+  },
+  {
+    name: 'a refusal',
+    readMs: 3000,
+    events: ($) => turnEnds($, 'a1', 'refusal'),
+    row: `${GONE}  read the docs · refused`,
+    toasts: ['✗ web-fetch failed: refused'],
+  },
+  {
+    name: 'a refused turn, then an answered one',
+    readMs: 3000,
+    events: async ($) => {
+      await turnEnds($, 'a1', 'refusal')
+      await turnEnds($, 'a1', 'answer')
+    },
+    row: `${DONE}  read the docs`,
+    toasts: ['✓ web-fetch done · read the docs · 4s'],
+  },
+  {
+    name: 'an API error, then an aborted turn and an answered one',
+    readMs: 3000,
+    events: async ($) => {
+      await $.classic.StopFailure({ agent_id: 'a1', error: 'overloaded', last_assistant_message: '' })
+      await turnEnds($, 'a1', 'aborted')
+      await turnEnds($, 'a1', 'answer')
+    },
+    row: `${GONE}  read the docs · API overloaded`,
+    toasts: ['✗ web-fetch failed: API overloaded'],
+  },
+]
+for (const { name, readMs, events, row, toasts } of ENDS) {
+  test(`an agent the list stops naming ends, after ${name}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+    host(on, world)
+    await start($)
+    await spawn($, 'read the docs', 'web-fetch')
+    await clock.advance(readMs)
+    await clock.settle()
+    await events($)
+    world.agents = []
+    await clock.advance(1000)
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([row])
+    await clock.advance(7000)
+    expect(await rows()).toEqual([row])
+    expect(world.toasts).toEqual(['◆ web-fetch started: read the docs', ...toasts])
+    await clock.advance(1000)
+    expect(await rows()).toEqual([])
+  })
+}
+
+// A killed background agent's turn aborts just before its TaskStop result.
+test('a TaskStop after the aborted turn still gives killed with a toast', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+  host(on, world)
+  await start($)
+  await spawn($, 'list work dir')
+  await clock.advance(3000)
+  await turnEnds($, 'a1', 'aborted')
+  await $.tool.call({ tool: 'TaskStop', task_id: 'a1' })
+  world.agents[0]!.status = 'killed'
+  await clock.advance(3000)
+  const { rows } = await sidebarOf($)
+  expect(await rows()).toEqual([`${GONE}  list work dir · killed`])
+  expect(world.toasts).toEqual(['◆ Explore started: list work dir', '✗ Explore killed'])
+})
+
+test('an interrupted agent the list calls running again runs, and its next end is its own', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+  host(on, world)
+  await start($)
+  await spawn($, 'read the docs', 'web-fetch')
+  await clock.advance(3000)
+  await turnEnds($, 'a1', 'aborted')
+  const held = world.agents
+  world.agents = []
+  await clock.advance(1000)
+  const { rows } = await sidebarOf($)
+  expect(await rows()).toEqual([`${GONE}  read the docs · interrupted`])
+  world.agents = held
+  await clock.advance(1000)
+  expect(await rows()).toEqual(['  read the docs'])
+  world.agents = []
+  await clock.advance(1000)
+  expect(await rows()).toEqual([`${DONE}  read the docs`])
+  expect(world.toasts).toEqual(['◆ web-fetch started: read the docs', '✓ web-fetch done · read the docs · 6s'])
+})
+
+// Only a `completed` notice waits for the work under an agent.
+test('an agent the list stops naming ends over its own running shell', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+  host(on, world)
+  await start($)
+  await spawn($, 'read the docs', 'web-fetch')
+  await background($, 'sleep 25', 'a1')
+  await clock.advance(3000)
+  world.agents = []
+  await clock.advance(1000)
+  const { rows } = await sidebarOf($)
+  expect(await rows()).toEqual([`${DONE}  read the docs`, '└   sleep 25'])
+})
+
 test('a background Bash gives a shell row; its notification ends it with the exit code', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
@@ -436,31 +630,46 @@ test("a subagent's shell ends through the row delivered into that subagent's loo
   await spawn($, 'nested sleeper', 'general-purpose')
   await background($, 'sleep 5', 'a1')
   await clock.advance(5000)
-  const text = [
-    '<task-notification>',
-    '<task-id>b-5</task-id>',
-    '<status>completed</status>',
-    '<summary>Background command "sleep 5" completed (exit code 0)</summary>',
-    '</task-notification>',
-  ].join('\n')
-  // The test kit can't keep a row (see the queued_command test).
-  await $.session
-    .append({
-      message: { type: 'user', content: [{ type: 'text', text }] },
-      door: 'prompt',
-      origin: { kind: 'task-notification' },
-      uuid: 'u2',
-      agentId: 'a1',
-    })
-    .catch(() => undefined)
+  await appendNotice($, 'b-5', 'completed', 'Background command "sleep 5" completed (exit code 0)', 'a1')
   await clock.settle()
   const { rows } = await sidebarOf($)
   expect(await rows()).toEqual(['  nested sleeper', `└ ${DONE}  sleep 5`])
   expect(world.toasts.at(-1)).toBe('✓ shell done · sleep 5 · 5s')
 })
 
+// #474: a task that ends while the main turn runs reports only as a
+// door-`prompt` row with no `agentId`. /resume writes false `stopped` rows
+// through the same door.
+for (const [status, rowsAfter, toastsAfter] of [
+  [
+    'completed',
+    [`${DONE}  list work dir`, `${DONE}  sleep 30`, `${DONE}  review`],
+    ['✓ Explore done · list work dir · 9s', '✓ shell done · sleep 30 · 9s', '✓ workflow done · review · 9s'],
+  ],
+  ['stopped', ['  list work dir', '  sleep 30', '  review'], []],
+  ['failed', ['  list work dir', '  sleep 30', '  review'], []],
+] as const) {
+  test(`a mid-turn row that says ${status}, against a held agent, shell and Workflow run`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+    host(on, world)
+    await start($)
+    await spawn($, 'list work dir')
+    await background($, 'sleep 30')
+    await $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' })
+    await clock.advance(9000)
+    const started = world.toasts.length
+    for (const id of ['a1', 'b-30', 'w1']) await appendNotice($, id, status, `Task ${status}`)
+    await clock.advance(6300)
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([...rowsAfter])
+    expect(world.toasts.slice(started)).toEqual([...toastsAfter])
+  })
+}
+
 // #246, 2.1.292: an agent that ends its turn to wait on its own background
-// shell reads `waiting`, then `running` when the shell wakes it.
+// shell sends a `completed` notice and reads `waiting`, then `running` when
+// the shell wakes it.
 test('an agent waiting on its own shell keeps its row and the shell under it', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
@@ -470,18 +679,48 @@ test('an agent waiting on its own shell keeps its row and the shell under it', a
   await background($, 'sleep 25', 'a1')
   await clock.advance(6000)
   const toasts = [...world.toasts]
+  await notify($, 'a1', 'completed', 'Agent "bg waiter" is waiting on its own background work')
   world.agents[0]!.status = 'waiting'
   await clock.advance(10_000)
   const { rows } = await sidebarOf($)
   expect(await rows()).toEqual(['  bg waiter', '└   sleep 25'])
   expect(world.toasts).toEqual(toasts)
 
+  await appendNotice($, 'b-25', 'completed', 'Background command "sleep 25" completed (exit code 0)', 'a1')
   world.agents[0]!.status = 'running'
   await clock.advance(1000)
+  await notify($, 'a1', 'completed', 'Agent "bg waiter" finished')
   world.agents[0]!.status = 'completed'
-  await clock.advance(2100)
+  await clock.advance(4200)
   expect((await rows())[0]).toBe(`${DONE}  bg waiter`)
-  expect(world.toasts.at(-1)).toBe('✓ general-purpose done · bg waiter · 18s')
+  expect(world.toasts.slice(toasts.length)).toEqual([
+    '✓ shell done · sleep 25 · 16s',
+    '✓ general-purpose done · bg waiter · 17s',
+  ])
+})
+
+// The shell can end before that notice arrives: then no running row is under
+// the agent, and the notice's own words say that the agent goes on.
+test('an agent whose shell ends before its waiting notice arrives keeps running to its real end', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+  host(on, world)
+  await start($)
+  await spawn($, 'bg waiter', 'general-purpose')
+  await background($, 'sleep 25', 'a1')
+  await clock.advance(6000)
+  await appendNotice($, 'b-25', 'completed', 'Background command "sleep 25" completed (exit code 0)', 'a1')
+  await notify($, 'a1', 'completed', 'Agent "bg waiter" is waiting on its own background work')
+  await clock.advance(3000)
+  const { rows } = await sidebarOf($)
+  expect((await rows())[0]).toBe('  bg waiter')
+  await notify($, 'a1', 'completed', 'Agent "bg waiter" finished')
+  await clock.advance(3000)
+  expect((await rows())[0]).toBe(`${DONE}  bg waiter`)
+  expect(world.toasts.slice(2)).toEqual([
+    '✓ shell done · sleep 25 · 6s',
+    '✓ general-purpose done · bg waiter · 9s',
+  ])
 })
 
 // `tasks` beneath the plugin, so a test can empty it as /clear does.
@@ -495,26 +734,156 @@ function tasksState(on: On) {
   return box
 }
 
-test('/clear carries running work into the new session, and its end still reports', async ($, on) => {
+// What the person does, then the new session's empty state.
+async function changeSession($: Engine, state: ReturnType<typeof tasksState>, reason: 'clear' | 'resume') {
+  await $.session.end({ reason, sessionId: 's1', resume: { id: 's1' } })
+  state.value = undefined
+}
+
+for (const reason of ['clear', 'resume'] as const) {
+  test(`/${reason} carries running work, and drops an agent the list no longer names with its shell`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+    host(on, world)
+    const state = tasksState(on)
+    await start($)
+    await spawn($, 'list work dir')
+    await spawn($, 'read the docs', 'web-fetch')
+    await background($, 'sleep 25', 'a2')
+    await background($, 'sleep 30')
+    await $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' })
+    world.agents.push({ id: 'old', description: 'gone', type: 'Explore', status: 'completed' })
+    await clock.advance(20_000)
+    const toasts = [...world.toasts]
+    await changeSession($, state, reason)
+    world.agents = world.agents.filter((agent) => agent.id !== 'a2')
+    await clock.advance(1000)
+    const { pane, rows } = await sidebarOf($)
+    expect(await rows()).toEqual(['  list work dir', '  sleep 30', '  review'])
+    expect(await kindsOf(pane)).toEqual(['Explore · 21s', 'shell · 21s', 'workflow · 21s'])
+    await clock.advance(3000)
+    expect(world.toasts).toEqual(toasts)
+
+    await notify($, 'b-30', 'completed', 'Background command "sleep 30" completed (exit code 0)')
+    await clock.settle()
+    expect(world.toasts.at(-1)).toBe('✓ shell done · sleep 30 · 24s')
+
+    // The carried agent is a held row like any other: it ends as one.
+    world.agents = []
+    await clock.advance(3000)
+    expect(await rows()).toContain(`${DONE}  list work dir`)
+    expect(world.toasts.at(-1)).toBe('✓ Explore done · list work dir · 25s')
+  })
+}
+
+test('a list read that started before /clear decides no carried row', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
-  const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+  const world: Parameters<typeof host>[1] = { agents: [], toasts: [] }
+  host(on, world)
+  const state = tasksState(on)
+  await start($)
+  let answer = (_: AgentInfo[]) => {}
+  world.read = () => new Promise((resolve) => (answer = resolve))
+  await clock.advance(1000)
+  // The agent starts after the read did, so that read doesn't name it.
+  await spawn($, 'list work dir')
+  await changeSession($, state, 'clear')
+  answer([])
+  world.read = undefined
+  await clock.settle()
+  await clock.advance(1000)
+  const { pane, rows } = await sidebarOf($)
+  expect(await rows()).toEqual(['  list work dir'])
+  expect(await kindsOf(pane)).toEqual(['Explore · 1s'])
+})
+
+test('a failed list read leaves the carried rows to a later tick, over a second /clear too', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world: Parameters<typeof host>[1] = { agents: [], toasts: [] }
   host(on, world)
   const state = tasksState(on)
   await start($)
   await spawn($, 'list work dir')
   await background($, 'sleep 30')
-  world.agents.push({ id: 'old', description: 'gone', type: 'Explore', status: 'completed' })
+  await background($, 'sleep 40')
   await clock.advance(1000)
-  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
-  state.value = undefined
+  world.read = () => Promise.reject(new Error('refused'))
+  await changeSession($, state, 'clear')
   await clock.advance(1000)
   const { rows } = await sidebarOf($)
-  expect(await rows()).toEqual(['  list work dir', '  sleep 30'])
+  expect(await rows()).toEqual([])
 
-  await notify($, 'b-30', 'completed', 'Background command "sleep 30" completed (exit code 0)')
-  await clock.advance(4200)
-  expect(world.toasts.at(-1)).toBe('✓ shell done · sleep 30 · 2s')
+  // An end between the two takes its row out, as at any /clear.
+  await notify($, 'b-40', 'completed', 'Background command "sleep 40" completed (exit code 0)')
+  await changeSession($, state, 'clear')
+  world.read = undefined
+  await clock.advance(1000)
+  expect(await rows()).toEqual(['  list work dir', '  sleep 30'])
 })
+
+// #474: carried rows wait for the new session's first list read, and an end can
+// arrive before it.
+test('ends that arrive before the first list read after /clear end the carried rows, one toast each', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world: Parameters<typeof host>[1] = { agents: [], toasts: [] }
+  host(on, world)
+  const state = tasksState(on)
+  await start($)
+  await spawn($, 'bg waiter', 'general-purpose')
+  await background($, 'sleep 25', 'a1')
+  await background($, 'sleep 30')
+  await $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' })
+  world.agents[0]!.status = 'waiting'
+  await clock.advance(9000)
+  const started = world.toasts.length
+  world.read = () => Promise.reject(new Error('refused'))
+  await changeSession($, state, 'clear')
+  await notify($, 'a1', 'completed', 'Agent "bg waiter" is waiting on its own background work')
+  await appendNotice($, 'b-25', 'completed', 'Background command "sleep 25" completed (exit code 0)', 'a1')
+  await notify($, 'b-30', 'failed', 'Background command "sleep 30" failed with exit code 3')
+  await notify($, 'w1', 'completed', 'Workflow "review" completed')
+  await notify($, 'a1', 'completed', 'Agent "bg waiter" finished')
+  await clock.advance(1000)
+  world.agents[0]!.status = 'completed'
+  world.read = undefined
+  await clock.advance(1000)
+  const { rows } = await sidebarOf($)
+  expect(await rows()).toEqual([
+    `${DONE}  bg waiter`,
+    `└ ${DONE}  sleep 25`,
+    `${GONE}  sleep 30 · exit code 3`,
+    `${DONE}  review`,
+  ])
+  await clock.advance(9000)
+  expect(await rows()).toEqual([])
+  expect(world.toasts.slice(started)).toEqual([
+    '✓ shell done · sleep 25 · 9s',
+    '✗ shell failed: exit code 3',
+    '✓ workflow done · review · 9s',
+    '✓ general-purpose done · bg waiter · 9s',
+  ])
+})
+
+// Another mod can refuse ctui's task read or write. The mark or the end is
+// lost, and the hook still answers. The test kit skips a hook that rejects, so
+// it can't show the difference: call ctui's own hook, with a `$` that refuses.
+const NOTICE = [{ type: 'text', text: noticeOf('b-30', 'completed', 'Background command "sleep 30" completed') }]
+for (const { name, event, door, e } of [
+  { name: "an agent's turn end", event: 'turn.complete', door: undefined, e: { agentId: 'a1', reason: 'aborted' } },
+  { name: 'a mid-turn notification row', event: 'session.append', door: 'prompt', e: { message: { content: NOTICE } } },
+]) {
+  test(`with the tasks refused, the hook on ${name} still answers`, async () => {
+    const hooks: ((...args: unknown[]) => unknown)[] = []
+    const record = (at: string, ...rest: unknown[]) => {
+      if (at === event && (rest[0] as { door?: string }).door === door) hooks.push(rest.at(-1) as (typeof hooks)[number])
+    }
+    register(record as unknown as On, {})
+    const refuse = () => Promise.reject(new Error('refused by acme'))
+    const $ = { state: { get: refuse, set: refuse }, clock: { now: async () => 0 } }
+    expect(hooks).toHaveLength(1)
+    expect(await hooks[0]!($, e, () => 'the answer')).toBe('the answer')
+  })
+}
 
 // #245, 2.1.292: a workflow agent fires `agent.spawn` with `workflow` set, and
 // no list names its id.
