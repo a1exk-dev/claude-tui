@@ -64,4 +64,4 @@ Review the entry in the pull request into `main`. Its required check fails unles
 
 ## Pull requests and pin bumps
 
-AGENTS.md sets the Git Flow branches and the commit format. The `MEMORY.md` entry "Support floor, no ceiling; the pin is the tested version only" lists the steps for moving the pin or the floor.
+[`docs/agents/semver-policy.md`](docs/agents/semver-policy.md) sets the Git Flow branches and [`docs/agents/commit-policy.md`](docs/agents/commit-policy.md) the commit format; `AGENTS.md` adds how a fix joins an open release. The `MEMORY.md` entry "Support floor, no ceiling; the pin is the tested version only" lists the steps for moving the pin or the floor.
