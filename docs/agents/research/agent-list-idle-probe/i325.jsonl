@@ -1,0 +1,78 @@
+{"ms":7383528,"sid":"736353bf","kind":"session.start"}
+{"ms":7384064,"sid":"736353bf","kind":"list","list":[]}
+{"MARK":"1: Esc during one foreground agent"}
+{"ms":7410820,"sid":"736353bf","kind":"prompt.submit","origin":"composer","text":"Call the Agent tool exactly once with subagent_type general-purpose, model haiku, [cut]"}
+{"ms":7412638,"sid":"736353bf","kind":"agent.call","bg":false}
+{"ms":7413576,"sid":"736353bf","kind":"agent.spawn","id":"a88c5ec60567cd923"}
+{"ms":7413630,"sid":"736353bf","kind":"list","list":["a88c5e:running"]}
+{"ms":7420261,"sid":"736353bf","kind":"PostToolUseFailure","tool":"Bash","agentId":"a88c5ec60567cd923","is_interrupt":false}
+{"ms":7420276,"sid":"736353bf","kind":"turn.complete","reason":"aborted","isAborted":true}
+{"ms":7420276,"sid":"736353bf","kind":"turn.complete","agentId":"a88c5ec60567cd923","reason":"aborted","isAborted":true}
+{"ms":7420276,"sid":"736353bf","kind":"PostToolUseFailure","tool":"Agent","is_interrupt":true}
+{"ms":7420288,"sid":"736353bf","kind":"agent.result","isError":true,"text":"[Request interrupted by user for tool use]","aborted":true}
+{"ms":7420642,"sid":"736353bf","kind":"list","list":[]}
+{"MARK":"2: two foreground agents, quick one ends, then /clear"}
+{"ms":7439539,"sid":"736353bf","kind":"prompt.submit","origin":"composer","text":"In one message, call the Agent tool twice in parallel, both subagent_type [cut]"}
+{"ms":7440929,"sid":"736353bf","kind":"agent.call","bg":false}
+{"ms":7441589,"sid":"736353bf","kind":"agent.call","bg":false}
+{"ms":7444128,"sid":"736353bf","kind":"agent.result","isError":true,"text":"Permission for this action was denied by the Claude Code auto mode classifier. Reason: [cut]","aborted":false}
+{"ms":7444128,"sid":"736353bf","kind":"agent.spawn","id":"a56c23734cacca201"}
+{"ms":7444221,"sid":"736353bf","kind":"list","list":["a56c23:running"]}
+{"ms":7445800,"sid":"736353bf","kind":"SubagentStop","agentId":"a56c23734cacca201"}
+{"ms":7447625,"sid":"736353bf","kind":"SubagentStop","agentId":"a56c23734cacca201"}
+{"ms":7447639,"sid":"736353bf","kind":"turn.complete","agentId":"a56c23734cacca201","reason":"answer","isAborted":false}
+{"ms":7447643,"sid":"736353bf","kind":"agent.result","status":"completed","id":"a56c23734cacca201","text":"  This agent's report was delivered to you as a message from \"a56c23734cacca201\" (its [cut]","aborted":false}
+{"ms":7447645,"sid":"736353bf","kind":"prompt.submit","origin":"peer","text":"<agent-message from=\"a56c23734cacca201\">\n[Subagent hand-back] The text below is the final [cut]"}
+{"ms":7447726,"sid":"736353bf","kind":"list","list":[]}
+{"ms":7449376,"sid":"736353bf","kind":"turn.complete","reason":"answer","isAborted":false}
+{"ms":7449404,"sid":"736353bf","kind":"session.end","reason":"clear"}
+{"ms":7449729,"sid":"6338d963","kind":"list","list":[]}
+{"ms":7450364,"sid":"6338d963","kind":"SubagentStop","agentId":"aefde948595f7e796"}
+{"MARK":"3: foreground agent, then /resume"}
+{"ms":7453653,"sid":"6338d963","kind":"prompt.submit","origin":"composer","text":"Call the Agent tool exactly once with subagent_type general-purpose, model haiku, [cut]"}
+{"ms":7455143,"sid":"6338d963","kind":"agent.call","bg":false}
+{"ms":7456027,"sid":"6338d963","kind":"agent.spawn","id":"a0fbc8cf38d52f417"}
+{"ms":7456243,"sid":"6338d963","kind":"list","list":["a0fbc8:running"]}
+{"MARK":"4: foreground agent, then /clear mid-run"}
+{"ms":7485753,"sid":"6338d963","kind":"prompt.submit","origin":"composer","text":"Call the Agent tool exactly once with subagent_type general-purpose, model haiku, [cut]"}
+{"ms":7504353,"sid":"6338d963","kind":"SubagentStop","agentId":"a0fbc8cf38d52f417"}
+{"ms":7504372,"sid":"6338d963","kind":"turn.complete","agentId":"a0fbc8cf38d52f417","reason":"answer","isAborted":false}
+{"ms":7504372,"sid":"6338d963","kind":"agent.result","status":"completed","id":"a0fbc8cf38d52f417","text":"  This agent's report was delivered to you as a message from \"a0fbc8cf38d52f417\" (its [cut]","aborted":false}
+{"ms":7504374,"sid":"6338d963","kind":"prompt.submit","origin":"peer","text":"<agent-message from=\"a0fbc8cf38d52f417\">\n[Subagent hand-back] The text below is the final [cut]"}
+{"ms":7504819,"sid":"6338d963","kind":"list","list":[]}
+{"ms":7509616,"sid":"6338d963","kind":"turn.complete","reason":"answer","isAborted":false}
+{"ms":7509661,"sid":"6338d963","kind":"session.end","reason":"resume"}
+{"ms":7509694,"sid":"736353bf","kind":"session.end","reason":"clear"}
+{"ms":7509713,"sid":"8d6ab5dc","kind":"session.end","reason":"clear"}
+{"ms":7509826,"sid":"12165588","kind":"list","list":[]}
+{"MARK":"5: foreground agent, then /resume sent now (ctrl+enter)"}
+{"ms":7513191,"sid":"12165588","kind":"prompt.submit","origin":"composer","text":"Call the Agent tool exactly once with subagent_type general-purpose, model haiku, [cut]"}
+{"ms":7514734,"sid":"12165588","kind":"agent.call","bg":false}
+{"ms":7515441,"sid":"12165588","kind":"agent.spawn","id":"a822042acb4f4f052"}
+{"ms":7515835,"sid":"12165588","kind":"list","list":["a82204:running"]}
+{"ms":7518987,"sid":"12165588","kind":"agent.result","status":"async_launched","id":"a822042acb4f4f052","text":"Async agent launched successfully. (This tool result is internal metadata — never quote [cut]","aborted":false}
+{"ms":7519186,"sid":"12165588","kind":"turn.complete","reason":"aborted","isAborted":true}
+{"ms":7519212,"sid":"12165588","kind":"session.end","reason":"resume"}
+{"ms":7519339,"sid":"736353bf","kind":"list","list":["a82204:running"]}
+{"MARK":"6: foreground agent, then /clear sent now"}
+{"ms":7553924,"sid":"736353bf","kind":"prompt.submit","origin":"composer","text":"Call the Agent tool exactly once with subagent_type general-purpose, model haiku, [cut]"}
+{"ms":7555274,"sid":"736353bf","kind":"agent.call","bg":false}
+{"ms":7556988,"sid":"736353bf","kind":"agent.spawn","id":"afdb2f1c59c534ccc"}
+{"ms":7557396,"sid":"736353bf","kind":"list","list":["a82204:running","afdb2f:running"]}
+{"ms":7560621,"sid":"736353bf","kind":"agent.result","status":"async_launched","id":"afdb2f1c59c534ccc","text":"Async agent launched successfully. (This tool result is internal metadata — never quote [cut]","aborted":false}
+{"ms":7560819,"sid":"736353bf","kind":"turn.complete","reason":"aborted","isAborted":true}
+{"ms":7560836,"sid":"736353bf","kind":"session.end","reason":"clear"}
+{"ms":7560901,"sid":"d28bfd50","kind":"list","list":["a82204:running","afdb2f:running"]}
+{"ms":7564051,"sid":"d28bfd50","kind":"SubagentStop","agentId":"a822042acb4f4f052"}
+{"ms":7564051,"sid":"d28bfd50","kind":"prompt.submit","origin":"peer","text":"<agent-message from=\"a822042acb4f4f052\">\n[Subagent hand-back] The text below is the final [cut]"}
+{"ms":7564063,"sid":"d28bfd50","kind":"turn.complete","agentId":"a822042acb4f4f052","reason":"answer","isAborted":false}
+{"MARK":"7: kill background agents (ctrl+x ctrl+k twice)"}
+{"ms":7564406,"sid":"d28bfd50","kind":"list","list":["a82204:completed","afdb2f:running"]}
+{"ms":7565634,"sid":"d28bfd50","kind":"turn.complete","reason":"answer","isAborted":false}
+{"ms":7566525,"sid":"d28bfd50","kind":"prompt.submit","origin":"task-notification","text":"Background agent \"slow\" was stopped by the user."}
+{"ms":7566540,"sid":"d28bfd50","kind":"PostToolUseFailure","tool":"Bash","agentId":"afdb2f1c59c534ccc","is_interrupt":false}
+{"ms":7566556,"sid":"d28bfd50","kind":"turn.complete","agentId":"afdb2f1c59c534ccc","reason":"aborted","isAborted":true}
+{"ms":7566909,"sid":"d28bfd50","kind":"list","list":["a82204:completed","afdb2f:killed"]}
+{"ms":7568209,"sid":"d28bfd50","kind":"turn.complete","reason":"answer","isAborted":false}
+{"ms":7569117,"sid":"d28bfd50","kind":"SubagentStop","agentId":"a4a7ed46a85b4a774"}
+{"ms":7594403,"sid":"d28bfd50","kind":"session.end","reason":"other"}

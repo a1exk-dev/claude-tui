@@ -173,3 +173,17 @@ Both versions gave the same sequence in every probe. Timings differ by a second 
 - `/resume` back to the first session while a background agent from the second ran (`waiting` on 2.1.325, `completed` on 2.1.300): the resumed session's list named it at once. On 2.1.325 it then ran, its `completed` notification arrived through `prompt.submit` in the resumed session (summary `Agent "(resumed)" finished`), and the list read `completed`, then absent about 30 s later. **confirmed**
 - So `$.agent.list()` is **not** emptied by `/clear` or `/resume`. It keeps every background agent from the old session, under the same id, until eviction. MEMORY.md "Task ends come from notifications…" is wrong on this point for agents. (Its claim about `$.state` was not probed.) **confirmed**
 - On a normal quit, the tick after `session.end` (reason `other`) rejected `$.agent.list` with "no session is bound in this process". Harmless to the probe; a mod's tick should catch it. **confirmed**
+
+## 11. Live interrupt results (2026-12-22)
+
+These results settle the live check of the ticket "How an interrupted foreground agent row ends". One boot each on 2.1.300 and 2.1.325, `--model sonnet`, subagents on Haiku, `CLAUDE_CODE_FORK_SUBAGENT=false`. The mod is [`probe-interrupt.ts`](agent-list-idle-probe/probe-interrupt.ts) and the raw logs are `i300.jsonl` and `i325.jsonl`. The logs cut long prompt and result text. The list tick was 500 ms. Each fact was seen on both versions, except where a line names one.
+
+- **Esc on a foreground agent.** The list reads `running`, then stops naming the id. It never reads `killed`, so the list alone cannot tell an interrupt from a normal end. **confirmed**
+- **The signal.** `turn.complete` fires with the agent's `agentId` and `reason: "aborted"`, about 0.4 s before the first tick without the id. A normal foreground end gives `reason: "answer"` there. `classic.StopFailure` and `classic.SubagentStop` do not fire. **confirmed**
+- **The Agent `tool.call` result** has `isError: true` and the text `[Request interrupted by user for tool use]`. It has no `agentId`, so it does not name the row. **confirmed**
+- **A typed `/clear` or `/resume` during the turn.** Claude Code queues the command until the turn ends. The foreground agent has then ended. **confirmed**
+- **The same command sent now (ctrl+enter).** Claude Code moves the foreground agent to the background: its Agent call returns `async_launched`, its own turn does not abort, and the new session's first list names it `running`. It then ends as a background agent. **confirmed** for `/clear` on both versions, and for `/resume` on both versions
+- **A background agent killed with ctrl+x ctrl+k.** `turn.complete` also gives `aborted` for its id, and the next tick reads `killed`. So `aborted` alone does not mean a foreground interrupt. **confirmed**
+- **`reason: "refusal"`** is in the typings, and `SDKAssistantMessageError` has no word for a refusal. No refusal was provoked. **open**
+
+In both logs, the auto mode classifier of the probe session denied some repeated Agent calls (step 2 on both versions, step 6 on 2.1.300). Step 2 therefore did not test a parallel pair. Steps 6 and 7 ran again on 2.1.300 as `6b` and `7b`.
