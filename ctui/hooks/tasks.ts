@@ -123,6 +123,12 @@ export function mergeCarry(tasks: Record<string, Task>, carried: Record<string, 
 // named agent's turn, ...) changes no row (#246, #474).
 const ENDED_STATUSES = new Set(['completed', 'failed', 'killed'])
 
+const REFUSED = 'refused'
+
+// An agent's end word: `completed` after a refused turn is a failure, so that a
+// refusal never looks like a success (#474).
+const endWord = (task: Task, status: string) => (status === 'completed' && task.reason === REFUSED ? 'failed' : status)
+
 // An agent the list stops naming has ended: a foreground one gets no other end
 // (#474). That needs proof from before the read started that the list held it.
 function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: number): Toast[] {
@@ -161,15 +167,13 @@ export function applyAgentList(tasks: Record<string, Task>, read: AgentRead, now
     } else if (!ENDED_STATUSES.has(agent.status)) {
       continue
     } else if (task.status === 'running') {
-      raised.push(...endTask(tasks, task, agent.status, now, agent.status !== 'killed'))
+      raised.push(...endTask(tasks, task, endWord(task, agent.status), now, agent.status !== 'killed'))
     } else if (task.status !== 'failed') {
       tasks[agent.id] = { ...task, status: agent.status }
     }
   }
   return raised
 }
-
-const REFUSED = 'refused'
 
 // The end of a held agent's turn marks the row and never ends it: a killed
 // background agent also reads `aborted`, just before the list says `killed`.
@@ -208,7 +212,7 @@ export function applyNotification(tasks: Record<string, Task>, note: TaskNotific
       note.summary?.endsWith(WAITING) ||
       Object.values(tasks).some((child) => child.parent === task.id && child.status === 'running')
     const ends = note.status === 'failed' || (note.status === 'completed' && !waits)
-    return ends && task.status === 'running' ? endTask(tasks, reasoned, note.status, now, true) : []
+    return ends && task.status === 'running' ? endTask(tasks, reasoned, endWord(task, note.status), now, true) : []
   }
   if (task.status !== 'running') return []
   const toast = note.status === 'completed' || note.status === 'failed'
