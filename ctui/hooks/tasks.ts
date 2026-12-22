@@ -101,6 +101,21 @@ export function endTask(
   return toast && !quiet ? [{ id: task.id, end: true, text: toastText.ended(ended) }] : []
 }
 
+// Merges the rows carried across /clear or /resume. An agent the list doesn't
+// name no longer exists: it stays out, with the shells under it and no toast.
+export function mergeCarry(
+  tasks: Record<string, Task>,
+  carried: Record<string, Task>,
+  list: readonly { id: string }[],
+) {
+  const named = new Set(list.map((agent) => agent.id))
+  const gone = (task: Task | undefined) => task?.kind === 'agent' && !named.has(task.id)
+  for (const task of Object.values(carried)) {
+    if (gone(task) || (task.kind === 'shell' && gone(carried[task.parent ?? '']))) continue
+    tasks[task.id] ??= task
+  }
+}
+
 // The list's words that end an agent. `running` starts an ended one again, and
 // any other (`pending`, `waiting` on its own background work, `idle` after a
 // named agent's turn, ...) changes no row (#246, #474).

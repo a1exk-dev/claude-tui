@@ -160,7 +160,7 @@ test('folded, the tally counts running, completed and every other end', async ($
 
 // The world beneath the plugin: a session outside any repo, the agent list,
 // spawns that answer with an id, and every toast shown.
-function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: string[] }) {
+function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: string[]; read?: () => Promise<AgentInfo[]> }) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/srv/x' }))
   on('session.version', () => ({ value: { version: '2.1.300' } }))
@@ -179,7 +179,7 @@ function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: st
   on('fs.read', () => ({ value: '{}' }))
   on('env.get', () => ({ value: '1' }))
   on('tool.list', () => ({ value: [] }))
-  on('agent.list', () => ({ value: world.agents }))
+  on('agent.list', async () => ({ value: world.read ? await world.read() : world.agents }))
   // A workflow agent runs as `x9`, and no list names it.
   on('agent.spawn', (_, e) => {
     if (e.workflow) return { model: 'claude-haiku-4-5-20251001', agentId: 'x9' }
@@ -553,25 +553,82 @@ function tasksState(on: On) {
   return box
 }
 
-test('/clear carries running work into the new session, and its end still reports', async ($, on) => {
+// What the person does, then the new session's empty state.
+async function changeSession($: Engine, state: ReturnType<typeof tasksState>, reason: 'clear' | 'resume') {
+  await $.session.end({ reason, sessionId: 's1', resume: { id: 's1' } })
+  state.value = undefined
+}
+
+for (const reason of ['clear', 'resume'] as const) {
+  test(`/${reason} carries running work, and drops an agent the list no longer names with its shell`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+    host(on, world)
+    const state = tasksState(on)
+    await start($)
+    await spawn($, 'list work dir')
+    await spawn($, 'read the docs', 'web-fetch')
+    await background($, 'sleep 25', 'a2')
+    await background($, 'sleep 30')
+    await $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' })
+    world.agents.push({ id: 'old', description: 'gone', type: 'Explore', status: 'completed' })
+    await clock.advance(20_000)
+    const toasts = [...world.toasts]
+    await changeSession($, state, reason)
+    world.agents = world.agents.filter((agent) => agent.id !== 'a2')
+    await clock.advance(1000)
+    const { pane, rows } = await sidebarOf($)
+    expect(await rows()).toEqual(['  list work dir', '  sleep 30', '  review'])
+    expect(await kindsOf(pane)).toEqual(['Explore · 21s', 'shell · 21s', 'workflow · 21s'])
+    await clock.advance(3000)
+    expect(world.toasts).toEqual(toasts)
+
+    await notify($, 'b-30', 'completed', 'Background command "sleep 30" completed (exit code 0)')
+    await clock.settle()
+    expect(world.toasts.at(-1)).toBe('✓ shell done · sleep 30 · 24s')
+  })
+}
+
+test('a list read that started before /clear decides no carried row', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
-  const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+  const world: Parameters<typeof host>[1] = { agents: [], toasts: [] }
+  host(on, world)
+  const state = tasksState(on)
+  await start($)
+  let answer = (_: AgentInfo[]) => {}
+  world.read = () => new Promise((resolve) => (answer = resolve))
+  await clock.advance(1000)
+  // The agent starts after the read did, so that read doesn't name it.
+  await spawn($, 'list work dir')
+  await changeSession($, state, 'clear')
+  answer([])
+  world.read = undefined
+  await clock.settle()
+  await clock.advance(1000)
+  const { pane, rows } = await sidebarOf($)
+  expect(await rows()).toEqual(['  list work dir'])
+  expect(await kindsOf(pane)).toEqual(['Explore · 1s'])
+})
+
+test('a failed list read leaves the carried rows to a later tick, over a second /clear too', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world: Parameters<typeof host>[1] = { agents: [], toasts: [] }
   host(on, world)
   const state = tasksState(on)
   await start($)
   await spawn($, 'list work dir')
   await background($, 'sleep 30')
-  world.agents.push({ id: 'old', description: 'gone', type: 'Explore', status: 'completed' })
   await clock.advance(1000)
-  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
-  state.value = undefined
+  world.read = () => Promise.reject(new Error('refused'))
+  await changeSession($, state, 'clear')
   await clock.advance(1000)
   const { rows } = await sidebarOf($)
-  expect(await rows()).toEqual(['  list work dir', '  sleep 30'])
+  expect(await rows()).toEqual([])
 
-  await notify($, 'b-30', 'completed', 'Background command "sleep 30" completed (exit code 0)')
-  await clock.advance(4200)
-  expect(world.toasts.at(-1)).toBe('✓ shell done · sleep 30 · 2s')
+  await changeSession($, state, 'clear')
+  world.read = undefined
+  await clock.advance(1000)
+  expect(await rows()).toEqual(['  list work dir', '  sleep 30'])
 })
 
 // #245, 2.1.292: a workflow agent fires `agent.spawn` with `workflow` set, and
