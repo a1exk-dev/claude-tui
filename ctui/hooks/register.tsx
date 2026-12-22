@@ -645,13 +645,13 @@ async function refreshAgents($: EngineInterface) {
   try {
     const readAt = await $.clock.now()
     const carried = carry
-    const list = (await $.agent.list()).filter((agent) => agent.type !== 'teammate')
+    const read = { agents: (await $.agent.list()).filter((agent) => agent.type !== 'teammate'), readAt }
     await updateTasks($, (tasks, now) => {
       if (carried && carried === carry) {
         carry = undefined
-        mergeCarry(tasks, carried, list)
+        mergeCarry(tasks, carried, read)
       }
-      return applyAgentList(tasks, list, now, readAt)
+      return applyAgentList(tasks, read, now)
     })
   } finally {
     agentsRunning = false
@@ -675,9 +675,12 @@ async function refreshAgentsAndTasks($: EngineInterface, timers: boolean) {
   await tickTasks($, timers)
 }
 
-function onNotification($: EngineInterface, text: string, completedOnly = false) {
+// Applies a task's notification to its row. After /clear or /resume the row
+// can still wait in `carry` for the first list read: it takes its end there.
+async function onNotification($: EngineInterface, text: string, { completedOnly = false } = {}) {
   const note = parseTaskNotification(text)
-  if (note && (!completedOnly || note.status === 'completed')) return updateTasks($, (tasks, now) => applyNotification(tasks, note, now))
+  if (!note || (completedOnly && note.status !== 'completed')) return
+  await updateTasks($, (tasks, now) => applyNotification(!tasks[note.id] && carry?.[note.id] ? carry : tasks, note, now))
 }
 
 const textOf = (content: readonly { type: string; text?: string }[]) =>
@@ -1194,7 +1197,8 @@ export const register: Register = (on, options) => {
   // turn runs reports into the main loop, with none. /resume writes false ends
   // through this door with no `agentId` too, so only `completed` counts there.
   on('session.append', { door: 'prompt', origin: { kind: 'task-notification' } }, async ($, e, next) => {
-    if (tracking) await onNotification($, textOf(e.message.content), !e.agentId)
+    // Refused, the end is lost: a shell or a Workflow run then shows as running for good.
+    if (tracking) await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
     return next(e)
   })
 
@@ -1217,8 +1221,9 @@ export const register: Register = (on, options) => {
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
     if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
       const { value = {} } = await $.state.get(TASKS)
-      const running = Object.fromEntries(Object.entries(value).filter(([, task]) => task.status === 'running'))
-      carry = { ...carry, ...running } // rows no list read has decided yet carry on
+      // Rows no list read has decided yet carry on, less any a notification ended.
+      const held = Object.entries({ ...carry, ...value })
+      carry = Object.fromEntries(held.filter(([, task]) => task.status === 'running'))
     }
     return next(e)
   })
@@ -1451,7 +1456,8 @@ export const register: Register = (on, options) => {
       }
     } else if (tracking) {
       const id = e.agentId
-      await updateTasks($, (tasks, now) => markTurn(tasks, id, e.reason, now))
+      // Refused, the mark is lost: an interrupted or refused agent can then show as done.
+      await updateTasks($, (tasks, now) => markTurn(tasks, id, e.reason, now)).catch(() => undefined)
     }
     return next(e)
   })

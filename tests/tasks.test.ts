@@ -138,37 +138,17 @@ test('toast texts, one line each', () => {
   expect(toastText.ended(task({ status: 'killed' }))).toBe('✗ Explore killed')
 })
 
-test('the agent list ends a running agent; a kill raises no toast; an ended agent can run again', () => {
-  const tasks = {
-    a1: task({ id: 'a1' }),
-    a2: task({ id: 'a2' }),
-    a3: task({ id: 'a3', status: 'completed', endedAt: 1 }),
-  }
-  const list = [
-    { id: 'a1', status: 'completed' },
-    { id: 'a2', status: 'killed' },
-    { id: 'a3', status: 'running' },
-  ]
-  const raised = applyAgentList(tasks, list, 4000, 4000)
-  expect(raised.map((toast) => toast.text)).toEqual(['✓ Explore done · list work dir · 4s'])
-  expect(Object.values(tasks).map(({ status, endedAt }) => [status, endedAt])).toEqual([
-    ['completed', 4000],
-    ['killed', 4000],
-    ['running', undefined],
-  ])
-})
-
 test('the agent list acts on a change of its own status only', () => {
   const tasks = { a1: task({ id: 'a1', status: 'failed', endedAt: 1, listed: 'running' }) }
-  expect(applyAgentList(tasks, [{ id: 'a1', status: 'running' }], 4000, 4000)).toEqual([])
+  expect(applyAgentList(tasks, { agents: [{ id: 'a1', status: 'running' }], readAt: 4000 }, 4000)).toEqual([])
   expect(tasks.a1.status).toBe('failed')
-  applyAgentList(tasks, [{ id: 'a1', status: 'failed' }], 5000, 5000)
+  applyAgentList(tasks, { agents: [{ id: 'a1', status: 'failed' }], readAt: 5000 }, 5000)
   expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(['failed', 1])
 })
 
 // Each word the list gives, against a running row and an ended one (#246, #474).
 const LIVE: Partial<Task> = { status: 'running', listed: 'running' }
-const ENDED: Partial<Task> = { status: 'completed', listed: 'completed', endedAt: 1 }
+const ENDED: Partial<Task> = { status: 'completed', listed: 'completed', provenAt: 1, endedAt: 1 }
 const DONE = '✓ Explore done · list work dir · 4s'
 const FAILED = '✗ Explore failed'
 for (const [row, held, word, status, endedAt, toasts] of [
@@ -191,7 +171,7 @@ for (const [row, held, word, status, endedAt, toasts] of [
 ] as const) {
   test(`the agent list: ${word} against ${row}`, () => {
     const tasks = { a1: task(held) }
-    const raised = applyAgentList(tasks, [{ id: 'a1', status: word }], 4000, 4000)
+    const raised = applyAgentList(tasks, { agents: [{ id: 'a1', status: word }], readAt: 4000 }, 4000)
     expect([tasks.a1.status, tasks.a1.endedAt]).toEqual([status, endedAt])
     expect(raised.map((toast) => toast.text)).toEqual([...toasts])
   })
@@ -207,10 +187,20 @@ for (const { name, held, after } of [
 ]) {
   test(`the agent list does not name an agent with ${name}`, () => {
     const tasks = { a1: task(held) }
-    applyAgentList(tasks, [], 4000, 3000)
+    applyAgentList(tasks, { agents: [], readAt: 3000 }, 4000)
     expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(after)
   })
 }
+
+// #474: a slow read can say `running` from before the row ended.
+test('a list read that started before the row ended leaves it ended; a later running restarts it', () => {
+  const tasks = { a1: task({ status: 'completed', listed: 'waiting', provenAt: 1000, endedAt: 3000 }) }
+  const running = [{ id: 'a1', status: 'running' }]
+  expect(applyAgentList(tasks, { agents: running, readAt: 2000 }, 4000)).toEqual([])
+  expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(['completed', 3000])
+  applyAgentList(tasks, { agents: running, readAt: 5000 }, 5000)
+  expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(['running', undefined])
+})
 
 const start = (id: string): Toast => ({ id, end: false, text: `start ${id}` })
 const end = (id: string): Toast => ({ id, end: true, text: `end ${id}` })

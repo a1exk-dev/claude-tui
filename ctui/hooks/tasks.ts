@@ -101,14 +101,16 @@ export function endTask(
   return toast && !quiet ? [{ id: task.id, end: true, text: toastText.ended(ended) }] : []
 }
 
+// One `$.agent.list()` read, less the teammates, and when it started: a slow
+// one can predate what the rows already know.
+export type AgentRead = { agents: readonly { id: string; status: string }[]; readAt: number }
+
+const namedIn = (read: AgentRead) => new Set(read.agents.map((agent) => agent.id))
+
 // Merges the rows carried across /clear or /resume. An agent the list doesn't
 // name no longer exists: it stays out, with the shells under it and no toast.
-export function mergeCarry(
-  tasks: Record<string, Task>,
-  carried: Record<string, Task>,
-  list: readonly { id: string }[],
-) {
-  const named = new Set(list.map((agent) => agent.id))
+export function mergeCarry(tasks: Record<string, Task>, carried: Record<string, Task>, read: AgentRead) {
+  const named = namedIn(read)
   const gone = (task: Task | undefined) => task?.kind === 'agent' && !named.has(task.id)
   for (const task of Object.values(carried)) {
     if (gone(task) || (task.kind === 'shell' && gone(carried[task.parent ?? '']))) continue
@@ -121,23 +123,13 @@ export function mergeCarry(
 // named agent's turn, ...) changes no row (#246, #474).
 const ENDED_STATUSES = new Set(['completed', 'failed', 'killed'])
 
-// Held agents take an end word or `running` when the list's status changes: a
-// notice can end an agent the list still calls running (#67).
-// `completed` isn't final: an agent can run again, but a failure doesn't turn
-// into a success. A kill seen here is the person's own from /tasks: no toast.
 // An agent the list stops naming has ended: a foreground one gets no other end
-// (#474). That needs proof from before `readAt`, when the read started, that
-// the list held the agent: a slow read can predate it.
-export function applyAgentList(
-  tasks: Record<string, Task>,
-  list: readonly { id: string; status: string }[],
-  now: number,
-  readAt: number,
-): Toast[] {
+// (#474). That needs proof from before the read started that the list held it.
+function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: number): Toast[] {
   const raised: Toast[] = []
-  const named = new Set(list.map((agent) => agent.id))
+  const named = namedIn(read)
   for (const held of Object.values(tasks)) {
-    if (held.kind !== 'agent' || named.has(held.id) || held.provenAt === undefined || held.provenAt >= readAt) continue
+    if (held.kind !== 'agent' || named.has(held.id) || held.provenAt === undefined || held.provenAt >= read.readAt) continue
     // With `listed` gone, a later `running` is a change and restarts the row.
     const { listed, ...task } = held
     tasks[task.id] = task
@@ -145,9 +137,21 @@ export function applyAgentList(
     const status = task.aborted ? 'interrupted' : task.reason ? 'failed' : 'completed'
     raised.push(...endTask(tasks, task, status, now, status !== 'interrupted'))
   }
-  for (const agent of list) {
+  return raised
+}
+
+// Held agents take an end word or `running` when the list's status changes: a
+// notice can end an agent the list still calls running (#67).
+// `completed` isn't final: an agent can run again, but a failure doesn't turn
+// into a success. A kill seen here is the person's own from /tasks: no toast.
+// A read that started before the row ended says nothing of it, and its word
+// isn't recorded: a later `running` is still a change and restarts the row.
+export function applyAgentList(tasks: Record<string, Task>, read: AgentRead, now: number): Toast[] {
+  const raised = endAbsentAgents(tasks, read, now)
+  for (const agent of read.agents) {
     const held = tasks[agent.id]
     if (held?.kind !== 'agent' || (held.listed === agent.status && held.provenAt !== undefined)) continue
+    if (held.endedAt !== undefined && held.endedAt >= read.readAt) continue
     const task: Task = { ...held, listed: agent.status, provenAt: held.provenAt ?? now }
     tasks[agent.id] = task
     if (held.listed === agent.status || task.status === agent.status) continue
@@ -165,24 +169,34 @@ export function applyAgentList(
   return raised
 }
 
+const REFUSED = 'refused'
+
 // The end of a held agent's turn marks the row and never ends it: a killed
 // background agent also reads `aborted`, just before the list says `killed`.
+// Each mark is its last turn's alone; a `classic.StopFailure` reason stays.
 export function markTurn(tasks: Record<string, Task>, id: string, reason: string, now: number) {
   const held = tasks[id]
   if (held?.kind !== 'agent') return
-  const { aborted, ...task } = held
+  const { aborted, reason: heldReason, ...task } = held
+  const taskReason = reason === 'refusal' ? REFUSED : heldReason === REFUSED ? undefined : heldReason
   tasks[id] = {
     ...task,
     provenAt: held.provenAt ?? now,
     ...(reason === 'aborted' && { aborted: true }),
-    ...(reason === 'refusal' && { reason: 'refused' }),
+    ...(taskReason && { reason: taskReason }),
   }
 }
 
+// How a `completed` notification's summary ends when only the agent's turn did.
+// Engine text, as checked on 2.1.300 and 2.1.325 (#474): recheck it on a version bump.
+const WAITING = '" is waiting on its own background work'
+
 // A notification ends a held shell or Workflow run, and a held agent that
 // failed or completed. Claude Code also sends `completed` when an agent's turn
-// ends with its own shell live, then wakes the agent: a running row under the
-// agent keeps it running (#474). A kill (the person's, from /tasks) raises no toast.
+// ends with its own shell live, then wakes the agent (#474): a running row
+// under the agent keeps it running, and so does the summary, since the shell
+// can end before the notification arrives. A kill (the person's, from /tasks)
+// raises no toast.
 export function applyNotification(tasks: Record<string, Task>, note: TaskNotification, now: number): Toast[] {
   const task = tasks[note.id]
   if (!task) return []
@@ -190,7 +204,9 @@ export function applyNotification(tasks: Record<string, Task>, note: TaskNotific
   if (task.kind === 'agent') {
     const reasoned = reason && !task.reason ? { ...task, reason } : task
     tasks[task.id] = reasoned
-    const waits = Object.values(tasks).some((child) => child.parent === task.id && child.status === 'running')
+    const waits =
+      note.summary?.endsWith(WAITING) ||
+      Object.values(tasks).some((child) => child.parent === task.id && child.status === 'running')
     const ends = note.status === 'failed' || (note.status === 'completed' && !waits)
     return ends && task.status === 'running' ? endTask(tasks, reasoned, note.status, now, true) : []
   }
