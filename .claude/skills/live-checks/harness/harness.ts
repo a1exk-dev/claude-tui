@@ -4,6 +4,7 @@
 //   node harness.ts once  <configDir> <cols> <rows> <steps-file> [options] [-- <claude args>]
 //   node harness.ts serve <configDir> <cols> <rows> <fifo> <out>  [options] [-- <claude args>]
 //   node harness.ts send  <fifo> <out> <settle-seconds>            (steps on stdin)
+//   node harness.ts teardown <scenario dir> [--keep]
 //
 // Options: --cwd DIR.
 import { Buffer } from 'node:buffer'
@@ -14,7 +15,7 @@ import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import headless from '@xterm/headless'
 import { spawn } from 'node-pty'
-import { repoRoot, seedConfigDir } from './config.ts'
+import { removeConfigDir, repoRoot, seedConfigDir } from './config.ts'
 import { runStep, type Session } from './steps.ts'
 
 interface LaunchOptions {
@@ -146,6 +147,35 @@ const send = async (fifo: string, out: string, settle: number) => {
   process.stdout.write(chunk.toString())
 }
 
+/** A process's command line, or '' once it is gone. */
+const commandOf = (pid: number): string => spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
+
+/**
+ * Ends a scenario: stops its `serve` if one still runs, then deletes its config dir. Reads both from the
+ * `pid` and `cfg` files in the scenario dir, so the call holds no `rm` of a substitution, which no grant covers.
+ */
+const teardown = async (dir: string, keep: boolean) => {
+  const configDir = readFileSync(join(dir, 'cfg'), 'utf8').trim()
+  const pidFile = join(dir, 'pid')
+  const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
+  // The config dir in the command line proves the pid is still this scenario's serve, not a reused number.
+  const running = () => pid > 0 && commandOf(pid).includes(`serve ${configDir} `)
+  if (running()) {
+    process.kill(pid)
+    for (let tries = 0; running(); tries++) {
+      if (tries === 50) throw new Error(`serve ${pid} did not stop`)
+      await delay(100)
+    }
+    process.stdout.write(`stopped ${pid}\n`)
+  }
+  if (keep) {
+    process.stdout.write(`kept ${configDir}\n`)
+    return
+  }
+  removeConfigDir(configDir)
+  process.stdout.write(`removed ${configDir}\n`)
+}
+
 const usage = (): never => {
   process.stderr.write(
     [
@@ -153,6 +183,7 @@ const usage = (): never => {
       'node harness.ts once  <configDir> <cols> <rows> <steps-file> [options] [-- <claude args>]',
       'node harness.ts serve <configDir> <cols> <rows> <fifo> <out>  [options] [-- <claude args>]',
       'node harness.ts send  <fifo> <out> <settle-seconds>            (steps on stdin)',
+      'node harness.ts teardown <scenario dir> [--keep]',
       'options: --cwd DIR',
       '',
     ].join('\n'),
@@ -182,6 +213,7 @@ const main = async () => {
   const claudeJsonFlag = takeFlag('--claude-json').at(-1)
   const trust = takeFlag('--trust')
   const mcp = takeSwitch('--mcp')
+  const keep = takeSwitch('--keep')
 
   if (command === 'seed') {
     const [scenario] = argv
@@ -201,6 +233,12 @@ const main = async () => {
     const [fifo, out, settle] = argv
     if (!fifo || !out) return usage()
     await send(fifo, out, Number(settle ?? 4))
+    return
+  }
+  if (command === 'teardown') {
+    const [dir] = argv
+    if (!dir) return usage()
+    await teardown(dir, keep)
     return
   }
   // What `once` and `serve` share: the dir to boot in and the screen size. `rest` is each one's own tail.

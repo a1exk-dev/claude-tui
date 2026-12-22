@@ -34,8 +34,16 @@ Both cheaper axes were measured on 2.1.300 and rejected, so nobody has to run th
 
 The starting session then does these steps, in order, when the subshell returns:
 
-1. Read `permission_denials` first, before a single row. A non-empty array means the pass is **void**, not a pass with FAIL rows in it, because a denial stops a step rather than measuring a cell. Name the denied tool and its full `tool_input`, and start over. All three passes came back empty, so the grant is known to cover a whole pass; a denial means the list or the harness moved.
-2. The exit status proves nothing: a denied pass still exits `subtype: "success"`, `is_error: false`, and a denial surfaces only as an `is_error=true` tool row inside the subshell's own output and as an entry in that array.
+1. Look for a denied call first, before a single row, in two places, because `permission_denials` holds only the lead's and foreground subagents' denials and a scenario subagent can run in the background:
+   - `permission_denials` in the result JSON.
+   - The subagent transcripts, with the result JSON's `session_id`. Exit 1 means no denial. Exit 2 means the scan found no transcript, so it proves nothing: correct the path and scan again.
+
+     ```bash
+     grep -H '"toolDenialKind"' ~/.claude/projects/*/<session_id>/subagents/*.jsonl
+     ```
+
+   A hit in either one means the pass is **void**, not a pass with FAIL rows in it, because a denial stops a step rather than measuring a cell. Name the denied tool and its full input, and start over: the grant or the harness moved. Scan for the field, not the message, whose text differs between foreground and background. The field is engine text, read on 2.1.300 and 2.1.356: recheck it on a version bump.
+2. The exit status proves nothing: a denied pass still exits `subtype: "success"`, `is_error: false`.
 3. Read `.result` for the lead's last line (the verdict, the tally and the path) as a cross-check that the lead wrote where it was told.
 4. Fill the version block's two holes in `$RUN/report.md`: `cost` from the result JSON's `total_cost_usd`, and `wall` from your own timing. The lead can measure neither and writes both as `—`.
 5. Never write a turn count. `num_turns` counts the lead's own turns, not the pass's, and no result-JSON field is the pass's turn count.
