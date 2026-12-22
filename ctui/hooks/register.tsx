@@ -40,6 +40,7 @@ import {
   enqueue,
   failureReason,
   firstLine,
+  markTurn,
   mergeCarry,
   parseTaskNotification,
   startedToast,
@@ -642,6 +643,7 @@ async function refreshAgents($: EngineInterface) {
   if (agentsRunning) return
   agentsRunning = true
   try {
+    const readAt = await $.clock.now()
     const carried = carry
     const list = (await $.agent.list()).filter((agent) => agent.type !== 'teammate')
     await updateTasks($, (tasks, now) => {
@@ -649,7 +651,7 @@ async function refreshAgents($: EngineInterface) {
         carry = undefined
         mergeCarry(tasks, carried, list)
       }
-      return applyAgentList(tasks, list, now)
+      return applyAgentList(tasks, list, now, readAt)
     })
   } finally {
     agentsRunning = false
@@ -1079,8 +1081,8 @@ export const register: Register = (on, options) => {
   })
 
   // MEMORY.md "Agent and shell events go to toasts, the live list goes to the
-  // sidebar", "Task ends come from notifications" and "A Workflow run is one
-  // task row; teammates stay hidden". Every task hook observes only.
+  // sidebar", "Task ends come from notifications and the agent list" and "A
+  // Workflow run is one task row; teammates stay hidden". Every task hook observes only.
   on('agent.spawn', async ($, e, next) => {
     const done = await next(e)
     if (tracking && done.agentId && !e.isTeammate && !e.workflow) {
@@ -1437,6 +1439,7 @@ export const register: Register = (on, options) => {
   })
 
   // An aborted turn draws no footer. The next turn names its own model.
+  // A held agent's turn marks its row, for the end when the list drops the agent.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       const model = stepModel
@@ -1446,6 +1449,9 @@ export const register: Register = (on, options) => {
         lastTurn = { turn, at: await $.clock.now() }
         await addTurn($, turn)
       }
+    } else if (tracking) {
+      const id = e.agentId
+      await updateTasks($, (tasks, now) => markTurn(tasks, id, e.reason, now))
     }
     return next(e)
   })

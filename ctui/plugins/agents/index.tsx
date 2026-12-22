@@ -4,9 +4,9 @@ import { frozenSweep, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from
 import type { SidebarPlugin } from '../plugin'
 
 // An ended row's mark from the Sidebar's shared circle vocabulary
-// (`plugins/marks.tsx`). A row ends `completed`, `failed` or `killed`
-// (MEMORY.md "Task ends come from notifications"); every end that is not a
-// success draws the one error circle.
+// (`plugins/marks.tsx`). A row ends `completed`, `failed`,
+// `killed` or `interrupted` (MEMORY.md "Task ends come from notifications and
+// the agent list"); every end that is not a success draws the one error circle.
 const ended = (status: string): Mark => (status === 'completed' ? MARKS.checkbox_marked_circle : MARKS.close_circle)
 
 // Tasks in start order, each followed by the tasks it holds; `depth` counts
@@ -24,7 +24,7 @@ const isRunning = (task: Task) => task.status === 'running'
 const isCompleted = (task: Task) => task.status === 'completed'
 const running = (tasks: Record<string, Task> = {}) => Object.values(tasks).filter(isRunning).length
 
-// A failure shows its reason; a kill or another engine word shows that word.
+// A failure shows its reason; a kill, an interrupt or another engine word shows that word.
 const whyOf = (task: Task) =>
   task.status === 'failed' ? task.reason : task.status === 'completed' ? undefined : task.status
 

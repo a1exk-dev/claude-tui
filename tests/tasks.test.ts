@@ -149,7 +149,7 @@ test('the agent list ends a running agent; a kill raises no toast; an ended agen
     { id: 'a2', status: 'killed' },
     { id: 'a3', status: 'running' },
   ]
-  const raised = applyAgentList(tasks, list, 4000)
+  const raised = applyAgentList(tasks, list, 4000, 4000)
   expect(raised.map((toast) => toast.text)).toEqual(['✓ Explore done · list work dir · 4s'])
   expect(Object.values(tasks).map(({ status, endedAt }) => [status, endedAt])).toEqual([
     ['completed', 4000],
@@ -160,9 +160,9 @@ test('the agent list ends a running agent; a kill raises no toast; an ended agen
 
 test('the agent list acts on a change of its own status only', () => {
   const tasks = { a1: task({ id: 'a1', status: 'failed', endedAt: 1, listed: 'running' }) }
-  expect(applyAgentList(tasks, [{ id: 'a1', status: 'running' }], 4000)).toEqual([])
+  expect(applyAgentList(tasks, [{ id: 'a1', status: 'running' }], 4000, 4000)).toEqual([])
   expect(tasks.a1.status).toBe('failed')
-  applyAgentList(tasks, [{ id: 'a1', status: 'failed' }], 5000)
+  applyAgentList(tasks, [{ id: 'a1', status: 'failed' }], 5000, 5000)
   expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(['failed', 1])
 })
 
@@ -191,9 +191,24 @@ for (const [row, held, word, status, endedAt, toasts] of [
 ] as const) {
   test(`the agent list: ${word} against ${row}`, () => {
     const tasks = { a1: task(held) }
-    const raised = applyAgentList(tasks, [{ id: 'a1', status: word }], 4000)
+    const raised = applyAgentList(tasks, [{ id: 'a1', status: word }], 4000, 4000)
     expect([tasks.a1.status, tasks.a1.endedAt]).toEqual([status, endedAt])
     expect(raised.map((toast) => toast.text)).toEqual([...toasts])
+  })
+}
+
+// The list doesn't name the agent, on a read that started at 3000.
+const NAMED: Partial<Task> = { listed: 'running', provenAt: 2000 }
+for (const { name, held, after } of [
+  { name: 'no proof that the list held it', held: { listed: 'running' }, after: ['running', undefined] },
+  { name: 'proof newer than the read', held: { listed: 'running', provenAt: 3500 }, after: ['running', undefined] },
+  { name: 'proof older than the read', held: NAMED, after: ['completed', 4000] },
+  { name: 'an end already shown', held: { ...NAMED, status: 'failed', endedAt: 1 }, after: ['failed', 1] },
+]) {
+  test(`the agent list does not name an agent with ${name}`, () => {
+    const tasks = { a1: task(held) }
+    applyAgentList(tasks, [], 4000, 3000)
+    expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(after)
   })
 }
 

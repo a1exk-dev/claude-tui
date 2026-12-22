@@ -6,11 +6,11 @@ disable-model-invocation: true
 
 # Live checks
 
-37 **checks** over 7 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
+38 **checks** over 7 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
 costs — so every resize, `/theme`, `setopt` and fold happens inside its session. You are the **lead**: run the
 gate, spawn one subagent per scenario, merge the rows they return into one report, print its path.
 
-One run spends 7 boots, 10 model turns (a floor, not an estimate: a pass has spent 14) and about 550 MB of
+One run spends 7 boots, 11 model turns (a floor, not an estimate: a pass has spent 14) and about 550 MB of
 temp churn. The model and effort it runs on, and which pull request runs it, are the operator's call:
 `CONTRIBUTING.md` holds both, and the report's version block records what this run used.
 
@@ -86,13 +86,13 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 | `menu/` | The `/ctui` menu | 2 |
 | `skills/` | Skills | 1 |
 | `todo/` | Todo | 6 |
-| `agents/` | Agents & shells | 2 |
+| `agents/` | Agents & shells | 3 |
 | `cost/` | Cost | 2 |
 
 Write `$RUN/report.md` in this shape and print its path as the last thing you say:
 
 ```markdown
-## ctui live checks — PASS (37/37)
+## ctui live checks — PASS (38/38)
 
 plugin ctui v0.6.0-12-gda270ab
 engine @anthropic-ai/claude-code 2.1.300
@@ -119,7 +119,7 @@ session's. The block carries no turn count: `num_turns` counts only your own tur
 the pass's, so write none.
 
 The heading counts the passes. Under the sections, list each kept config dir as `scenario <name>: <path>` so a
-FAIL's config, transcript and settings are still readable at a named path. All 37 rows appear in every report,
+FAIL's config, transcript and settings are still readable at a named path. All 38 rows appear in every report,
 whatever the run found: one shape, always complete, is what makes it attachable.
 
 ## Driving a scenario
@@ -143,7 +143,7 @@ will not quit, kill only your own: start `serve` with `&` and write its pid to `
 The pattern `pkill -f 'harness.ts serve'` matches every concurrent scenario's serve, so it is the one way a
 scenario costs another its boot.
 
-## Scenario 1: `default-150` — 14 checks, 5 model turns
+## Scenario 1: `default-150` — 15 checks, 6 model turns
 
 Seed a scratch repo in `$S/repo` first — `git init`, a bare repo as `origin` with an upstream branch, one staged,
 one modified and one untracked file, one stash, and a project skill at `$S/repo/.claude/skills/ctuicheck/SKILL.md`
@@ -151,8 +151,10 @@ whose body is `Reply with ok and nothing else.` — then seed with `--trust $S/r
 `--cwd $S/repo` at 150×45. That skill is the one the Skills section draws a row for, and its turn is the
 cheapest in the run. `--mcp` gives the session the stub server, so the process-tree check reads what the
 session does start as well as what it does not. Seed `--settings
-'{"permissions":{"allow":["mcp__ctuistub"]}}'` too: without it the stub's tool waits on a permission prompt
-and no call ever crosses the wire for `mcp/busy-animates` to read.
+'{"permissions":{"allow":["mcp__ctuistub"]},"env":{"CLAUDE_CODE_FORK_SUBAGENT":"false"}}'` too: without the
+`allow` the stub's tool waits on a permission prompt and no call ever crosses the wire for `mcp/busy-animates`
+to read, and without the `env` every Agent call runs in the background, because the seeded session has no
+`web-fetch` agent, and `agents/foreground-end` has no foreground agent to read.
 
 At 150×45 the sections window ends at Skills, so **MCP and Agents start below it**, under `↓ more`. Scroll
 them into view with three `wheel 120 20 down` notches before the first check that reads either section, and
@@ -169,6 +171,7 @@ it is not the cell that unfolds it.
 | `mcp/busy-animates` | one prompt asking Claude to call the `ctuistub_tool_1` tool; `watch 30 ctuistub_tool_1`, then `anim 2 0.3 ctuistub` while the stub holds the call | the `ctuistub` row's glyph in each of the two samples, ~300 ms apart. The stub answers a call after 10 s (HARNESS.md), so the row is busy for both; the check asserts the glyph differs, never which frame |
 | `mcp/fold-line-still` | `grep MCP:` for the title row in an earlier send; then, in the same send as `mcp/busy-animates` and while the stub still holds the call, `click 113 <that row>` to fold, `anim 2 0.3 MCP:`, then `grep MCP:` again and click that row to unfold | the folded `MCP:` row's busy term in each of its two samples, **identical**, beside the `ctuistub` row's glyph in the two samples above, which **differ** — the still fold line and the moving row are one fact seen twice. This is `no-nested-client` on the screen (MEMORY.md, "Engine-pinned expectations hold only on the pinned Claude Code version"): the title row is one `Client` carrying its tally as plain data, so the busy term holds a frozen frame while the row under it sweeps. A call that ended before the second folded sample is a FAIL naming what the row showed |
 | `agents/glyph-columns` | one prompt asking Claude to start a background Explore agent that lists the folder; `watch 30 Agents`, `grep` the agent's own row, then `cells <row> 112 118` over it | the `circle_slice` codepoint at content column 0 (or `checkbox_marked_circle` once the agent has ended), its `fg`, the two gap cells, and the agent's name at content column 3 |
+| `agents/foreground-end` | one prompt asking Claude to start one `general-purpose` agent in the foreground, described as `foreground probe`, that runs `timeout 10 tail -f /dev/null` with Bash and then replies ok; `watch 30 general-purpose ·` for its row, `grep general-purpose ·` and `cells <row> 112 118` over it; then `watch 60 general-purpose done` for the toast and, in the same send, `grep general-purpose ·` | the row's glyph while the agent runs, one of `circle_slice_1..8`, then `checkbox_marked_circle` on the same row. Claude Code gives a foreground agent no end word and no notification, and only drops it from the agent list (MEMORY.md, "Task ends come from notifications and the agent list; running tasks carry across `/clear` and `/resume`"). The ended row leaves after 8 s, hence the one send. A row still running once the Agent call has returned is a FAIL |
 | `agents/fold-line-still` | one prompt asking Claude to run `sleep 600` with Bash in the background and not wait; `watch 60 1 running`, `grep shells:` for the title row and `grep shell ·` for the row itself, then `anim 2 0.3 shell · `, `click 113 <the title row>` to fold, `anim 2 0.3 shells:`, then `grep shells:` again and click that row to unfold | the folded `Agents & shells:` row's in-progress term in each of its two samples, **identical**, beside the shell row's own glyph in its two samples, which **differ**. Same fact, same expectation: `no-nested-client` (MEMORY.md) means a fold line's term cannot animate, so a running tally sits frozen above a sweeping row. A background shell, not the Explore agent above: that agent ends in about 3 s and its row is then dropped, leaving nothing to sample, while a shell holds the section in progress for as long as its command runs. The shell is the same state, not a stand-in for one: a running row sweeps whatever its kind (MEMORY.md, "Agent and shell events go to toasts, the live list goes to the sidebar"). A row that ended before the second folded sample is a FAIL naming what the row showed |
 | `layout/frame-and-footer` | `grep claude cli:`, `runs` the footer rows and the `│` column, at 53 and again at 42 | one footer row at 53 and two at 42, the `│` on every body row at the dock's left edge with the colours its cells carry, no update icon |
 | `layout/no-child-processes` | `sh for i in $(seq 10); do pstree -a -p $(pgrep -n -f 'claude --plugin-dir'); sleep 1; done \| sort -u` | the distinct child commands seen over the 10 s: the seeded `ctuistub` server and short `git` runs, and no `claude -p` or `claude mcp list` |

@@ -125,20 +125,34 @@ const ENDED_STATUSES = new Set(['completed', 'failed', 'killed'])
 // notice can end an agent the list still calls running (#67).
 // `completed` isn't final: an agent can run again, but a failure doesn't turn
 // into a success. A kill seen here is the person's own from /tasks: no toast.
+// An agent the list stops naming has ended: a foreground one gets no other end
+// (#474). That needs proof from before `readAt`, when the read started, that
+// the list held the agent: a slow read can predate it.
 export function applyAgentList(
   tasks: Record<string, Task>,
   list: readonly { id: string; status: string }[],
   now: number,
+  readAt: number,
 ): Toast[] {
   const raised: Toast[] = []
+  const named = new Set(list.map((agent) => agent.id))
+  for (const held of Object.values(tasks)) {
+    if (held.kind !== 'agent' || named.has(held.id) || held.provenAt === undefined || held.provenAt >= readAt) continue
+    // With `listed` gone, a later `running` is a change and restarts the row.
+    const { listed, ...task } = held
+    tasks[task.id] = task
+    if (task.status !== 'running') continue
+    const status = task.aborted ? 'interrupted' : task.reason ? 'failed' : 'completed'
+    raised.push(...endTask(tasks, task, status, now, status !== 'interrupted'))
+  }
   for (const agent of list) {
     const held = tasks[agent.id]
-    if (held?.kind !== 'agent' || held.listed === agent.status) continue
-    const task: Task = { ...held, listed: agent.status }
+    if (held?.kind !== 'agent' || (held.listed === agent.status && held.provenAt !== undefined)) continue
+    const task: Task = { ...held, listed: agent.status, provenAt: held.provenAt ?? now }
     tasks[agent.id] = task
-    if (task.status === agent.status) continue
+    if (held.listed === agent.status || task.status === agent.status) continue
     if (agent.status === 'running') {
-      const { endedAt, reason, ...rest } = task
+      const { endedAt, reason, aborted, ...rest } = task
       tasks[agent.id] = { ...rest, status: 'running' }
     } else if (!ENDED_STATUSES.has(agent.status)) {
       continue
@@ -149,6 +163,20 @@ export function applyAgentList(
     }
   }
   return raised
+}
+
+// The end of a held agent's turn marks the row and never ends it: a killed
+// background agent also reads `aborted`, just before the list says `killed`.
+export function markTurn(tasks: Record<string, Task>, id: string, reason: string, now: number) {
+  const held = tasks[id]
+  if (held?.kind !== 'agent') return
+  const { aborted, ...task } = held
+  tasks[id] = {
+    ...task,
+    provenAt: held.provenAt ?? now,
+    ...(reason === 'aborted' && { aborted: true }),
+    ...(reason === 'refusal' && { reason: 'refused' }),
+  }
 }
 
 // A notification ends a held shell or Workflow run, and a held agent that
