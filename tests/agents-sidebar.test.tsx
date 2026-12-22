@@ -521,6 +521,28 @@ for (const { name, readMs, events, row, toasts } of ENDS) {
   })
 }
 
+// #474, story 8: a refusal never looks like a success, whichever input ends the agent.
+const COMPLETED: { name: string; end: ($: Engine, agent: AgentInfo) => unknown }[] = [
+  { name: 'the list', end: (_, agent) => (agent.status = 'completed') },
+  { name: 'a notification', end: ($) => notify($, 'a1', 'completed', 'Agent "list work dir" finished') },
+]
+for (const { name, end } of COMPLETED) {
+  test(`a refused background agent that ${name} calls completed shows refused`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+    host(on, world)
+    await start($)
+    await spawn($, 'list work dir')
+    await clock.advance(3000)
+    await turnEnds($, 'a1', 'refusal')
+    await end($, world.agents[0]!)
+    await clock.advance(1000)
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([`${GONE}  list work dir · refused`])
+    expect(world.toasts).toEqual(['◆ Explore started: list work dir', '✗ Explore failed: refused'])
+  })
+}
+
 // A killed background agent's turn aborts just before its TaskStop result.
 test('a TaskStop after the aborted turn still gives killed with a toast', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
