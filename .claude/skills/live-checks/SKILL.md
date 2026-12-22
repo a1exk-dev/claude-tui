@@ -129,6 +129,7 @@ Each subagent owns one scenario end to end:
 ```bash
 CFG=$(node .claude/skills/live-checks/harness/harness.ts seed <scenario> [--settings '<json>'])
 S=$RUN/<scenario>; mkdir -p $S; rm -f $S/fifo $S/out
+echo $CFG > $S/cfg
 node .claude/skills/live-checks/harness/harness.ts serve $CFG 150 45 $S/fifo $S/out [options] &
 echo $! > $S/pid
 printf 'wait 20\ngrep claude cli:\n' | node .claude/skills/live-checks/harness/harness.ts send $S/fifo $S/out 4
@@ -136,12 +137,16 @@ printf 'wait 20\ngrep claude cli:\n' | node .claude/skills/live-checks/harness/h
 
 The `grep` confirms the Sidebar is up before the first check reads it. Then drive the checks in the order below,
 a few steps per `send`, reading each batch's output before choosing the next: one boot carries every check of the
-scenario. Finish with `printf 'quit\n' | … send $S/fifo $S/out 2`, and `rm -rf "$CFG"` once every row passed.
+scenario. Finish with `printf 'quit\n' | … send $S/fifo $S/out 2`, then tear the scenario down:
 
-A step that throws prints `!! …` and leaves the session up, so a mistyped step costs no boot. When a session
-will not quit, kill only your own: start `serve` with `&` and write its pid to `$S/pid` in the same call, as above (a shell variable does not survive from one Bash call to the next), then `kill $(cat $S/pid)`.
-The pattern `pkill -f 'harness.ts serve'` matches every concurrent scenario's serve, so it is the one way a
-scenario costs another its boot.
+```bash
+node .claude/skills/live-checks/harness/harness.ts teardown $RUN/<scenario>          # every row passed
+node .claude/skills/live-checks/harness/harness.ts teardown $RUN/<scenario> --keep   # a row failed: keeps the config dir
+```
+
+A step that throws prints `!! …` and leaves the session up, so a mistyped step costs no boot. `teardown` also
+stops a session that will not quit, and only this scenario's: it reads the `cfg` and `pid` files written above,
+since a shell variable does not survive from one Bash call to the next.
 
 ## Scenario 1: `default-150` — 15 checks, 6 model turns
 
@@ -262,13 +267,14 @@ then run the steps file — and send no prompt, so the live session adds 0 to th
 ```bash
 CFG=$(node .claude/skills/live-checks/harness/harness.ts seed cost-cold-cache \
   --settings '{"pluginConfigs":{"ctui@inline":{"options":{"limits_cost":"on"}}}}')
+S=$RUN/cost-cold-cache; mkdir -p $S; echo $CFG > $S/cfg
 node scripts/cost-fixture.ts "$CFG/projects/fixture"          # prints the expected month total
 for f in "$CFG"/projects/fixture/*; do dd if="$f" iflag=nocache count=0; done   # no root
 printf 'watch 10 cost\ngrep $ of\nquit\n' > $S/steps
 node .claude/skills/live-checks/harness/harness.ts once $CFG 150 45 $S/steps
 ```
 
-The fixture is 800 transcripts and 381 MiB, so keep ~400 MB free and `rm -rf "$CFG"` once both rows pass.
+The fixture is 800 transcripts and 381 MiB, so keep ~400 MB free and run `teardown` as soon as the rows are read.
 
 | Check | Drive | `measured` carries |
 |---|---|---|
