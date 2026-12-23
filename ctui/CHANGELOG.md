@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.5] - 2026-12-23
+
+### Fixed
+
+- Remove the agent rows that ctui 1.0.3 left running, with the shells under them, after an update ([`dea06e4`](https://github.com/a1exk-dev/claude-tui/commit/dea06e4)) ([#498](https://github.com/a1exk-dev/claude-tui/pull/498)) (Aliaksandr Katkou)
+
 ## [1.0.4] - 2026-12-22
 
 ### Fixed
@@ -376,4 +382,5 @@
 
 - auto-merge the owner's pull requests into develop
 
+[1.0.5]: https://github.com/a1exk-dev/claude-tui/releases/tag/v1.0.5
 [1.0.4]: https://github.com/a1exk-dev/claude-tui/releases/tag/v1.0.4
