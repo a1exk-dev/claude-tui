@@ -745,7 +745,8 @@ test('an agent whose shell ends before its waiting notice arrives keeps running 
   ])
 })
 
-// `tasks` beneath the plugin, so a test can empty it as /clear does.
+// `tasks` beneath the plugin, so a test can empty it as /clear does, or seed it
+// with the rows that /reload-plugins keeps.
 function tasksState(on: On) {
   const box: { value?: Record<string, Task> } = {}
   on('state.get', async ($, e, next) => (e.key === 'tasks' ? { value: { value: box.value, version: 0 } } : next(e)))

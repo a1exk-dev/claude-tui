@@ -139,12 +139,10 @@ const endWord = (task: Task, status: string) => (status === 'completed' && task.
 // as measured on 2.1.300 and 2.1.325 (#497).
 const UNPROVEN_MS = 60_000
 
-// An agent the list stops naming has ended: a foreground one gets no other end
-// (#474). That needs proof from before the read started that the list held it.
-// Without proof, a running row older than UNPROVEN_MS at that start was left by
-// ctui 1.0.3: how and when it ended is unknown, so it goes without an end (#497).
-function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: number): Toast[] {
-  const raised: Toast[] = []
+// Without proof that the list ever held it, a running row older than UNPROVEN_MS
+// when the read started was left by ctui 1.0.3: how and when it ended is
+// unknown, so it goes without an end (#497).
+function removeUnprovenAgents(tasks: Record<string, Task>, read: AgentRead) {
   const named = namedIn(read)
   removeAgents(
     tasks,
@@ -154,6 +152,13 @@ function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: numb
       !named.has(agent.id) &&
       read.readAt - agent.startedAt > UNPROVEN_MS,
   )
+}
+
+// An agent the list stops naming has ended: a foreground one gets no other end
+// (#474). That needs proof from before the read started that the list held it.
+function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: number): Toast[] {
+  const raised: Toast[] = []
+  const named = namedIn(read)
   for (const held of Object.values(tasks)) {
     if (held.kind !== 'agent' || named.has(held.id) || held.provenAt === undefined || held.provenAt >= read.readAt) continue
     // With `listed` gone, a later `running` is a change and restarts the row.
@@ -173,6 +178,7 @@ function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: numb
 // A read that started before the row ended says nothing of it, and its word
 // isn't recorded: a later `running` is still a change and restarts the row.
 export function applyAgentList(tasks: Record<string, Task>, read: AgentRead, now: number): Toast[] {
+  removeUnprovenAgents(tasks, read)
   const raised = endAbsentAgents(tasks, read, now)
   for (const agent of read.agents) {
     const held = tasks[agent.id]
