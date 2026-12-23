@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Remove the agent rows that ctui 1.0.3 left running, with the shells under them, after an update ([`dea06e4`](https://github.com/a1exk-dev/claude-tui/commit/dea06e4)) ([#498](https://github.com/a1exk-dev/claude-tui/pull/498)) (Aliaksandr Katkou)
+- Remove the old agent rows, with the shells under them, that stay running in 1.0.4 after an update from 1.0.3 ([`dea06e4`](https://github.com/a1exk-dev/claude-tui/commit/dea06e4)) ([#498](https://github.com/a1exk-dev/claude-tui/pull/498)) (Aliaksandr Katkou)
 
 ## [1.0.4] - 2026-12-22
 
