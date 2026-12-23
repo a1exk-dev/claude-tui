@@ -107,15 +107,21 @@ export type AgentRead = { agents: readonly { id: string; status: string }[]; rea
 
 const namedIn = (read: AgentRead) => new Set(read.agents.map((agent) => agent.id))
 
+// Takes out the agents that are gone, with the shells under them and no toast.
+function removeAgents(tasks: Record<string, Task>, gone: (agent: Task) => boolean) {
+  const ids = new Set(Object.values(tasks).flatMap((task) => (task.kind === 'agent' && gone(task) ? [task.id] : [])))
+  for (const task of Object.values(tasks)) {
+    if (ids.has(task.id) || (task.kind === 'shell' && ids.has(task.parent ?? ''))) delete tasks[task.id]
+  }
+}
+
 // Merges the rows carried across /clear or /resume. An agent the list doesn't
-// name no longer exists: it stays out, with the shells under it and no toast.
+// name no longer exists: it stays out.
 export function mergeCarry(tasks: Record<string, Task>, carried: Record<string, Task>, read: AgentRead) {
   const named = namedIn(read)
-  const gone = (task: Task | undefined) => task?.kind === 'agent' && !named.has(task.id)
-  for (const task of Object.values(carried)) {
-    if (gone(task) || (task.kind === 'shell' && gone(carried[task.parent ?? '']))) continue
-    tasks[task.id] ??= task
-  }
+  const kept = { ...carried }
+  removeAgents(kept, (agent) => !named.has(agent.id))
+  for (const task of Object.values(kept)) tasks[task.id] ??= task
 }
 
 // The list's words that end an agent. `running` starts an ended one again, and
@@ -129,11 +135,25 @@ const REFUSED = 'refused'
 // refusal never looks like a success (#474).
 const endWord = (task: Task, status: string) => (status === 'completed' && task.reason === REFUSED ? 'failed' : status)
 
+// The list names a new agent well within this: 48 to 414 ms after its spawn,
+// as measured on 2.1.300 and 2.1.325 (#497).
+const UNPROVEN_MS = 60_000
+
 // An agent the list stops naming has ended: a foreground one gets no other end
 // (#474). That needs proof from before the read started that the list held it.
+// Without proof, a running row older than UNPROVEN_MS at that start was left by
+// ctui 1.0.3: how and when it ended is unknown, so it goes without an end (#497).
 function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: number): Toast[] {
   const raised: Toast[] = []
   const named = namedIn(read)
+  removeAgents(
+    tasks,
+    (agent) =>
+      agent.status === 'running' &&
+      agent.provenAt === undefined &&
+      !named.has(agent.id) &&
+      read.readAt - agent.startedAt > UNPROVEN_MS,
+  )
   for (const held of Object.values(tasks)) {
     if (held.kind !== 'agent' || named.has(held.id) || held.provenAt === undefined || held.provenAt >= read.readAt) continue
     // With `listed` gone, a later `running` is a change and restarts the row.
