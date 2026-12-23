@@ -177,18 +177,24 @@ for (const [row, held, word, status, endedAt, toasts] of [
   })
 }
 
-// The list doesn't name the agent, on a read that started at 3000.
-const NAMED: Partial<Task> = { listed: 'running', provenAt: 2000 }
-for (const { name, held, after } of [
-  { name: 'no proof that the list held it', held: { listed: 'running' }, after: ['running', undefined] },
-  { name: 'proof newer than the read', held: { listed: 'running', provenAt: 3500 }, after: ['running', undefined] },
-  { name: 'proof older than the read', held: NAMED, after: ['completed', 4000] },
-  { name: 'an end already shown', held: { ...NAMED, status: 'failed', endedAt: 1 }, after: ['failed', 1] },
+// The list doesn't name the agent, on a read that started at 100 s and is
+// applied at 101 s. `after` is each row left, as its status and its end.
+const NAMED: Partial<Task> = { listed: 'running', provenAt: 99_000 }
+const ABSENT_DONE = '✓ Explore done · list work dir · 1m 41s'
+for (const { name, held, after, toasts } of [
+  { name: 'no proof, started under 1 minute before the read', held: { startedAt: 40_001 }, after: [['running', undefined]], toasts: [] },
+  { name: 'no proof, started exactly 1 minute before the read', held: { startedAt: 40_000 }, after: [['running', undefined]], toasts: [] },
+  { name: 'no proof, started over 1 minute before the read', held: { startedAt: 39_999 }, after: [], toasts: [] },
+  { name: 'no proof and an end already shown', held: { status: 'failed', endedAt: 1 }, after: [['failed', 1]], toasts: [] },
+  { name: 'proof newer than the read', held: { ...NAMED, provenAt: 100_500 }, after: [['running', undefined]], toasts: [] },
+  { name: 'proof older than the read', held: NAMED, after: [['completed', 101_000]], toasts: [ABSENT_DONE] },
+  { name: 'proof and an end already shown', held: { ...NAMED, status: 'failed', endedAt: 1 }, after: [['failed', 1]], toasts: [] },
 ]) {
   test(`the agent list does not name an agent with ${name}`, () => {
-    const tasks = { a1: task(held) }
-    applyAgentList(tasks, { agents: [], readAt: 3000 }, 4000)
-    expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(after)
+    const tasks: Record<string, Task> = { a1: task(held) }
+    const raised = applyAgentList(tasks, { agents: [], readAt: 100_000 }, 101_000)
+    expect(Object.values(tasks).map((left) => [left.status, left.endedAt])).toEqual(after)
+    expect(raised.map((toast) => toast.text)).toEqual(toasts)
   })
 }
 
