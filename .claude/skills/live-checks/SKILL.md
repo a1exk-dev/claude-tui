@@ -213,7 +213,7 @@ never run `omarchy theme set`** — nothing here assumes the operator's desktop,
 
 | Check | Drive | `measured` carries |
 |---|---|---|
-| `themes/glass-flat` | `setopt theme="everforest"`; `dumpbg`; `wheel` a body row, fold a section, `resize 170 45`, `resize 150 45`, rewrite `$CFG/themes/fixture.json` with `sh`; `dumpbg` after each | one flat `#363d41` over every body cell including the padding, at each step, with no second run |
+| `themes/glass-flat` | `setopt theme="everforest"`; `dumpbg`; `wheel` a body row, fold a section, `resize 170 45`, `resize 150 45`, rewrite `$CFG/themes/fixture.json` with `sh`; `dumpbg` after each | one flat `#363d41` over every body cell of rows 1–39, including the padding, at each step, with no second run in the body columns. Rows 0 and 40, the `✕` row and the row below the body, are Claude Code's frame: on `dark` they stay `#262626`, which is a PASS |
 | `themes/glass-frame` | the same session on `dark`: `cells` the rule column, the `✕` row and the row below; then pick `Everforest` in `/theme` and read them again | the dock color on all three while a frame shows, then `#363d41` on all three |
 | `themes/latte-body` | `setopt theme="catppuccin-latte"` on `dark`, then `/theme` → `Catppuccin Latte`; `dumpbg` and the frame cells each time | `#e5e7ed` on the body both times, the frame differing then matching |
 | `themes/inherit-no-paint` | `setopt theme="inherit"` with `/theme` on `dark`; `dumpbg` the body and the frame | the same color on body and frame |
@@ -256,7 +256,7 @@ the same turn. Drive `todo/spinner-animates`, `todo/fold-line-still` and `todo/s
 | `todo/fold-line-still` | `grep Todo:` for the title row, then, inside the hold above, `click 113 <that row>` to fold, `anim 2 0.3 Todo:`, and click that row again to unfold before the next check | the folded `Todo:` row's in-progress term in each of its two samples, **identical**, beside the in-progress cell's glyph in the two samples above, which **differ**. `no-nested-client` (MEMORY.md) is what holds the fold line still: the title row is one `Client` and its tally crosses as plain data, so the term is frozen while the item below it sweeps. A turn that finished its list before the second folded sample is a FAIL naming what the row showed |
 | `todo/spinner-focused` | `key \x18\t`, then `anim 2 0.3 <the same text>` | the glyph differing across the samples while the Sidebar holds the engine-granted focus |
 | `todo/glyph-columns` | `grep` a completed task's text for its row, then `cells <row> 112 118` over that row | the `checkbox_marked_circle` codepoint at content column 0, its `fg`, the two gap cells, and the task's first text cell at content column 3 |
-| `todo/no-dock-100-cols` | `resize 100 45`, turn 2, then `grep ctrl+t`, `dump` | Claude Code's list drawn under the spinner and the footer reading `ctrl+t to hide tasks` |
+| `todo/no-dock-100-cols` | wait until no turn runs (`grep esc to interrupt` finds no row), then `resize 100 45`. Then send the third turn, `mark one task completed and the next one in progress, then run "timeout 30 tail -f /dev/null" with Bash in the foreground and wait for it`. While it runs, `grep ctrl+t`, `dump`. A resize during a turn leaves the list hidden, because the turn's task calls ran while docked: that reading is not a FAIL, so send the third turn and read again | Claude Code's list drawn under the spinner and the footer reading `ctrl+t to hide tasks` |
 
 ## Scenario 7: `cost-cold-cache` — 2 checks
 
