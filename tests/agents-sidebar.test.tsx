@@ -745,7 +745,8 @@ test('an agent whose shell ends before its waiting notice arrives keeps running 
   ])
 })
 
-// `tasks` beneath the plugin, so a test can empty it as /clear does.
+// `tasks` beneath the plugin, so a test can empty it as /clear does, or seed it
+// with the rows that /reload-plugins keeps.
 function tasksState(on: On) {
   const box: { value?: Record<string, Task> } = {}
   on('state.get', async ($, e, next) => (e.key === 'tasks' ? { value: { value: box.value, version: 0 } } : next(e)))
@@ -755,6 +756,64 @@ function tasksState(on: On) {
   })
   return box
 }
+
+// #497: ctui 1.0.3 never ended a foreground agent's row, and /reload-plugins
+// keeps the state, so the row comes back with no proof that the list held it.
+const NINE_HOURS = 9 * 3_600_000
+const leftRow = () => ({
+  a1: task({ id: 'a1', type: 'web-fetch', label: 'read the docs', listed: 'running' }),
+})
+
+test('a row left by 1.0.3 goes on the first list read with the shell under it, and no toast', async ($, on) => {
+  const clock = mock.clock(on, { now: NINE_HOURS })
+  const world = { agents: [] as AgentInfo[], toasts: [] as string[] }
+  host(on, world)
+  tasksState(on).value = {
+    ...leftRow(),
+    'b-25': task({ id: 'b-25', kind: 'shell', type: 'shell', label: 'sleep 25', parent: 'a1' }),
+    'b-30': task({ id: 'b-30', kind: 'shell', type: 'shell', label: 'sleep 30' }),
+  }
+  await start($)
+  await clock.advance(1000)
+  const { rows } = await sidebarOf($)
+  expect(await rows()).toEqual(['  sleep 30'])
+  await clock.advance(3000)
+  expect(world.toasts).toEqual([])
+})
+
+test('a row left by 1.0.3 whose agent still runs stays, and ends when the list stops naming it', async ($, on) => {
+  const clock = mock.clock(on, { now: NINE_HOURS })
+  const world = {
+    agents: [{ id: 'a1', description: 'read the docs', type: 'web-fetch', status: 'running' }] as AgentInfo[],
+    toasts: [] as string[],
+  }
+  host(on, world)
+  tasksState(on).value = leftRow()
+  await start($)
+  await clock.advance(3000)
+  const { pane, rows } = await sidebarOf($)
+  expect(await rows()).toEqual(['  read the docs'])
+  expect(await kindsOf(pane)).toEqual(['web-fetch · 9h 00m'])
+  world.agents = []
+  await clock.advance(1000)
+  expect(await rows()).toEqual([`${DONE}  read the docs`])
+  expect(world.toasts).toEqual(['✓ web-fetch done · read the docs · 9h 00m'])
+})
+
+test('a new agent the list does not name yet keeps its row', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world: Parameters<typeof host>[1] = { agents: [], toasts: [], read: async () => [] }
+  host(on, world)
+  await start($)
+  await spawn($, 'list work dir')
+  await clock.advance(3000)
+  const { rows } = await sidebarOf($)
+  expect(await rows()).toEqual(['  list work dir'])
+  world.read = undefined
+  await clock.advance(3000)
+  expect(await rows()).toEqual(['  list work dir'])
+  expect(world.toasts).toEqual(['◆ Explore started: list work dir'])
+})
 
 // What the person does, then the new session's empty state.
 async function changeSession($: Engine, state: ReturnType<typeof tasksState>, reason: 'clear' | 'resume') {
