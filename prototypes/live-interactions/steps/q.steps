@@ -1,0 +1,27 @@
+wait 1
+key \e
+wait 0.3
+key \x15
+type Use the Agent tool once with run_in_background true and subagent_type general-purpose, prompt: "Run `timeout 55 tail -f /dev/null` with Bash in the foreground, then reply done." Do nothing else, then reply ok.
+wait 0.4
+enter
+wait 15
+grep main-button
+print OPEN running
+tap 90 16
+wait 1.2
+grep Message @
+grep esc to stop
+grep SIDE
+print BACK by click
+tap 82 17
+wait 1
+grep Message @
+grep general-purpose
+print OPEN, ESC
+tap 90 16
+wait 1
+grep Message @
+key \e
+wait 1.5
+dump

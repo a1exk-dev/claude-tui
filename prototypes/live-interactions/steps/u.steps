@@ -1,0 +1,41 @@
+wait 1
+type /spike main
+wait 0.3
+enter
+wait 0.8
+type Start one more agent the same way, but with a new description and prompt: "Run `timeout 24 tail -f /dev/null` with Bash in the foreground, then reply done." Then reply ok.
+wait 0.4
+enter
+wait 13
+grep sub-pane
+print SUB
+tap 82 18
+wait 1.2
+dump
+key \e
+wait 0.8
+grep SIDE
+grep general-purpose
+print SUB, SIDEBAR FOCUSED
+key \x18\t
+wait 0.4
+grep SIDE
+tap 82 18
+wait 1
+grep SUB
+key \e
+wait 0.7
+grep SIDE
+print SUB, TEXT
+type hello
+wait 0.2
+tap 82 18
+wait 0.9
+grep SUB
+tap 90 6
+wait 0.8
+grep SUB
+key \e
+wait 0.6
+grep SUB
+grep hello

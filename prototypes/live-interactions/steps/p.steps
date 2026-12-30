@@ -1,0 +1,36 @@
+key \e
+wait 0.4
+key \e
+wait 0.5
+key \x18\t
+wait 0.4
+grep SIDE
+print gearX
+tap 82 15
+wait 1
+grep MENU
+key \x1b[B
+wait 0.3
+grep MENU
+key \e
+wait 0.7
+grep SIDE
+print KEY in focused side
+key \x18\t
+wait 0.4
+grep SIDE
+key \x18
+wait 0.15
+key k
+wait 1
+grep MENU
+print SAME KEY closes
+key \x18
+wait 0.15
+key k
+wait 0.7
+grep MENU
+grep SIDE
+move 116 16
+wait 0.3
+cells 16 79 119

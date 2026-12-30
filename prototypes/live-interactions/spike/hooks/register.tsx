@@ -57,6 +57,7 @@ export const register = (on, options) => {
     tick = $.clock.every(1000, async () => {
       agents = await $.agent.list()
       if (agents.length) lastId = agents.at(-1).id
+      await redraw($)
     if (asking) return
       asking = true
       try {
@@ -108,6 +109,11 @@ export const register = (on, options) => {
         <Box height={1}><Button key="viewA" plain label="view-awaited" onPress={async () => { await $.state.get({ plugin: 'spike', key: 's' }); await viewNow($, 'awaited') }} /></Box>
         <Box height={1}><Button key="gearL" plain label="gear-late" onPress={async () => { await $.state.get({ plugin: 'spike', key: 's' }); await openMenu($, 'late Button') }} /></Box>
         <Box height={1}><Button key="gearV" plain label="gear-void-late" onPress={() => void lateMenu($)} /></Box>
+        <Box height={1}><Button key="gearF" plain label="gear-focus" onPress={async () => { await openMenu($, 'gearF'); const r = await $.ui.focus({ requestId: 'menu', key: 'row-0' }); await say($, `gearF focus ${JSON.stringify(r)}`) }} /></Box>
+        <Box height={1}><Button key="gearX" plain label="gear-close" onPress={async () => { await $.ui.close({ id: 'side' }); await openMenu($, 'gearX'); const r = await $.ui.open({ id: 'side', title: 'Side', columns: 42 }); await say($, `side again ${JSON.stringify(r)}`) }} /></Box>
+        <Box key="brow" height={1} width={38} hover={{ backgroundColor: BG }}><Button key="rowB" plain onPress={async () => { await viewNow($, 'rowB') }}><Text color="text">row name</Text><Text color="inactive">{'                  '}explore  1m</Text></Button></Box>
+        <Box height={1}><Button key="main" plain label="main-button" onPress={async () => { const r = await $.ui.view({}); await say($, `main by press ${JSON.stringify(r)}`) }} /></Box>
+        <Box height={1}><Button key="subB" plain label="sub-pane" onPress={async () => { const { isFocused } = e.props; if (isFocused) await $.ui.close({ id: 'side' }); const r = await $.ui.open({ id: 'sub', title: 'Subagent', focus: true, closeOnEscape: true, placement: 'full' }); if (isFocused) await $.ui.open({ id: 'side', title: 'Side', columns: 42 }); await say($, `sub pane focused=${isFocused} ${JSON.stringify(r)}`) }} /></Box>
         <Text>SECT {sections}</Text>
         <Text>FLAG {String(options.flag)}</Text>
         <Text wrap="wrap">LAST {last}</Text>
@@ -142,6 +148,32 @@ export const register = (on, options) => {
         <Button key="end" plain label="end" onPress={() => undefined} />
       </Box>
     )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: 'sub' }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    await $.state.get({ plugin: 'spike', key: 's' })
+    const messages = await $.session.messages({ agentId: lastId }).catch((x) => [{ role: 'error', text: String(x), toolUses: [] }])
+    const status = agents.find((agent) => agent.id === lastId)?.status
+    return (
+      <Box flexDirection="column">
+        <Text>SUB focus={String(e.props.isFocused)} {e.props.placement} status={String(status)} count={messages.length}</Text>
+        {messages.map((m) => <Text wrap="truncate-end">{m.role}: {(m.text || JSON.stringify(m.toolUses)).slice(0, 100).replaceAll('\n', ' ')}</Text>)}
+      </Box>
+    )
+  })
+
+  on('ui.key', { key: 'ctrl+x k' }, async ($, e, next) => {
+    if (e.requestId === 'menu') {
+      await $.ui.close({ id: 'menu' })
+      void say($, 'key closes menu')
+      return {}
+    }
+    if (e.requestId === 'side') await $.ui.close({ id: 'side' })
+    const r = await $.ui.open({ id: 'menu', title: 'Menu', focus: true, closeOnEscape: true, columns: 42 })
+    if (e.requestId === 'side') await $.ui.open({ id: 'side', title: 'Side', columns: 42 })
+    void say($, `key ${e.key} in ${e.component} ${e.requestId}: ${JSON.stringify(r)}`)
+    return {}
   })
 
   on('ui.focus', { component: 'Pane', requestId: 'menu' }, async ($, e, next) => {

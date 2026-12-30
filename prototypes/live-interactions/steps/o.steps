@@ -1,0 +1,26 @@
+key \e
+wait 0.3
+key \x15
+wait 0.3
+key \e
+wait 1
+grep SIDE
+print HOVER
+move 90 16
+wait 0.3
+runs 16
+move 90 4
+wait 0.2
+print FOCUS THEN gearF
+key \x18\t
+wait 0.4
+grep SIDE
+tap 82 14
+wait 0.8
+grep MENU
+grep SIDE
+key \e
+wait 0.4
+key \e
+wait 0.6
+grep SIDE

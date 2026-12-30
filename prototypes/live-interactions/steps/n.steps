@@ -1,0 +1,30 @@
+type /spike side
+wait 0.3
+enter
+wait 1
+grep gear
+grep row name
+print KEY at prompt
+key \x18
+wait 0.15
+key k
+wait 0.8
+grep MENU
+key \e
+wait 0.6
+print KEY, TEXT
+type hello
+wait 0.2
+key \x18
+wait 0.15
+key k
+wait 0.8
+grep MENU
+grep hello
+key \e
+wait 0.3
+key \x15
+wait 0.3
+key \e
+wait 0.5
+grep SIDE
