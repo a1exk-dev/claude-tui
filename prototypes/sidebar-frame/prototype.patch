@@ -1,0 +1,549 @@
+diff --git i/.claude/skills/live-checks/harness/html.ts w/.claude/skills/live-checks/harness/html.ts
+new file mode 100644
+index 0000000..b593747
+--- /dev/null
++++ w/.claude/skills/live-checks/harness/html.ts
+@@ -0,0 +1,22 @@
++// PROTOTYPE (#510): the parsed screen as HTML, one span for each cell.
++import type { Terminal } from '@xterm/headless'
++
++const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`
++export const html = (term: Terminal, from: number): string => {
++  let out = ''
++  for (let y = 0; y < term.rows; y++) {
++    for (let x = from; x < term.cols; x++) {
++      const cell = term.buffer.active.getLine(term.buffer.active.viewportY + y)?.getCell(x)
++      if (!cell) continue
++      const text = cell.getChars().replace(/&/g, '&amp;').replace(/</g, '&lt;')
++      let fg = cell.isFgRGB() ? hex(cell.getFgColor()) : '#cccccc'
++      let bg = cell.isBgRGB() ? hex(cell.getBgColor()) : '#1a1a1a'
++      if (cell.isInverse()) [fg, bg] = [bg, fg]
++      const at = `left:${(x - from) * 9.6}px;top:${y * 20}px`
++      out += `<i style="${at};background:${bg}"></i>`
++      if (text.trim()) out += `<b style="${at};color:${fg};font-weight:${cell.isBold() ? 700 : 400}">${text}</b>`
++    }
++  }
++  const style = `body{margin:0;background:#1a1a1a}div{position:relative;width:${(term.cols - from) * 9.6}px;height:${term.rows * 20}px;font:16px/20px 'JetBrainsMono Nerd Font'}i,b{position:absolute;height:20px;font-style:normal;white-space:pre}i{width:9.8px}b{z-index:1}`
++  return `<meta charset=utf-8><style>${style}</style><div>${out}</div>`
++}
+diff --git i/.claude/skills/live-checks/harness/steps.ts w/.claude/skills/live-checks/harness/steps.ts
+index 6585d00..1b910d2 100644
+--- i/.claude/skills/live-checks/harness/steps.ts
++++ w/.claude/skills/live-checks/harness/steps.ts
+@@ -1,3 +1,4 @@
++import { html } from './html.ts'
+ // The step vocabulary. One step is one line of text, so `once` reads it from a file and `serve` from a fifo.
+ import { spawnSync } from 'node:child_process'
+ import { readFileSync, writeFileSync } from 'node:fs'
+@@ -144,6 +145,12 @@ export const runStep = async (session: Session, line: string): Promise<string[]>
+     }
+     case 'dump':
+       return dump(session.term)
++    case 'html': {
++      // PROTOTYPE (#510): the screen from a column on, as HTML for a screenshot.
++      const [from, path] = splitFirst(arg, ' ')
++      writeFileSync(path, html(session.term, Number(from)))
++      return [path]
++    }
+     case 'dumpbg':
+       return dumpbg(session.term)
+     case 'grep':
+diff --git i/ctui/hooks/frame-prototype.tsx w/ctui/hooks/frame-prototype.tsx
+new file mode 100644
+index 0000000..85e562e
+--- /dev/null
++++ w/ctui/hooks/frame-prototype.tsx
+@@ -0,0 +1,269 @@
++// PROTOTYPE, throw away (#510): 3 variants of the shared frame of the Sidebar.
++// A "OpenCode", B "Counts", C "ctui rows". The two bottom rows switch the
++// variant, the states and the row background. The section bodies are fixtures:
++// tickets #511 to #516 decide them. Path, git, versions and Theme are live.
++import type { RenderElement } from 'claude-code'
++
++import type { Colors } from '../plugins/colors'
++import type { SidebarData, SidebarUi } from '../plugins/plugin'
++import type { RowProps, Seg } from './protorow'
++
++export type Proto = { variant: number; long: boolean; strong: boolean; open: Record<string, boolean> }
++export const PROTO_START: Proto = {
++  variant: 0,
++  long: false,
++  strong: true,
++  open: { context: true, todo: true, mcp: true, agents: true, deploys: true },
++}
++export const NAMES = ['A OpenCode', 'B Counts', 'C ctui rows']
++
++export type RowOf = (key: string, width: number, props: RowProps) => RenderElement
++export type ProtoInput = {
++  ui: SidebarUi
++  rowOf: RowOf
++  bodyRows: number
++  bodyColumns: number
++  data: SidebarData
++  colors: Colors
++  background?: string
++  rowBackground: { weak: string; strong: string }
++  proto: Proto
++  scroll: number
++  focused: boolean
++  onKey: (key: string) => void
++}
++
++const width1 = (s: Seg) => (s.move ? 1 : [...s.t.replace(/\uFE0E/g, '')].length)
++const sum = (segs: Seg[]) => segs.reduce((n, s) => n + width1(s), 0)
++
++export function framePrototype(input: ProtoInput): { tree: RenderElement; maxScroll: number } {
++  const { ui, colors: c, proto, data } = input
++  const { Box, Text, Button } = ui
++  const width = input.bodyColumns - 4
++  const v = proto.variant
++  const bg = proto.strong ? input.rowBackground.strong : input.rowBackground.weak
++  const open = (key: string) => proto.open[key] ?? false
++
++  const m = (t: string): Seg => ({ t, color: c.muted })
++  const base = (t: string): Seg => ({ t, color: c.main, shrink: true })
++  const of = (t: string, color: string): Seg => ({ t, color })
++  const move: Seg = { t: '', color: c.warning, move: true }
++
++  let auto = 0
++  // `lit`: the row takes the background below the pointer.
++  const row = (left: Seg[], right: Seg[] = [], indent = 0, key?: string, lit = false): RenderElement => (
++    <Box height={1} flexShrink={0} width={width} paddingLeft={indent}>
++      {input.rowOf(key ? `p:${key}` : `r:${auto++}`, width - indent, {
++        left,
++        right,
++        scope: key ? `p:${key}` : 'r',
++        click: key !== undefined,
++        ...(lit && { bg }),
++      })}
++    </Box>
++  )
++  // With the keyboard focus, a row that opens has its sign as a Button.
++  const keyed = (label: string, key: string, atEnd = true, indent = 2) => (
++    <Box height={1} flexShrink={0} width={width} paddingLeft={indent} justifyContent={atEnd ? 'flex-end' : 'flex-start'}>
++      <Button key={`p:${key}`} plain dimColor label={label} onPress={() => input.onKey(key)} />
++    </Box>
++  )
++  const blank = () => <Box height={1} flexShrink={0} />
++  const rule = (glyph: string) => (
++    <Box height={1} flexShrink={0}>
++      <Text color={c.faint}>{glyph.repeat(width)}</Text>
++    </Box>
++  )
++  // The row that opens a long list.
++  const more = (key: string, hidden: number) => {
++    const isOpen = open(key)
++    const label =
++      v === 0 ? (isOpen ? '↑ less' : '↓ more') : v === 1 ? (isOpen ? '− show less' : `+ ${hidden} more`) : isOpen ? '▾ show less' : `▸ ${hidden} more`
++    if (input.focused) return keyed(label, key, v === 0)
++    const seg = { ...m(label), hover: c.main }
++    return v === 0 ? row([], [seg], 2, key) : row([seg], [], 2, key, true)
++  }
++  // The row that opens a second, closed list.
++  const sign = (key: string, text: Seg[]) => {
++    const s = open(key) ? '−' : '+'
++    if (input.focused) return keyed(`${text.map((t) => t.t).join('')}  ${s}`, key, false)
++    return v === 0 ? row(text, [m(s)], 2, key) : v === 1 ? row([{ ...m(`${s} `), hover: c.main }, ...text], [], 2, key, true) : row(text, [{ ...m(s), hover: c.main }], 2, key, true)
++  }
++
++  const rows: RenderElement[] = []
++  let first = true
++  const section = (id: string, title: string, count: Seg[], summary: Seg[], body: () => RenderElement[]) => {
++    if (!first) rows.push(rule('─'))
++    first = false
++    const isOpen = open(id)
++    const arrow = isOpen ? '▼' : '▶\uFE0E'
++    const right = isOpen ? count : summary
++    if (input.focused) {
++      rows.push(
++        <Box height={1} flexShrink={0} width={width}>
++          <Button key={`p:${id}`} plain dimColor label={arrow} onPress={() => input.onKey(id)} />
++          {input.rowOf(`f:${id}`, width - 1, { left: [{ t: ` ${title}:`, color: c.main, bold: true, shrink: true }], right, scope: `f:${id}`, click: false })}
++        </Box>,
++      )
++    } else {
++      rows.push(row([{ t: arrow, color: c.muted, hover: c.main }, { t: ` ${title}:`, color: c.main, bold: true, shrink: true }], right, 0, id, true))
++    }
++    if (isOpen) rows.push(blank(), ...body(), blank())
++  }
++
++  const bodyWidth = width - 2
++  section('context', 'Context', [m('82k / 200k  '), of('41%', c.success)], [m('82k / 200k  '), of('41%', c.success)], () => {
++    const cache = Math.round(bodyWidth * 0.37)
++    return [
++      row([of('█'.repeat(cache), c.accent), of('▓', c.warning), of('▒', c.success), of('░'.repeat(bodyWidth - cache - 2), c.faint)], [], 2),
++      row([of('█ ', c.accent), m('from the cache')], [of('75.9k', c.main)], 2),
++      row([of('▓ ', c.warning), m('new input')], [of('6k', c.main)], 2),
++      row([of('▒ ', c.success), m('last reply')], [of('15', c.main)], 2),
++    ]
++  })
++  section('limits', 'Limits', [], [m('5h '), of('32%', c.success), m('  week '), of('61%', c.warning)], () => [
++    row([m('5-hour limit')], [of('32%', c.success)], 2),
++    row([m('week limit')], [of('61%', c.warning)], 2),
++  ])
++  section('todo', 'Todo', [m('4/7')], [move, of('  1', c.warning), of('  \u{f0133}  4', c.success), of('  \u{f0130}  2', c.faint)], () => {
++    const part = Math.floor((bodyWidth - 6) / 7)
++    const strip = [0, 1, 2, 3, 4, 5, 6].map((i) => of((i < 5 ? '━' : '─').repeat(part) + (i < 6 ? ' ' : ''), i < 4 ? c.success : i === 4 ? c.warning : c.faint))
++    const all = ['Add the passkeys table', 'Write the endpoints', 'Test the endpoints', 'Review the table'].map((t) => row([of('\u{f0133}  ', c.success), { ...m(t), shrink: true }], [], 2))
++    const now = row([move, base('  Add the passkey button to the form')], [], 2)
++    const next = ['Check the full flow', 'Write the docs'].map((t) => row([of('\u{f0130}  ', c.faint), { ...m(t), shrink: true }], [], 2))
++    return [row(strip, [], 2), blank(), ...(open('todo-more') ? [...all, now, ...next] : [now]), more('todo-more', 6)]
++  })
++  const skills: [string, string, string][] = [['\u{f0256}', 'prototype', 'project'], ['\u{f0256}', 'grilling', 'project'], ['\u{f0013}', 'omarchy', 'user'], ['\u{f0a66}', 'frontend-design', 'frontend'], ['\u{f0256}', 'git-commit', 'project'], ['\u{f0256}', 'semver', 'project']]
++  section('skills', 'Skills', [m('6/24')], [m('\u{f0013}  1  \u{f0256}  4  \u{f0a66}  1')], () => [
++    ...skills.slice(0, open('skills-more') ? 6 : 4).map(([i, n, s]) => row([m(`${i}  `), base(n)], [m(s)], 2, undefined)),
++    more('skills-more', 2),
++    blank(),
++    sign('skills-all', [m('18 more available')]),
++    ...(open('skills-all') ? ['code-review', 'dataviz', 'docs', 'pdf'].map((n) => row([m('\u{f0256}  '), { ...m(n), shrink: true }], [m('project')], 2)) : []),
++  ])
++  section('mcp', 'MCP', [m('3/5')], [of('\u{f0159}  1', c.error), of('  \u{f0028}  1', c.warning), m('  ×7')], () => [
++    row([of('\u{f0159}  ', c.error), base('playwright')], [of('failed', c.error), m(open('mcp-err') ? '  −' : '  +')], 2, 'mcp-err', v !== 0),
++    ...(open('mcp-err') ? [row([{ ...m('spawn uv ENOENT'), shrink: true }], [], 5)] : []),
++    row([of('\u{f0028}  ', c.warning), base('linear')], [of('sign in', c.warning), m('   ')], 2),
++    row([of('\u{f05e1}  ', c.success), base('github')], [m('×7'), m(open('mcp-gh') ? '  −' : '  +')], 2, 'mcp-gh', v !== 0),
++    ...(open('mcp-gh') ? [row([m('list_issues')], [m('×4')], 5), row([m('get_issue')], [m('×3')], 5)] : []),
++    blank(),
++    sign('mcp-off', [m('2 not used')]),
++    ...(open('mcp-off') ? [row([of('\u{f05e1}  ', c.success), m('context7')], [m('user · 2 tools')], 2), row([of('\u{f0377}  ', c.faint), m('desktop')], [m('user · off')], 2)] : []),
++  ])
++  section('agents', 'Agents & shells', [m('3 running')], [move, m('  \u{f06a9}  2  \u{f018d}  1')], () => [
++    row([m('\u{f06a9}  subagents')], [m('2')], 2),
++    row([move, base('  Find the form tests')], [m('Explore  22s')], 2, 'agent-1', true),
++    row([move, base('  Review the endpoints and their errors')], [m('general  22s')], 2, 'agent-2', true),
++    blank(),
++    row([m('\u{f018d}  shells')], [m('1')], 2),
++    row([move, base('  bun test --watch')], [m('22s')], 2, 'shell-1', true),
++    blank(),
++    sign('ended', [m('2 ended'), of(' · 1 failed', c.error)]),
++    ...(open('ended') ? [row([of('\u{f0133}  ', c.success), m('Compare libraries')], [m('general  1m')], 2), row([of('\u{f0159}  ', c.error), m('bun run lint')], [m('4s')], 2)] : []),
++  ])
++  if (proto.long) {
++    section('deploys', 'Deploys from an External plugin', [], [m('Error')], () => [row([{ ...m('Error: cannot read "status" of undefined'), shrink: true }], [], 2)])
++  }
++  // OpenCode and B keep the blank row after the last section.
++  if (v === 2 && open('agents')) rows.pop()
++
++  // Header.
++  const path = proto.long ? '~/Projects/claude-tui-worktrees/feature/sidebar-frame-prototype/packages/web' : (data.git?.path ?? '~')
++  const repo = data.git?.repo
++  const cutAt = (text: string, at: number) => [text.slice(0, at), text.slice(at)]
++  const header: RenderElement[] = []
++  const bold = (t: string, wrap: 'truncate-start' | 'truncate-end' = 'truncate-start') => (
++    <Box height={1} flexShrink={0} width={width}><Text bold color={c.main} wrap={wrap}>{t}</Text></Box>
++  )
++  if (v !== 2 && path.length > width) {
++    const slash = path.lastIndexOf('/', width - 1) + 1
++    const [a, b] = cutAt(path, slash || width)
++    header.push(bold(a!), bold(b!, 'truncate-end'))
++  } else header.push(bold(path))
++  if (repo || proto.long) {
++    const branch = proto.long ? 'feature/sidebar-frame-prototype-with-a-long-branch-name' : repo!.branch
++    const icon = proto.long && v !== 2 ? '\u{f0645} ' : '\ue725 '
++    header.push(blank())
++    if (v !== 2 && branch.length > width - 2) {
++      const [a, b] = cutAt(branch, width - 2)
++      header.push(row([m(icon), of(a!, c.main)]), row([m('  '), base(b!)]))
++    } else header.push(row([m(icon), base(branch)]))
++    header.push(
++      row([m('\ue702 '), of('↑2  ↓0  ', c.main), of('+3  ', c.success), of('!2  ', c.warning), m('?1  '), of('≡1', c.accent)]),
++      row([m('\ue728 '), of('+48 ', c.success), of('-12 ', c.error), m('lines changed')]),
++    )
++  }
++  header.push(blank(), rule('═'), blank())
++
++  // Footer.
++  const { claude, ctui, theme } = data.versions ?? { claude: '…', ctui: '…', theme: '…' }
++  const gear: Seg = { t: '\uf013', color: c.muted, hover: c.main }
++  const one: Seg[] = [m('claude cli: '), of(claude, c.main), of(' │ ', c.faint), m('ctui: '), of(v === 0 ? ctui : `${ctui}, ${theme}`, c.main)]
++  const withGear = (segs: Seg[]) => (
++    <Box height={1} flexShrink={0} width={width}>
++      <Box flexGrow={1} flexShrink={1}>{input.rowOf(`r:foot`, width - 2, { left: segs.map((s, i) => (i === segs.length - 1 ? { ...s, shrink: true } : s)), right: [], scope: 'r', click: false })}</Box>
++      <Box width={1} flexShrink={0} />
++      <Box width={1} flexShrink={0}>
++        {input.focused ? <Button key="p:gear" plain dimColor label={'\uf013'} onPress={() => input.onKey('gear')} /> : input.rowOf('p:gear', 1, { left: [gear], right: [], scope: 'p:gear', click: true, bg })}
++      </Box>
++    </Box>
++  )
++  const footer = sum(one) + 2 <= width ? [withGear(one)] : [row(one.slice(0, 2)), withGear(one.slice(3))]
++
++  // The switcher, in no variant's design.
++  const bar = (left: Seg[], right: Seg[], key: string) => row(left, right, 0, key, true)
++  const switcher = [
++    bar([of(`‹ ${NAMES[v]} ›`, c.warning)], [of('click: next', c.warning)], 'x-variant'),
++    bar([of(`states: ${proto.long ? 'long, error' : 'live'}`, c.warning)], [of('click', c.warning)], 'x-long'),
++    bar([of(`row background: ${proto.strong ? 'strong' : 'weak'}`, c.warning)], [of('click', c.warning)], 'x-strong'),
++  ]
++
++  const free = Math.max(input.bodyRows - 2 - header.length - footer.length - 1 - switcher.length - 1, 0)
++  const total = rows.length
++  let shown: RenderElement[]
++  let maxScroll = 0
++  let scrollbar: string[] | undefined
++  if (total <= free) shown = rows
++  else if (v === 0) {
++    // A: no text row for the scroll. A bar in the right padding.
++    maxScroll = total - free
++    const at = Math.min(input.scroll, maxScroll)
++    shown = rows.slice(at, at + free)
++    const thumb = Math.max(1, Math.round((free * free) / total))
++    const top = Math.round(((free - thumb) * at) / maxScroll)
++    scrollbar = Array.from({ length: free }, (_, i) => (i >= top && i < top + thumb ? '┃' : '│'))
++  } else {
++    // B and C: a text row at each end that hides rows.
++    maxScroll = total - free + 1
++    const at = Math.min(input.scroll, maxScroll)
++    const up = at > 0
++    let room = free - (up ? 1 : 0)
++    const down = at + room < total
++    if (down) room--
++    const hint = (arrow: string, count: number) =>
++      v === 1 ? (
++        <Box height={1} flexShrink={0} justifyContent="center"><Text color={c.muted}>{`${arrow} ${count} rows ${arrow}`}</Text></Box>
++      ) : (
++        <Box height={1} flexShrink={0} justifyContent="flex-end"><Text color={c.muted}>{`${arrow} more`}</Text></Box>
++      )
++    shown = [...(up ? [hint('↑', at)] : []), ...rows.slice(at, at + room), ...(down ? [hint('↓', total - at - room)] : [])]
++  }
++
++  const tree = (
++    <Box flexDirection="column" height={input.bodyRows} paddingLeft={2} paddingY={1} {...(input.background && { backgroundColor: input.background })}>
++      {header}
++      <Box flexShrink={0} height={shown.length}>
++        <Box flexDirection="column" width={width}>{shown}</Box>
++        <Box flexDirection="column" width={2} paddingLeft={1}>
++          {(scrollbar ?? []).map((glyph) => <Box height={1} flexShrink={0}><Text color={glyph === '┃' ? c.muted : c.faint}>{glyph}</Text></Box>)}
++        </Box>
++      </Box>
++      <Box flexGrow={1} />
++      {footer}
++      {blank()}
++      {switcher}
++    </Box>
++  )
++  return { tree, maxScroll }
++}
+diff --git i/ctui/hooks/protorow.tsx w/ctui/hooks/protorow.tsx
+new file mode 100644
+index 0000000..2fb1893
+--- /dev/null
++++ w/ctui/hooks/protorow.tsx
+@@ -0,0 +1,47 @@
++// PROTOTYPE, throw away (#510): one Sidebar row as one Client.
++import type { ClientModule } from 'claude-code'
++
++export type Seg = {
++  t: string
++  color: string
++  bold?: boolean
++  hover?: string // its color while the pointer is on the row
++  shrink?: boolean // the text that gives way
++  move?: boolean // the moving mark
++}
++export type RowProps = { left: Seg[]; right: Seg[]; scope: string; click: boolean; bg?: string }
++
++const FRAMES = Array.from({ length: 8 }, (_, i) => String.fromCodePoint(0xf0a9e + i))
++
++const Row: ClientModule<RowProps, number> = ({ left, right, scope, click, bg }, surface) => {
++  if (surface.state === undefined && [...left, ...right].some((s) => s.move)) {
++    surface.every(100, () => surface.setState(((surface.state ?? 0) + 1) % FRAMES.length))
++    surface.setState(0)
++  }
++  surface.onPointer((e) => {
++    if (click && e.type === 'down' && e.button === 'left') surface.post(null)
++  })
++  const { Box, Text } = surface.elements
++  const draw = (s: Seg) => (
++    <Box flexShrink={s.shrink ? 1 : 0}>
++      <Text
++        color={s.color}
++        bold={s.bold ?? false}
++        wrap="truncate-end"
++        {...(s.hover && { hover: { scope, color: s.hover } })}
++      >
++        {s.move ? FRAMES[surface.state ?? 0] : s.t}
++      </Text>
++    </Box>
++  )
++  return (
++    <Box width="100%" height={1} {...(bg && { hover: { scope, backgroundColor: bg } })}>
++      {left.map(draw)}
++      <Box flexGrow={1} flexShrink={0} justifyContent="flex-end" paddingLeft={right.length ? 1 : 0}>
++        {right.map(draw)}
++      </Box>
++    </Box>
++  )
++}
++
++export default Row
+diff --git i/ctui/hooks/register.tsx w/ctui/hooks/register.tsx
+index e30c700..3b8a962 100644
+--- i/ctui/hooks/register.tsx
++++ w/ctui/hooks/register.tsx
+@@ -1,3 +1,5 @@
++import { framePrototype, PROTO_START } from './frame-prototype'
++import type { RowProps } from './protorow'
+ import type { EngineInterface, Register, RenderElement } from 'claude-code'
+ 
+ import { plugins, sections } from '../plugins'
+@@ -23,7 +25,7 @@ import {
+   staleTranscripts,
+   type Transcript,
+ } from './month'
+-import { grey, inheritGlass, themeFile } from './glass'
++import { grey, inheritGlass, mix, themeFile } from './glass'
+ import { addSkill, dirSource, type SkillHints, skillDirs, skillName, skillsFromMessages, sourceOf, stated } from './skills'
+ import { deniedText, HOTKEYS, isMonthlyKey, KEYS, MENU_START, monthlyKey, type Setting, settingKey, settingRows, menuView, moveId, NO_CONFIG, PARENT, rowId, rowKey, takenBy, themeSlug, type ThemeName, topKey, type TopPick, topPick } from './menu'
+ import { type Control, controlKey, foldRowKey, sidebar, type SidebarInput } from './sidebar'
+@@ -66,6 +68,7 @@ const TASKS = { plugin: 'ctui', key: 'tasks' } as const
+ const MODEL = { plugin: 'ctui', key: 'model' } as const
+ const EFFORT = { plugin: 'ctui', key: 'effort' } as const
+ const TURNS = { plugin: 'ctui', key: 'turns' } as const
++const PROTO = { plugin: 'ctui', key: 'proto' } as const
+ const GLASS = { plugin: 'ctui', key: 'glass' } as const
+ 
+ // The dock docks from 110 terminal columns; the Sidebar asks 42, or 53 from 160.
+@@ -687,23 +690,27 @@ const textOf = (content: readonly { type: string; text?: string }[]) =>
+   content.map((block) => (block.type === 'text' ? (block.text ?? '') : '')).join('\n')
+ 
+ // Folds or unfolds a section, or expands or caps its list.
+-async function toggle($: EngineInterface, config: Config, { kind, id }: Control) {
+-  if (kind === 'fold') {
+-    const { value = {} } = await $.state.get(FOLDED)
+-    await $.state.set(FOLDED, { ...value, [id]: !(value[id] ?? config[id].folded ?? false) })
+-  } else {
+-    const { value = {} } = await $.state.get(EXPANDED)
+-    await $.state.set(EXPANDED, { ...value, [id]: !value[id] })
+-  }
+-}
+ 
+ // The Sidebar's role colors and background: under `inherit` each role's theme
+ // key and no background, else the selected Theme's overrides and its glass,
+ // from `themes/<slug>.json`.
+-async function themeLook($: EngineInterface, theme: string): Promise<Pick<SidebarInput, 'colors' | 'background'>> {
++async function protoClick($: EngineInterface, key: string) {
++  if (key === 'gear') {
++    await setMenu($, MENU_START)
++    await openMenu($)
++    return
++  }
++  const { value: proto = PROTO_START } = await $.state.get(PROTO)
++  if (key === 'x-variant') await $.state.set(PROTO, { ...proto, variant: (proto.variant + 1) % 3 })
++  else if (key === 'x-long') await $.state.set(PROTO, { ...proto, long: !proto.long })
++  else if (key === 'x-strong') await $.state.set(PROTO, { ...proto, strong: !proto.strong })
++  else await $.state.set(PROTO, { ...proto, open: { ...proto.open, [key]: !proto.open[key] } })
++}
++
++async function themeLook($: EngineInterface, theme: string): Promise<Pick<SidebarInput, 'colors' | 'background'> & { hoverKey?: string }> {
+   if (theme === 'inherit') return { colors: colors() }
+   const { overrides } = JSON.parse(await $.fs.read(`${$.plugin.root}/themes/${theme}.json`))
+-  return { colors: colors(overrides), background: await paintable($, overrides.composerSidebarBackground) }
++  return { colors: colors(overrides), background: await paintable($, overrides.composerSidebarBackground), hoverKey: overrides.userMessageBackgroundHover as string }
+ }
+ 
+ // The manifest's `theme` options: under `claude -p` no `/config` row lists them.
+@@ -1319,65 +1326,47 @@ export const register: Register = (on, options) => {
+       $.clock.after(0, () => void refillUsageAndMonth($, needs.has('monthCost'), config.limits.cost).catch(() => undefined))
+     }
+     if (needs.has('versions') && !versions.value) $.clock.after(0, () => void refillVersions($, config.theme).catch(() => undefined))
+-    const drawn = sidebar({
++    // PROTOTYPE (#510): the frame prototype replaces the Sidebar.
++    const { value: proto = PROTO_START } = await $.state.get(PROTO)
++    const looked = await (look ??= themeLook($, config.theme))
++    const background = looked.background ?? (inherit ? (glass.value ?? undefined) : undefined)
++    const held: { key: string; width: number; props: RowProps }[] = []
++    const drawn = framePrototype({
+       ui,
++      rowOf: (key, width, props) => {
++        held.push({ key, width, props })
++        return { type: 'Box', protoRow: held.length - 1 } as unknown as RenderElement
++      },
+       bodyRows: e.props.scroll.bodyRows,
+       bodyColumns: e.props.bodyColumns,
+-      plugins: enabled,
+-      data: {
+-        git: git.value,
+-        usage: usage.value,
+-        monthCost: month.value?.usd,
+-        now: now.value,
+-        mcp: mcp.value,
+-        todo: todo.value,
+-        skills: skills.value,
+-        versions: versions.value,
+-        tasks: tasks.value,
++      data: { git: git.value, versions: versions.value },
++      colors: looked.colors,
++      ...(background && { background }),
++      rowBackground: {
++        weak: looked.hoverKey ?? 'userMessageBackgroundHover',
++        strong: background && /^#/.test(looked.colors.main) ? mix(background, looked.colors.main, 0.12) : 'userMessageBackgroundHover',
+       },
+-      config,
+-      ...(await (look ??= themeLook($, config.theme))),
+-      // Under `inherit`, the active custom `/theme`'s glass, when it has no dock color.
+-      ...(inherit && glass.value && { background: glass.value }),
+-      folded: folded.value ?? {},
+-      expanded: expanded.value ?? {},
++      proto,
+       scroll: scroll.value ?? 0,
+       focused: e.props.isFocused,
+-      onControl: (control) => void toggle($, config, control).catch(() => undefined),
++      onKey: (key) => void protoClick($, key).catch(() => undefined),
+     })
+     maxScroll = drawn.maxScroll
+-    // Each Client placeholder the Sidebar left is built as its Client here, in
+-    // this hook's own body (MEMORY.md "Sidebar plugins are pure; only
+-    // `register.tsx` touches `$`").
+-    const ready = new Map<ClientPlaceholder, RenderElement>()
+-    for (const held of placeholdersIn(drawn.tree)) {
+-      if (held.client === 'press') ready.set(held, <Client key={held.key} module="./press.tsx" props={held.props} />)
+-      else if (held.client === 'foldRow') {
+-        ready.set(held, <Client key={held.key} module="./foldrow.tsx" width={held.width} flexGrow={1} props={held.props} />)
+-      } else if (held.client === 'sweep') ready.set(held, <Client key={held.key} module="./spinner.tsx" props={held.props} />)
+-      else {
+-        // A new ClientPlaceholder variant fails `tsc` here until it gets its branch.
+-        const unbuilt: never = held
+-        throw new Error(`no Client for ${JSON.stringify(unbuilt)}`)
+-      }
++    const built: RenderElement[] = []
++    for (const { key, width, props } of held) built.push(<Client key={key} module="./protorow.tsx" width={width} props={props} />)
++    const swap = (node: RenderElement): RenderElement => {
++      const at = (node as unknown as { protoRow?: number }).protoRow
++      if (at !== undefined) return built[at]!
++      if (!('children' in node) || !node.children) return node
++      return { ...node, children: node.children.map((child) => (typeof child === 'string' ? child : swap(child))) } as RenderElement
+     }
+-    return withClients(drawn.tree, ready)
++    return swap(drawn.tree)
+   })
+ 
+   // A fold arrow's or a list toggle's click (`press.tsx`), or a title row's
+   // (`foldrow.tsx`), by its key.
+-  const controls = new Map<string, Control>(
+-    enabled
+-      .filter((plugin) => plugin.slot === 'section')
+-      .flatMap((plugin) => {
+-        const fold: Control = { kind: 'fold', id: plugin.id }
+-        const more: Control = { kind: 'more', id: plugin.id }
+-        return [[controlKey(fold), fold], [controlKey(more), more], [foldRowKey(plugin.id), fold]] as const
+-      }),
+-  )
+   on('ui.message', { component: 'Pane', requestId: SIDEBAR }, async ($, e) => {
+-    const control = controls.get(e.element)
+-    if (control) await toggle($, config, control)
++    if (e.element.startsWith('p:')) await protoClick($, e.element.slice(2))
+     return {}
+   })
+ 
+diff --git i/ctui/types/index.d.ts w/ctui/types/index.d.ts
+index 2e1eaa6..bc1f4b3 100644
+--- i/ctui/types/index.d.ts
++++ w/ctui/types/index.d.ts
+@@ -92,6 +92,7 @@ declare module 'claude-code' {
+     ctui: {
+       folded: Record<string, boolean> // per Sidebar plugin; unset reads <id>_folded
+       expanded: Record<string, boolean> // list caps
++      proto?: { variant: number; long: boolean; strong: boolean; open: Record<string, boolean> } // PROTOTYPE #510
+       scroll: number // Sidebar section offset, in rows
+       now?: number // written by the tick while a timer shows
+       git?: GitSnapshot
