@@ -9,6 +9,15 @@
       "source": "a1exk-dev/agent-context",
       "sourceType": "github"
     },
+    "code-comments": {
+      "commit": "b5de8924449418491fa50b220ede7337bf600ec3",
+      "computedHash": "a77628d4606ddfbd257444238b6b9de7b0a4f631a09c1471a5b6e472e1c15e2b",
+      "installMode": "copy",
+      "ref": "develop",
+      "skillPath": "src/skills/engineering/code-comments/SKILL.md",
+      "source": "a1exk-dev/agent-context",
+      "sourceType": "github"
+    },
     "code-review": {
       "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
       "computedHash": "1bcd7a01fbe7aac807def8ae9248b2c30ee8ccf0c4b66971de1b2f44eb8fcd9f",
@@ -33,8 +42,8 @@
       "sourceType": "github"
     },
     "domain-modeling": {
-      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
-      "computedHash": "0309daaa3e5520b6a1d9c8496bb20284c478748148910730294311ee5690e364",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "e528181cc3ef908ba6267c47ec9877d4ac904fa5e74e7fdd106d4b067a687116",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -65,8 +74,8 @@
       "sourceType": "github"
     },
     "implement": {
-      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
-      "computedHash": "abe188a500831f368a485445255512b072da7c136d9be3ff3bc20c23b6109ee8",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "1404da6071a7fbce0cc37fcb035339f9181bb421d9c5751c3d59259389e21558",
       "skillPath": "skills/engineering/implement/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -137,7 +146,7 @@
       "sourceType": "github"
     },
     "unit-testing": {
-      "commit": "41a6006bbca348d3bd3dab69a664fc8c0635634d",
+      "commit": "b5de8924449418491fa50b220ede7337bf600ec3",
       "computedHash": "6989d6df7861da6ef25daf76d7cfbb9b6887b1b40fa4beec94c4f5822c354e10",
       "installMode": "copy",
       "ref": "develop",
