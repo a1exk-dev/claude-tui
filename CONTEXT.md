@@ -21,7 +21,7 @@ An `mcp` server that connects is not in progress, because it waits. Do not call 
 
 ## Long list
 
-A list in a **Sidebar plugin** that shows its first rows and hides the rest. `↓ more` at the right edge opens it, and `↑ less` closes it. The two texts name only this list, never hidden scroll rows. Compare **Closed list**, which shows no item until a click. The code does not have this design yet: it draws `▸ N more` and `▾ show less`, and uses `↓ more` for the scroll.
+A list in a **Sidebar plugin** that shows some of its rows and hides the rest: its first rows, or in `todo` the last done item, the items in progress and the next 2 waiting items. `↓ more` at the right edge opens it, and `↑ less` closes it. The two texts name only this list, never hidden scroll rows. Compare **Closed list**, which shows no item until a click. The code does not have this design yet: it draws `▸ N more` and `▾ show less`, and uses `↓ more` for the scroll.
 
 ## Closed list
 
