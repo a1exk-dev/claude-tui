@@ -17,7 +17,7 @@ The one state that the **Sidebar** draws motion for. A row is in progress in 4 c
 - An `mcp` server is in progress when it has one or more calls in flight.
 - A `skills` row is in progress when Claude loads that skill through the `Skill` tool. The load includes the time that the skill waits for approval. After the load, the row only tells that the session used the skill.
 
-An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice. The code does not have that design yet. In the code, a `skills` row is never in progress, and the mark of a `todo` item in progress also moves when the main turn does not run.
+An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice. The code does not have that design yet. In the code, a `skills` row is never in progress. The mark of a `todo` item in progress also moves when the main turn does not run.
 
 ## Theme
 
