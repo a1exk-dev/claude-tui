@@ -19,6 +19,14 @@ The one state that the **Sidebar** draws motion for. A row is in progress in 4 c
 
 An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice. The code does not have that design yet. In the code, a `skills` row is never in progress. The mark of a `todo` item in progress also moves when the main turn does not run.
 
+## Long list
+
+A list in a **Sidebar plugin** that shows its first rows and hides the rest. `↓ more` at the right edge opens it, and `↑ less` closes it. The two texts name only this list, never hidden scroll rows. Compare **Closed list**, which shows no item until a click. The code does not have this design yet: it draws `▸ N more` and `▾ show less`, and uses `↓ more` for the scroll.
+
+## Closed list
+
+A second list in a **Sidebar plugin** for the items of less interest, for example ended subagents. It starts with no item visible: one row with a text such as `2 ended`, and `+` at the right edge. A click shows the items and changes the sign to `−`. An open Closed list can itself be a **Long list**. The code does not have this design yet.
+
 ## Theme
 
 A `ctui/themes/<slug>.json` file in Claude Code's theme format, selected in the `/ctui` menu's Themes screen, that recolors the **Sidebar** and paints its background. ctui bundles one per built-in Omarchy theme, generated from that theme's palette. Claude Code also lists each file in `/theme`, where it recolors all of Claude Code and the Sidebar's dock. `inherit`, the default, means no file: the Sidebar uses the user's current Claude Code theme and paints no background.
