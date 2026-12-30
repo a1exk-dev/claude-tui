@@ -1,0 +1,12 @@
+key \e
+wait 0.4
+key \e
+wait 0.4
+type /reload-plugins
+wait 0.6
+enter
+wait 4
+grep eload
+type Start one more agent exactly the same way, then reply ok.
+wait 0.4
+enter

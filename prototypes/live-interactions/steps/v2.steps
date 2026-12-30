@@ -1,0 +1,21 @@
+type Start one more agent exactly the same way, then reply ok.
+wait 0.4
+enter
+wait 17
+grep gear-late
+print SYNC
+tap 131 10
+wait 1.2
+grep SIDE
+grep view-sync
+dump
+type /spike main
+wait 0.3
+enter
+wait 0.8
+tap 131 11
+wait 1
+type /spike main
+wait 0.3
+enter
+wait 0.8

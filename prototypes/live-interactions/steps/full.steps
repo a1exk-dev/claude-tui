@@ -1,0 +1,31 @@
+print FULL client
+tap 131 8
+wait 1
+grep FULL
+key \e
+wait 0.6
+print FULL button
+tap 131 9
+wait 1
+dump
+wheel 60 20 down
+wheel 60 20 down
+wait 0.4
+print after wheel
+grep output line
+key \e
+wait 0.8
+grep SIDE
+print SAVE CLICK
+tap 131 5
+wait 0.8
+tap 140 4
+wait 1.5
+grep MENU
+tap 140 4
+wait 1.5
+grep MENU
+key \x1b[A
+wait 0.4
+grep MENU
+key \e

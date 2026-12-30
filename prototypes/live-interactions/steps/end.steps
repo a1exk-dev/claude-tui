@@ -1,0 +1,7 @@
+grep general-purpose
+tap 131 10
+wait 1.2
+grep Message @
+key \e
+wait 1.2
+grep Message @

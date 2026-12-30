@@ -46,7 +46,7 @@ const childEnv = (options: LaunchOptions): Record<string, string> => {
 /** One engine boot: the pty, the screen it paints, and the steps' view of both. */
 const launch = (options: LaunchOptions): Session => {
   const term = new headless.Terminal({ cols: options.cols, rows: options.rows, allowProposedApi: true })
-  const pty = spawn(join(repoRoot, 'node_modules', '.bin', 'claude'), ['--plugin-dir', join(repoRoot, 'ctui'), ...options.claudeArgs], {
+  const pty = spawn(process.env.SPIKE_BIN ?? join(repoRoot, 'node_modules', '.bin', 'claude'), [...(process.env.SPIKE_DIRS ?? join(repoRoot, 'ctui')).split(':').flatMap((dir) => ['--plugin-dir', dir]), ...options.claudeArgs], {
     name: 'xterm-256color',
     cols: options.cols,
     rows: options.rows,

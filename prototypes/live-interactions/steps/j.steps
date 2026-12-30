@@ -1,0 +1,17 @@
+key \e
+wait 0.8
+grep SIDE
+key \x18\t
+wait 0.6
+grep SIDE
+tap 131 5
+wait 0.8
+grep MENU
+grep SIDE
+key \x1b[B
+wait 0.4
+grep MENU
+key \e
+wait 0.6
+grep SIDE
+dump

@@ -1,0 +1,33 @@
+key \x15
+key \e
+wait 0.5
+resize 170 45
+wait 0.8
+tap 131 5
+wait 0.8
+print hover row 3
+move 140 5
+wait 0.6
+grep MENU
+grep menu item
+print click row 1
+tap 140 3
+wait 0.6
+grep MENU
+print key after click
+key \x1b[B
+wait 0.4
+grep MENU
+key \r
+wait 0.5
+grep MLAST
+print arrow click row 4
+tap 130 5
+wait 0.5
+grep MENU
+key \x1b[A
+wait 0.4
+grep MENU
+key \e
+wait 0.6
+grep MENU

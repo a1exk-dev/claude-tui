@@ -1,0 +1,20 @@
+type Start one more agent exactly the same way, then reply ok.
+wait 0.4
+enter
+resize 120 45
+wait 1
+type /spike side
+wait 0.3
+enter
+wait 0.8
+tap 81 12
+wait 0.8
+grep MENU
+key \e
+wait 0.6
+tap 81 13
+wait 0.8
+grep MENU
+key \e
+wait 0.5
+resize 170 45

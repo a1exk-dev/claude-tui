@@ -1,0 +1,2 @@
+{"name":"spike","version":"0.0.1","description":"Throwaway live spikes for ctui","author":{"name":"spike"},
+"userConfig":{"flag":{"type":"boolean","title":"Flag","description":"Reload trigger","default":false}}}

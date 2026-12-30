@@ -1,0 +1,41 @@
+tap 131 9
+wait 0.8
+print PGDN
+key \x1b[6~
+wait 0.4
+grep output line
+print END
+key \x1b[F
+wait 0.4
+grep output line
+print HOME
+key \x1b[H
+wait 0.4
+grep output line
+print DOWN
+key \x1b[B
+wait 0.4
+grep output line
+key \e
+wait 0.6
+print FULL, TEXT IN PROMPT
+type hello
+wait 0.3
+tap 131 9
+wait 0.8
+grep FULL
+key \e
+wait 0.6
+grep FULL
+grep hello
+key \e
+key \x15
+wait 0.4
+print SIDEBAR FOCUSED
+key \x18\t
+wait 0.5
+grep SIDE
+tap 131 5
+wait 0.8
+grep MENU
+key \e

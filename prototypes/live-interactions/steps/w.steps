@@ -1,0 +1,67 @@
+resize 110 45
+wait 0.8
+grep SIDE
+print W110 client
+tap 71 4
+wait 0.9
+grep MENU
+key \x1b[B
+wait 0.3
+key \e
+wait 0.7
+print W110 button
+tap 71 5
+wait 0.9
+grep MENU
+key \x1b[B
+wait 0.3
+key \e
+wait 0.7
+resize 120 45
+wait 0.8
+grep SIDE
+print W120 client
+tap 81 4
+wait 0.9
+grep MENU
+key \x1b[B
+wait 0.3
+key \e
+wait 0.7
+print W120 button
+tap 81 5
+wait 0.9
+grep MENU
+key \x1b[B
+wait 0.3
+key \e
+wait 0.7
+resize 143 45
+wait 0.8
+grep SIDE
+print W143 client
+tap 104 4
+wait 0.9
+grep MENU
+key \x1b[B
+wait 0.3
+key \e
+wait 0.7
+print W143 button
+tap 104 5
+wait 0.9
+grep MENU
+key \x1b[B
+wait 0.3
+key \e
+wait 0.7
+print TEXT IN PROMPT at 120
+resize 120 45
+wait 0.6
+type hello
+wait 0.3
+tap 81 5
+wait 0.9
+grep MENU
+grep hello
+dump

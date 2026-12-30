@@ -1,0 +1,31 @@
+wait 2
+print A: client gear at 170
+tap 131 4
+wait 1.2
+grep MENU
+key \x1b[B
+wait 0.4
+grep MENU
+key \e
+wait 1
+grep MENU
+grep SIDE
+print B: button gear at 170
+tap 131 5
+wait 1.2
+grep MENU
+key \x1b[B
+wait 0.4
+grep MENU
+key \e
+wait 1
+grep MENU
+print C: 120
+resize 120 45
+wait 1
+grep SIDE
+type /spike side
+wait 0.5
+enter
+wait 1.5
+grep SIDE

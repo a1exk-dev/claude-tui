@@ -92,6 +92,14 @@ export const runStep = async (session: Session, line: string): Promise<string[]>
       session.write(unescape(arg))
       await session.pump(0.8)
       return []
+    case 'tap': {
+      const [col, row] = numbers(arg, 2) as [number, number]
+      mouse(session, 0, col, row)
+      await session.pump(0.06)
+      mouse(session, 0, col, row, false)
+      await session.pump(0.12)
+      return []
+    }
     case 'click': {
       const [col, row] = numbers(arg, 2) as [number, number]
       mouse(session, 0, col, row)

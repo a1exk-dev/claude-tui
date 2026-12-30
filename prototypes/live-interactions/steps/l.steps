@@ -1,0 +1,18 @@
+click 131 0
+key \e
+wait 0.6
+key \e
+wait 0.6
+key \x18\t
+wait 0.6
+grep SIDE
+tap 131 9
+wait 1
+grep FULL
+key \x1b[6~
+wait 0.4
+grep FULL
+key \e
+wait 0.6
+grep FULL
+grep SIDE
