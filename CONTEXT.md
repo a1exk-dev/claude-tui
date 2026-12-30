@@ -10,7 +10,14 @@ A pure module in `ctui/plugins/<id>/` that draws one foldable block of the **Sid
 
 ## In progress
 
-The one state the **Sidebar** draws motion for: a `todo` item the task list marks in progress, an `agents` task whose status is `running`, and an `mcp` server with at least one call in flight. Everything else draws a still glyph, a connecting server included — a connecting server is waiting, not working. It retires "working" and "busy" as names for the same thing: busy is only the name of the `mcp` row's half of it. The `skills` section holds no such state at all, being a cumulative session log rather than a live list. The marks and the sweep are in `ctui/plugins/marks.tsx`; why every such row sweeps, and why `skills` never does, is in `docs/adr/`.
+The one state that the **Sidebar** draws motion for. A row is in progress in 4 cases:
+
+- A `todo` item is in progress when the task list gives it the status `in_progress`. Its mark moves only while the main turn runs.
+- An `agents` task is in progress when its status is `running`.
+- An `mcp` server is in progress when it has one or more calls in flight.
+- A `skills` row is in progress when Claude loads that skill through the `Skill` tool. The load includes the time that the skill waits for approval. After the load, the row only tells that the session used the skill.
+
+An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice. The code does not have that design yet. In the code, a `skills` row is never in progress, and the mark of a `todo` item in progress also moves when the main turn does not run.
 
 ## Theme
 
