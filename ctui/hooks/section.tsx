@@ -3,6 +3,7 @@ import type { RenderNode } from 'claude-code'
 import type { Colors } from '../plugins/colors'
 import type { SidebarUi } from '../plugins/plugin'
 import type { CtuiBlock, CtuiPercentage, CtuiSection, CtuiTally, CtuiTallyItem, CtuiValue } from '../plugins/section'
+import { chartRows } from './chart'
 import type { FoldRowProps, TallyTerm } from './foldrow'
 import { barCells, level, wrapped } from './format'
 import { type BodyRow, closedList, entryOf, longList, markOf, runOf, type SectionDraw } from './list'
@@ -79,7 +80,34 @@ function nodesOf(block: Exclude<CtuiBlock, { type: 'list' | 'closed-list' }>, { 
           </Box>
         </Box>,
       ]
+    case 'columns':
+      return [
+        <Text color={c.main} bold wrap="truncate-end">
+          {columnsText(block.columns.map(({ value }) => value), width)}
+        </Text>,
+        <Text color={c.muted} wrap="truncate-end">
+          {columnsText(block.columns.map(({ label }) => label), width)}
+        </Text>,
+      ]
+    case 'chart': {
+      const rows = chartRows(block.values, width).map(({ bars, scale }) => {
+        const older = block.accentLast ? bars.slice(0, -1) : bars
+        const segments = [
+          { text: older, color: c.muted },
+          { text: bars.slice(older.length), color: c.accent },
+          { text: scale.padStart(width - bars.length), color: c.faint },
+        ]
+        return <Text color={c.muted}>{segments.filter(({ text }) => text).map(({ text, color }) => <Text color={color}>{text}</Text>)}</Text>
+      })
+      return rows.length ? [<Box />, ...rows] : []
+    }
   }
+}
+
+// 3 texts in `width` cells: at the left edge, in the center and at the right edge.
+function columnsText([left = '', center = '', right = '']: readonly string[], width: number) {
+  const start = Math.max(left.length + 1, Math.floor((width - center.length) / 2))
+  return `${left.padEnd(start)}${center}${right.padStart(Math.max(right.length + 1, width - start - center.length))}`
 }
 
 function barRows(block: Extract<CtuiBlock, { type: 'bar' }>, { Text }: SidebarUi, width: number, c: Colors): RenderNode[] {

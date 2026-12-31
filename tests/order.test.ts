@@ -5,7 +5,7 @@ import { readConfig } from '../hooks/config'
 // The sections' order (#172): comma-separated ids typed in `/config`, or the ids
 // the `/ctui` menu saved, cleaned up on every read.
 
-const DEFAULT = ['context', 'limits', 'todo', 'skills', 'mcp', 'agents']
+const DEFAULT = ['context', 'speed', 'limits', 'todo', 'skills', 'mcp', 'agents']
 
 test('no order, or an empty one, is the registry order', () => {
   expect(readConfig({}).order).toEqual(DEFAULT)
@@ -13,10 +13,10 @@ test('no order, or an empty one, is the registry order', () => {
 })
 
 const ORDERS = [
-  { name: 'listed ids lead; missing ones follow in registry order', order: 'agents,mcp', expected: ['agents', 'mcp', 'context', 'limits', 'todo', 'skills'] },
-  { name: 'repeated, blank and fixed ids drop', order: ' mcp ,context,mcp,git,versions,', expected: ['mcp', 'context', 'limits', 'todo', 'skills', 'agents'] },
+  { name: 'listed ids lead; missing ones follow in registry order', order: 'agents,mcp', expected: ['agents', 'mcp', 'context', 'speed', 'limits', 'todo', 'skills'] },
+  { name: 'repeated, blank and fixed ids drop', order: ' mcp ,context,mcp,git,versions,', expected: ['mcp', 'context', 'speed', 'limits', 'todo', 'skills', 'agents'] },
   // An absent External Sidebar plugin, or a section of a newer ctui, keeps its position.
-  { name: 'an id ctui does not know stays', order: 'acme.weather,mcp,nope', expected: ['acme.weather', 'mcp', 'nope', 'context', 'limits', 'todo', 'skills', 'agents'] },
+  { name: 'an id ctui does not know stays', order: 'acme.weather,mcp,nope', expected: ['acme.weather', 'mcp', 'nope', 'context', 'speed', 'limits', 'todo', 'skills', 'agents'] },
 ]
 for (const { name, order, expected } of ORDERS) {
   test(name, () => {

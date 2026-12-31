@@ -18,7 +18,7 @@ const FAILED = '\u{f0159}'
 const FRAMES = Array.from({ length: 8 }, (_, index) => String.fromCodePoint(0xf0a9e + index))
 const LOADING = FRAMES[0]!
 
-const ONLY_SKILLS = { context_enable: false, limits_enable: false, todo_enable: false, mcp_enable: false, agents_enable: false }
+const ONLY_SKILLS = { context_enable: false, speed_enable: false, limits_enable: false, todo_enable: false, mcp_enable: false, agents_enable: false }
 const SKILLS = { options: ONLY_SKILLS } as const
 
 const paneOf = (isFocused = false) =>

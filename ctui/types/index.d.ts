@@ -37,6 +37,19 @@ export type ContextFill =
   | { state: 'current' | 'old'; cache: number; input: number; reply: number }
   | { state: 'compacted' }
 
+// A step of the main conversation for Speed, or the sum of a turn's steps.
+export type SpeedStep = {
+  turn: string // the turn's id
+  at: number // when the (last) step's request went out, which names the step
+  ttft?: number // ms, from the turn's first step, as `pp`
+  pp?: number // tokens per second
+  tokens: number // the output, 0 when it has no counts
+  ms: number // from the first token to the end of the stream
+}
+
+// The last turn, and the TG of each turn before it that has one, from the oldest.
+export type Speed = { older: number[]; last: SpeedStep }
+
 // One MCP server row: `tools` with `ok`, `since` (when it started) with `connecting`.
 export type McpRow = {
   server: string // the tool-name segment, `mcp__<server>__<tool>`
@@ -119,6 +132,8 @@ declare module 'claude-code' {
       git?: GitSnapshot
       usage?: Usage
       context?: ContextFill // kept with the conversation (`hooks/kept.ts`); unset before the first reply
+      speed?: Speed // kept with the conversation, as `context`; unset before the first reply
+      speedLive?: SpeedStep | null // the running turn's last step, with TG as an estimate; null or unset while no turn runs
       month?: { month: string; session: string; usd: number } // the ended sessions' cost in the local month `2026-10`, the current session left out
       mcp: McpRow[] // A–Z, off rows last
       mcpObserved: Record<string, string> // tool segment → the source a run of its tool reported

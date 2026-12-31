@@ -114,13 +114,13 @@ const rules = async (drawn: Awaited<ReturnType<typeof pane>>) =>
 test('under inherit the rules between sections draw subtle', async ($, on) => {
   mock.clock(on)
   files(on)
-  expect(await rules((await sidebar($)).drawn)).toEqual(Array(5).fill('subtle'))
+  expect(await rules((await sidebar($)).drawn)).toEqual(Array(6).fill('subtle'))
 })
 
 test("with a Theme selected the rules draw in the Theme's subtle", { options: { theme: 'everforest' } }, async ($, on) => {
   mock.clock(on)
   files(on)
-  expect(await rules((await sidebar($)).drawn)).toEqual(Array(5).fill(EVERFOREST.overrides.subtle))
+  expect(await rules((await sidebar($)).drawn)).toEqual(Array(6).fill(EVERFOREST.overrides.subtle))
 })
 
 test("with a Theme selected the Sidebar's root paints the Theme's glass", { options: { theme: 'everforest' } }, async ($, on) => {
@@ -151,7 +151,7 @@ test('under inherit the Sidebar paints no background', async ($, on) => {
 // no dock color, the Sidebar paints that theme's glass and follows a switch.
 
 const OFF = Object.fromEntries(
-  [...['context', 'limits', 'todo', 'mcp', 'agents'].map((id) => `${id}_enable`), 'agents_toasts'].map((key) => [key, false]),
+  [...['context', 'speed', 'limits', 'todo', 'mcp', 'agents'].map((id) => `${id}_enable`), 'agents_toasts'].map((key) => [key, false]),
 )
 
 // The always-on git header and versions footer: outside a repo, with a version.

@@ -1,10 +1,10 @@
-import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement } from 'claude-code'
+import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, TurnStepResult } from 'claude-code'
 
 import { plugins, sections } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
 import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
-import type { ContextFill, GitSnapshot, McpRow, Menu, SkillUse, Task, Todo, TodoItem, Turn, Usage } from '../types'
+import type { ContextFill, GitSnapshot, McpRow, Menu, SkillUse, Speed, Task, Todo, TodoItem, Turn, Usage } from '../types'
 import { build } from './build'
 import { type Config, isMonthly, readConfig } from './config'
 import { fillAfter, fillOf } from './context'
@@ -34,6 +34,7 @@ import { type Change, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, t
 import type { MenuRowPost } from './menurow'
 import { inTurn, type Saved, savedOf, saveEntry, saveRecord, type StoreKey } from './settings'
 import { type Control, controlOf, sidebar, type SidebarInput } from './sidebar'
+import { addStep, counted, estimated, measured, meterOf, type StepMeter } from './speed'
 import { assistantMessage } from './skin/assistant'
 import { promptLabelRow } from './skin/prompt'
 import { hasToolRow, toolLine, toolRow } from './skin/tool'
@@ -64,6 +65,8 @@ const GIT = { plugin: 'ctui', key: 'git' } as const
 const VERSIONS = { plugin: 'ctui', key: 'versions' } as const
 const USAGE = { plugin: 'ctui', key: 'usage' } as const
 const CONTEXT = { plugin: 'ctui', key: 'context' } as const
+const SPEED = { plugin: 'ctui', key: 'speed' } as const
+const SPEED_LIVE = { plugin: 'ctui', key: 'speedLive' } as const
 const NOW = { plugin: 'ctui', key: 'now' } as const
 const MONTH = { plugin: 'ctui', key: 'month' } as const
 const MCP = { plugin: 'ctui', key: 'mcp' } as const
@@ -108,6 +111,9 @@ const TOAST_GAP_MS = 2100
 // A start waits this long for the starts beside it, so that they merge.
 const START_MERGE_MS = 500
 
+// The estimate of the running step moves this often.
+const ESTIMATE_MS = 500
+
 // Module state: a reload starts a fresh environment.
 // The settings in force, and what follows from them: only `use` writes them.
 let options: PluginOptions = {} // `/config`'s values
@@ -130,6 +136,9 @@ let menuWindow: MenuWindow = { from: 0, room: 0, keys: [] } // the menu's list, 
 let isMenuDocked = false // the menu's place, as last drawn
 let monthRunning = false
 let contextAsked: string | undefined // the session whose last reply's counts were asked for
+let runningStep: StepMeter | undefined // the running turn's last step
+let estimates: { cancel: () => void } | undefined // the timer of its estimate
+let speedSaved: Promise<unknown> = Promise.resolve() // the last step's write
 let lastScan = -Infinity // when the month total last scanned
 let mcpRunning = false
 let mcpTimeout: number | undefined // MCP_TIMEOUT, read once
@@ -282,6 +291,51 @@ async function refillContext($: EngineInterface) {
   const { context } = await $.session.usage({ breakdown: 'summary' })
   const last = context.breakdown?.apiUsage
   if (last) await keep(contextKey($), session, (held) => held ?? fillOf(last))
+}
+
+function speedKey($: EngineInterface): KeptValue<Speed> {
+  return {
+    session: () => $.session.id(),
+    later: (run) => $.clock.after(0, run),
+    read: () => $.state.get(SPEED),
+    write: (value, ifVersion) => $.state.set(SPEED, value, { ifVersion, lasts: 'transcript' }),
+  }
+}
+
+// The time, or undefined when another mod refuses the clock.
+const timeOf = ($: EngineInterface) => $.clock.now().catch(() => undefined)
+
+// Shows a step of the main conversation as it runs: its values, then its
+// estimate on each beat of the timer, which goes on between the turn's steps.
+async function startEstimates($: EngineInterface, meter: StepMeter) {
+  runningStep = meter
+  estimates ??= $.clock.every(ESTIMATE_MS, () => {
+    void writeEstimate($).catch(() => undefined)
+  })
+  await writeEstimate($)
+}
+
+async function writeEstimate($: EngineInterface) {
+  const meter = runningStep
+  if (!meter) return
+  const step = estimated(meter, await $.clock.now())
+  const { value } = await $.state.get(SPEED_LIVE)
+  // The turn or the session can end during the reads: its estimate then stays away.
+  if (meter === runningStep && JSON.stringify(value) !== JSON.stringify(step)) await $.state.set(SPEED_LIVE, step)
+}
+
+function stopEstimates() {
+  runningStep = undefined
+  estimates?.cancel()
+  estimates = undefined
+}
+
+// The estimate goes only once the last step's own values are there. The state
+// can also hold one from before a reload of this module.
+async function endEstimates($: EngineInterface) {
+  stopEstimates()
+  await speedSaved
+  if (!runningStep) await $.state.set(SPEED_LIVE, null)
 }
 
 // The usage says whether the cost row shows: the month follows it.
@@ -1562,6 +1616,7 @@ export const register: Register = (on, given) => {
   // doesn't name and their shells.
   // The tasks' toasts that wait belong to the session that ends.
   on('session.end', async ($, e, next) => {
+    stopEstimates()
     toasts = toasts.filter(isNotice)
     if (e.reason === 'clear' || e.reason === 'resume') skillCalls = []
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
@@ -1648,13 +1703,15 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, open, scroll, git, usage, context, month, now, mcp, todo, usedSkills, versions, tasks, glass, rowBackground] = await Promise.all([
+    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcp, todo, usedSkills, versions, tasks, glass, rowBackground] = await Promise.all([
       $.state.get(FOLDED),
       $.state.get(OPEN),
       $.state.get(SCROLL),
       $.state.get(GIT),
       $.state.get(USAGE),
       $.state.get(CONTEXT),
+      $.state.get(SPEED),
+      $.state.get(SPEED_LIVE),
       $.state.get(MONTH),
       $.state.get(NOW),
       $.state.get(MCP),
@@ -1679,6 +1736,8 @@ export const register: Register = (on, given) => {
         git: git.value,
         usage: usage.value,
         context: context.value,
+        speed: speed.value,
+        speedLive: speedLive.value,
         monthCost: month.value?.usd,
         now: now.value,
         mcp: mcp.value,
@@ -1765,16 +1824,25 @@ export const register: Register = (on, given) => {
   // MEMORY.md "The line under the prompt": the latest effort source wins.
   // A main-loop step's effort is the one sent; absent, the model takes none.
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined) {
-      stepModel = e.model
-      // A numeric budget has no level to show: the label keeps the last.
-      if (typeof e.effort !== 'number') await setEffort($, e.effort ?? null)
-    }
+    if (e.agentId !== undefined) return yield* next(e)
+    stepModel = e.model
+    // A numeric budget has no level to show: the label keeps the last.
+    if (typeof e.effort !== 'number') await setEffort($, e.effort ?? null)
     // Refused, the step's counts are lost, and Context keeps the last ones.
-    const session = await $.session.id().catch(() => undefined)
-    const step = yield* next(e)
-    // Also with Context off, so that it is correct when the person turns it on.
-    if (e.agentId === undefined) void keep(contextKey($), session, (held) => fillAfter(held, step)).catch(() => undefined)
+    const [session, startedAt] = await Promise.all([$.session.id().catch(() => undefined), timeOf($)])
+    const meter = startedAt === undefined ? undefined : meterOf(e, startedAt)
+    if (meter && needs.has('speed')) void startEstimates($, meter).catch(() => undefined)
+    let step: TurnStepResult | undefined
+    try {
+      step = yield* meter ? measured(next(e), meter, () => timeOf($)) : next(e)
+    } finally {
+      // Also after a failed step, so that its turn doesn't show the values of the one before.
+      if (meter) speedSaved = keep(speedKey($), session, (held) => addStep(held, counted(meter, step))).catch(() => undefined)
+    }
+    // Speed and Context keep their values also while off, so that they are
+    // correct when the person turns them on.
+    const { stopReason, usage } = step
+    void keep(contextKey($), session, (held) => fillAfter(held, { stopReason, usage })).catch(() => undefined)
     return step
   })
 
@@ -1811,6 +1879,7 @@ export const register: Register = (on, given) => {
     if (e.agentId === undefined) {
       // A skill that the person added in the session shows from the next turn.
       if (needs.has('skills')) void loadCatalog($).catch(() => undefined)
+      void endEstimates($).catch(() => undefined)
       const model = stepModel
       stepModel = undefined
       if (e.reason !== 'aborted' && mode && model) {

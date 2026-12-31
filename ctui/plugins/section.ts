@@ -20,6 +20,9 @@ export type CtuiValue = CtuiText | CtuiPercentage
 // Internal. One part of a bar, in the unit of the bar's `limit`.
 export type BarPart = { glyph: string; color: CtuiColor; value: number }
 
+// Internal.
+export type CtuiColumn = { value: string; label: string }
+
 // `in-progress` moves; `in-progress-still` is the same mark at rest.
 export type CtuiMark = 'done' | 'waiting' | 'failed' | 'off' | 'in-progress' | 'in-progress-still' | { glyph: string; color: CtuiColor }
 
@@ -55,6 +58,12 @@ export type CtuiBlock =
   | { type: 'bar'; parts: BarPart[]; limit: number; label?: string; percentage?: CtuiPercentage; under?: string }
   // Internal. One row: a glyph, a muted name, and a value at the right.
   | { type: 'value'; glyph: string; color: CtuiColor; name: string; value: string }
+  // Internal. 2 rows: the values, bold, with their labels below. The columns
+  // stand at the left edge, in the center and at the right edge.
+  | { type: 'columns'; columns: [CtuiColumn, CtuiColumn, CtuiColumn] }
+  // Internal. A blank row, then 3 rows of bars, one for each value, with the
+  // highest and the lowest value at the right. `accentLast` marks the last bar.
+  | { type: 'chart'; values: number[]; accentLast: boolean }
 
 export type CtuiSection = {
   body: CtuiBlock[]
