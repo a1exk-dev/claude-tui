@@ -92,7 +92,7 @@ const TASK_TOOLS: Spec = { key: 'todo_tools', label: 'Task tools', help: 'Gives 
 const TOASTS: Spec = { key: 'agents_toasts', label: 'Toasts', help: 'Starts, ends and failures.', values: FLAG, of: (c) => c.agents.toasts }
 
 const ROW_LIMITS = [...Array.from({ length: ROW_LIMIT_MAX }, (_, index) => index + 1), 'all']
-const rowLimitOf = (key: string, of: Spec['of']): Spec => ({ key, label: 'Row limit', help: 'The items that a closed list shows.', values: ROW_LIMITS, of })
+const rowLimitOf = (key: string, of: Spec['of']): Spec => ({ key, label: 'Row limit', help: 'The rows that show before ↓ more.', values: ROW_LIMITS, of })
 
 // A setting that an author declares. `config` holds its value as long as the menu lists the section.
 function authorSpec(id: string, name: string, setting: CtuiSetting): Spec {

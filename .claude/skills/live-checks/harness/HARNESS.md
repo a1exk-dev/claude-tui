@@ -1,7 +1,7 @@
 # Live-check harness
 
 Drives the pinned Claude Code (`node_modules/.bin/claude --plugin-dir ./ctui`) in a **bare pty** and reads the
-screen back cell by cell: text, background runs, per-cell `fg`/`bg`, bold and underline. No tmux — tmux
+screen back cell by cell: text, background runs, per-cell `fg`/`bg`, bold, underline and inverse. No tmux — tmux
 under-reports painted blank cells and never delivers ctrl+x x.
 
 The files, all under `.claude/skills/live-checks/harness/`:
@@ -86,8 +86,8 @@ One step per line, `#` comments and blank lines skipped. Each prints its own ech
 | `sh <command>` | run a shell command on the side and print its output |
 | `dump` | every row as numbered text |
 | `dumpbg` | every row as its background runs, `<color>:<first>-<last>`, where a color is `#rrggbb`, `idx<n>` or `default` |
-| `cells <row> <a> <b>` | per-cell `fg`, `bg`, `b` (bold) and `u` (underline) over a column range |
-| `runs <row>` | one row as its `fg`/`bg`/`b`/`u` runs with each run's text — how a theme role is read |
+| `cells <row> <a> <b>` | per-cell `fg`, `bg`, `b` (bold), `u` (underline) and `i` (inverse) over a column range |
+| `runs <row>` | one row as its `fg`/`bg`/`b`/`u`/`i` runs with each run's text — how a theme role is read |
 | `grep <text>` | the numbered rows holding that text |
 | `watch <timeout-s> <text>` | wait for text to appear and print the **measured ms**, or `NOT FOUND` |
 | `anim <count> <interval-s> <text>` | sample the rows holding that text over time, for a spinner |

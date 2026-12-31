@@ -23,7 +23,7 @@ const THEME_ROW: ConfigRow = {
 const NAMES: Record<string, string> = { everforest: 'Everforest', 'tokyo-night': 'Tokyo Night', catppuccin: 'Catppuccin' }
 const OPTIONS = ['inherit', 'catppuccin', 'everforest', 'tokyo-night']
 
-type World = { rows?: ConfigRow[]; list?: string; saved?: Record<string, unknown>; deny?: string; register?: string; toasts?: string[]; focused?: 'sidebar' }
+type World = { rows?: ConfigRow[]; list?: string; saved?: Record<string, unknown>; deny?: string; register?: string; toasts?: string[]; focused?: 'sidebar'; sidebar?: { isPlaced: boolean } }
 
 // The world beneath the plugin: files, `/config` rows (none under `claude -p`),
 // the store, the command registry, toasts, and the panes opened and closed.
@@ -36,7 +36,7 @@ function host(on: On, world: World = {}) {
     panes: [] as string[], // each open and close, in order
     focuses: [] as string[], // the elements ctui moved the ring to
   }
-  const open = new Set<string>(world.focused ? [world.focused] : [])
+  const open = new Set<string>(world.focused || world.sidebar ? ['sidebar'] : [])
   on('fs.read', (_, e) => {
     const slug = /\/themes\/([\w-]+)\.json$/.exec(e.path)?.[1]
     if (slug) return { value: JSON.stringify({ name: NAMES[slug], base: 'dark', overrides: {} }) }
@@ -61,7 +61,7 @@ function host(on: On, world: World = {}) {
     open.delete(e.id)
     return { value: undefined }
   })
-  on('ui.panes', () => ({ value: [...open].map((id): UiPane => ({ id, title: id, isShown: true, isFocused: id === world.focused, isPlaced: true })) }))
+  on('ui.panes', () => ({ value: [...open].map((id): UiPane => ({ id, title: id, isShown: true, isFocused: id === world.focused, isPlaced: id !== 'sidebar' || (world.sidebar?.isPlaced ?? true) })) }))
   on('ui.toast', (_, e) => {
     world.toasts?.push(e.text)
     return { value: undefined }
@@ -351,6 +351,16 @@ const openPlugin = async ($: Engine, id: string) => {
 }
 
 // Front position and the pointer.
+
+// Below 144 columns Claude Code docks the Sidebar for a click on a menu row only
+// after an open that answered the person, as each way to open the menu does.
+for (const isPlaced of [true, false]) {
+  test(`/ctui opens a Sidebar that is ${isPlaced ? 'docked' : 'waiting'} again before the menu`, async ($, on) => {
+    const seen = host(on, { sidebar: { isPlaced } })
+    await run($)
+    expect(seen.panes).toEqual(['open sidebar', 'open ctui'])
+  })
+}
 
 test('while the Sidebar has the keyboard, /ctui opens the menu in front of it', async ($, on) => {
   const seen = host(on, { focused: 'sidebar' })
@@ -829,7 +839,7 @@ const at = (level: MenuState['level'], ring: string, focus?: string): MenuState 
 test('ctrl+x then k opens the menu from the prompt, and closes it', async () => {
   const site = { component: 'Prompt', requestId: 'site:prompt' } as const
   const seen = await pressKeys({ panes: ['sidebar'] }, ['ctrl+x k', 'ctrl+x k'], site)
-  expect(seen.panes).toEqual(['open ctui', 'close ctui'])
+  expect(seen.panes).toEqual(['open sidebar', 'open ctui', 'close ctui'])
   expect(seen.wentOn).toEqual([])
 })
 
