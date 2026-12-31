@@ -65,18 +65,15 @@ function authorValue(setting: CtuiSetting, value: unknown): CtuiSettingValue {
 export const sectionConfig = (config: Config, id: string): SectionConfig => config.external[id] ?? config[id as SidebarId]
 
 // The sections' order from the listed ids: repeated ids and the fixed header
-// and footer dropped. A missing section goes directly after the section before
-// it in registry order, the first one to the start. New `external` ones come last, A–Z.
-// An unknown id stays, so an absent External Sidebar plugin keeps its position.
+// and footer dropped, missing sections appended in registry order, then the new
+// `external` ones A–Z. An unknown id stays, so an absent External Sidebar plugin
+// keeps its position. Only `speed` joins below `context`: an order saved by 1.0.5
+// has no `speed`, and the end is the wrong position for it.
 function sectionOrder(listed: readonly string[], external: readonly string[]): string[] {
   const fixed = plugins.filter((plugin) => plugin.slot !== 'section').map((plugin): string => plugin.id)
-  const ids = [...new Set(listed.map((id) => id.trim()).filter((id) => id && !fixed.includes(id)))]
-  let next = 0
-  for (const { id } of sections) {
-    if (!ids.includes(id)) ids.splice(next, 0, id)
-    next = ids.indexOf(id) + 1
-  }
-  return [...new Set([...ids, ...[...external].sort()])]
+  const ids = listed.map((id) => id.trim()).filter((id) => id && !fixed.includes(id))
+  const withSpeed = ids.includes('speed') ? ids : ids.flatMap((id) => (id === 'context' ? [id, 'speed'] : [id]))
+  return [...new Set([...withSpeed, ...sections.map((plugin) => plugin.id), ...[...external].sort()])]
 }
 
 // Regroups the settings: for each one, the first correct value of the store,

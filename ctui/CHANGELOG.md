@@ -17,7 +17,6 @@ _This release needs Claude Code 2.1.346 or later: update Claude Code before you 
 - Show in MCP the state of each server, the calls and failed calls of each tool, and the servers that Claude did not use ([`cfb5a00`](https://github.com/a1exk-dev/claude-tui/commit/cfb5a00)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
 - Group subagents, shells and Workflow runs in Agents & shells, and keep the ended subagents with the reason of each failure ([`dcfbfd6`](https://github.com/a1exk-dev/claude-tui/commit/dcfbfd6)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
 - Merge equal toasts that wait, show failures first, and use new toast texts ([`82f3bde`](https://github.com/a1exk-dev/claude-tui/commit/82f3bde)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
-- Put each section that the `order` setting leaves out after its neighbor in the default sequence, not at the end ([`abe89f7`](https://github.com/a1exk-dev/claude-tui/commit/abe89f7)) ([#571](https://github.com/a1exk-dev/claude-tui/pull/571)) (Aliaksandr Katkou)
 
 ### Added
 
