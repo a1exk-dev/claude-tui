@@ -23,7 +23,7 @@
   Devicons glyph in muted and one space: U+E725 branch, U+E702 changeset,
   U+E728 lines. The header keeps those Devicons by the exemption in
   `docs/adr/0003-one-glyph-one-colour.md`; every section row draws the
-  shared circle vocabulary of `ctui/plugins/marks.tsx` instead, each mark
+  shared circle vocabulary of `ctui/plugins/marks.ts` instead, each mark
   followed by the two spaces a Nerd Font icon takes, so a row's text starts
   at column 3 and its label truncates a column earlier. A fold line draws the
   same marks as a tally, mark then count, both in the mark's role, two spaces
@@ -155,7 +155,7 @@
     return span(color, '━'.repeat(filled)) + span('f', '─'.repeat(cells - filled))
   }
 
-  // The Sidebar's shared circle vocabulary, as `ctui/plugins/marks.tsx` draws
+  // The Sidebar's shared circle vocabulary, as `ctui/plugins/marks.ts` draws
   // it, by the `nf-md-` name of each glyph.
   const DONE = '\u{f0133}' // checkbox_marked_circle: a todo done, a task completed
   const WAITING = '\u{f0130}' // checkbox_blank_circle_outline: a todo still waiting

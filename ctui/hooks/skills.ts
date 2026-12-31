@@ -1,6 +1,6 @@
 import type { CommandInfo, ContextSkill } from 'claude-code'
 
-import type { SkillKind, SkillUse } from '../types'
+import type { SkillUse } from '../types'
 import type { Replayed } from './replay'
 
 // The `skills` Sidebar plugin's data (MEMORY.md "The `skills` Sidebar plugin

@@ -308,7 +308,6 @@ test('a /ctui registration another mod refuses toasts once, naming /config', { o
   expect(toasts).toEqual(["Can't register /ctui; change ctui settings in /config"])
 })
 
-// Another mod refusing ctui's menu read costs only a pending Plugins order.
 test('a refused menu read at session start still starts the session, ticks and draws the Sidebar', async ($, on) => {
   const clock = mock.clock(on)
   host(on)

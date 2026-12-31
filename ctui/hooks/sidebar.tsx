@@ -1,8 +1,7 @@
 import type { RenderElement, RenderNode } from 'claude-code'
 
 import type { Colors } from '../plugins/colors'
-import type { DrawnPlugin, SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
-import { drawView } from './adapter'
+import type { DataPlugin, DrawnPlugin, SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
 import type { Config } from './config'
 import { wrapped } from './cells'
 import { type BodyRow, itemOfKey, type OpenItems, type SectionDraw } from './list'
@@ -130,7 +129,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   // under it, so each scroll step moves one row (#130).
   const sections: Stop<RenderElement>[] = []
   let previous: 'none' | 'folded' | 'expanded' = 'none'
-  for (const plugin of plugins.filter((p) => p.slot === 'section')) {
+  for (const plugin of plugins.filter((p): p is DataPlugin => p.slot === 'section')) {
     const cfg = config[plugin.id]
     const folded = input.folded[plugin.id] ?? false
     // The sections draw here, so a section that throws stops only itself.
@@ -146,13 +145,10 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     let drawn: DrawnSection
     let failure: string | undefined
     try {
-      drawn =
-        'section' in plugin
-          ? drawSection(plugin.section(data, cfg), folded, draw)
-          : drawView(plugin, folded, data, cfg, draw)
+      drawn = drawSection(plugin.section(data, cfg), folded, draw)
     } catch (error) {
       failure = `Error: ${error instanceof Error ? error.message : String(error)}`
-      drawn = { right: folded ? 'Error' : null, body: [] }
+      drawn = { right: folded ? [{ text: 'Error', color: c.muted }] : null, body: [] }
     }
     const { right, short, body } = drawn
     // The title and the count or summary are one Client, under the same key
@@ -168,7 +164,6 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
           right,
           ...(short && { short }),
           main: c.main,
-          muted: c.muted,
           background: input.rowBackground,
           scope: key,
         })}

@@ -113,8 +113,9 @@ const TALLY: CtuiTally = {
   items: [{ mark: 'in-progress', count: 1 }, { mark: 'failed', count: 0 }, { mark: 'off' }, { text: '×22', color: 'muted' }],
   short: ['×22'],
 }
-for (const { name, columns, expected } of [
+for (const { name, columns, items = TALLY.items, expected } of [
   { name: 'a wide title', columns: 36, expected: '󰪞  1  󰍷  ×22' },
+  { name: 'only counts of 0', columns: 36, items: [{ mark: 'failed' as const, count: 0 }], expected: undefined },
   // ` T:` and the column after it take 4, the items 13 with gaps of 2 and 9 with gaps of 1.
   { name: 'one column too narrow', columns: 15, expected: '󰪞 1 󰍷 ×22' },
   { name: 'too narrow for gaps of 1', columns: 12, expected: '×22' },
@@ -122,7 +123,7 @@ for (const { name, columns, expected } of [
   test(`a folded tally leaves out a count of 0 and gets shorter: ${name}`, async ($, on) => {
     on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
       const ui = clientsAsTrees($.ui.resolve(e), columns)
-      const { right, short } = drawSection({ body: [], summary: TALLY }, true, drawOf(ui, WIDTH))
+      const { right, short } = drawSection({ body: [], summary: { ...TALLY, items } }, true, drawOf(ui, WIDTH))
       return <ui.Box>{titleRow(ui, right, short)}</ui.Box>
     })
     const pane = await $.ui.mount(PANE)

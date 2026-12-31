@@ -26,7 +26,7 @@ const PANE = {
   },
 } as const
 
-// The marks and icons as `agents` draws them (`plugins/marks.tsx`): the sweep's
+// The marks and icons as `agents` draws them (`plugins/marks.ts`): the sweep's
 // first frame while a row runs, then done, failed and stopped.
 const SWEEP = '\u{f0a9e}'
 const DONE = '\u{f0133}'
