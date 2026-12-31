@@ -23,7 +23,7 @@ export type SidebarInput = {
   config: Config
   colors: Colors
   background?: string // a selected Theme's glass; none under `inherit`
-  folded: Record<string, boolean> // unset reads `<id>_folded`
+  folded: Record<string, boolean> // per section; unset is expanded
   expanded: Record<string, boolean>
   scroll: number
   focused: boolean // the Pane's `isFocused`
@@ -91,7 +91,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   let previous: 'none' | 'folded' | 'expanded' = 'none'
   for (const plugin of plugins.filter((p) => p.slot === 'section')) {
     const cfg = config[plugin.id]
-    const folded = input.folded[plugin.id] ?? cfg.folded ?? false
+    const folded = input.folded[plugin.id] ?? false
     const right = (folded ? plugin.summary : plugin.count)?.(data, ui, cfg, width, c) ?? null
     // The title and the count or summary are one Client, under the same key
     // in both focus modes; a click anywhere on it folds the section. Its

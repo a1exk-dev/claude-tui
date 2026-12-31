@@ -3,10 +3,10 @@ import type { ElementTable, RenderElement, RenderSurface } from 'claude-code'
 import type { SidebarId } from '../plugins/plugin'
 import type { Colors } from '../plugins/colors'
 import type { Menu, MenuLevel as Level } from '../types'
-import type { Config } from './config'
+import type { Config, StartState } from './config'
 
-// The `/ctui` menu (MEMORY.md "`/ctui` is one instant menu; it survives each settings reload"):
-// its model, kept in `$.state` because every write reloads the mod,
+// The `/ctui` menu (MEMORY.md "`/ctui` is one instant menu; it saves in `$.store`"):
+// its model, kept in `$.state` so a reload keeps the open menu,
 // and its pane body. register.tsx handles the picks, the filter and Esc.
 
 export const MENU_START: Menu = { level: 'top', filter: '', picks: {} }
@@ -38,13 +38,14 @@ export const themeSlug = (key: string) => named('theme-', key)
 // The Plugins screen's hidden hotkeys: the ring never lands on them.
 export const HOTKEYS: readonly string[] = [KEYS.toggle, KEYS.up, KEYS.down]
 
-// `order` with `id` moved `by` places, held at either end.
-export function moveId(order: readonly string[], id: string, by: number): string[] {
-  const from = order.indexOf(id)
-  const to = Math.min(Math.max(from + by, 0), order.length - 1)
-  if (from < 0 || to === from) return [...order]
+// `order` with `id` moved past its neighbour in `shown`, up or down, held at
+// either end. The ids the menu doesn't show keep their places.
+export function moveId(order: readonly string[], id: string, by: -1 | 1, shown: readonly string[]): string[] {
+  const listed = order.filter((held) => shown.includes(held))
+  const neighbour = listed[listed.indexOf(id) + by]
+  if (!listed.includes(id) || neighbour === undefined) return [...order]
   const moved = order.filter((held) => held !== id)
-  moved.splice(to, 0, id)
+  moved.splice(moved.indexOf(neighbour) + (by > 0 ? 1 : 0), 0, id)
   return moved
 }
 
@@ -61,23 +62,23 @@ export function themeRows(themes: readonly ThemeName[], filter: string): ThemeNa
 
 export const NO_CONFIG = "Can't open the ctui menu. Change ctui settings in /config in an interactive session."
 
-// The toast for a `{ deny }` from `$.config.set`.
-export function deniedText(set: Setting, deny: string) {
-  const id = /^ctui\.(\w+)_enable$/.exec(set.key)?.[1]
-  if (id) return `Can't ${set.value ? 'enable' : 'disable'} ${id}: ${deny}`
-  if (set.key === 'ctui.theme') return `Can't switch the Sidebar theme to ${set.value}: ${deny}`
-  if (set.key === 'ctui.order') return `Can't save the Sidebar order: ${deny}`
-  if (set.key === 'ctui.limits_cost_monthly') return `Can't set the monthly cost: ${deny}`
-  const folded = /^ctui\.(\w+)_folded$/.exec(set.key)?.[1]
-  if (folded) return `Can't change Start folded for ${folded}: ${deny}`
-  return `Can't change ${LABELS[set.key] ?? set.key}: ${deny}`
+// The toast for a setting ctui could not save.
+export function failedText(set: Setting, reason: string) {
+  const id = /^(\w+)_enable$/.exec(set.key)?.[1]
+  if (id) return `Can't ${set.value ? 'enable' : 'disable'} ${id}: ${reason}`
+  if (set.key === 'theme') return `Can't switch the Sidebar theme to ${set.value}: ${reason}`
+  if (set.key === 'order') return `Can't save the Sidebar order: ${reason}`
+  if (set.key === 'limits_cost_monthly') return `Can't set the monthly cost: ${reason}`
+  const started = /^(\w+)_start_state$/.exec(set.key)?.[1]
+  if (started) return `Can't change Start state for ${started}: ${reason}`
+  return `Can't change ${LABELS[set.key] ?? set.key}: ${reason}`
 }
 
 // The plugins' own settings by key, as their rows name them.
-const LABELS: Record<string, string> = { 'ctui.todo_tools': 'Task tools', 'ctui.agents_toasts': 'Toasts', 'ctui.limits_cost': 'Cost' }
+const LABELS: Record<string, string> = { todo_tools: 'Task tools', agents_toasts: 'Toasts', limits_cost: 'Cost' }
 
-// One `$.config.set` the menu makes.
-export type Setting = { key: string; value: string | boolean | number }
+// One setting the menu saves.
+export type Setting = { key: string; value: string | boolean | number | string[] }
 
 // Who holds `/ctui`, from `$.command.register`'s refusal.
 export function takenBy(refusal: string) {
@@ -98,12 +99,14 @@ export type SettingRow = { option: string; label: string; value: string; next: s
 export const settingKey = (option: string) => 'setting-' + option
 
 const STEP = { auto: 'on', on: 'off', off: 'auto' } as const
+const NEXT_START = { last: 'folded', folded: 'expanded', expanded: 'last' } as const
 
-// The settings a plugin's screen lists: `Start folded` for every section, and
+// The settings a plugin's screen lists: `Start state` for every section, and
 // each plugin's own. Limits' `Monthly cost` is an Input, apart.
 export function settingRows(id: SidebarId, config: Config): SettingRow[] {
   const flag = (option: string, label: string, on: boolean) => ({ option, label, value: on ? 'on' : 'off', next: !on })
-  const rows: SettingRow[] = [flag(`${id}_folded`, 'Start folded', config[id].folded ?? false)]
+  const start = config[id].startState ?? 'last'
+  const rows: SettingRow[] = [{ option: `${id}_start_state`, label: 'Start state', value: start, next: NEXT_START[start] }]
   if (id === 'todo') rows.push(flag('todo_tools', 'Task tools', config.todo.tools))
   if (id === 'agents') rows.push(flag('agents_toasts', 'Toasts', config.agents.toasts))
   if (id === 'limits') {
@@ -115,7 +118,7 @@ export function settingRows(id: SidebarId, config: Config): SettingRow[] {
 const LABEL = 14 // the Monthly cost field's label column, as wide as the engine's `Monthly cost: `
 
 // A section as the Plugins screen lists it.
-export type PluginRow = { id: string; title: string; enable: boolean; folded: boolean }
+export type PluginRow = { id: string; title: string; enable: boolean; startState: StartState }
 
 export type MenuInput = {
   ui: ElementTable<Exclude<RenderSurface, 'mobile'>> // the surfaces that draw an Input
@@ -206,13 +209,13 @@ export function menuView(input: MenuInput): RenderElement {
     if (menu.level === 'plugins') {
       return [
         ...rows(
-          plugins.map(({ id, title, enable, folded }) => ({
+          plugins.map(({ id, title, enable, startState }) => ({
             key: rowKey(id),
             label: title,
             // Nerd Font eye and eye-slash. The terminal draws each two cells wide over
             // the one the engine counts: the first space takes the overflow, the second parts it from the title.
             lead: enable ? { text: '\u{f06e}', color: c.success } : { text: '\u{f070}', color: c.muted },
-            right: folded ? 'folded ›' : 'expanded ›',
+            right: `${startState} ›`,
           })),
           menu.focus && rowKey(menu.focus),
         ),

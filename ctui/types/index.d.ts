@@ -72,7 +72,7 @@ export type Task = {
 
 // The `/ctui` menu's level, its Theme filter, and the top level's last pick.
 // `plugin` is one plugin's screen, `focus` the plugin whose row has the ring,
-// `ring` the element holding it, `pending` a section order moved but not yet saved.
+// `ring` the element holding it.
 export type MenuLevel = 'top' | 'plugins' | 'plugin' | 'themes'
 export type Menu = {
   level: MenuLevel
@@ -80,7 +80,6 @@ export type Menu = {
   picks: Partial<Record<MenuLevel, string>>
   focus?: string
   ring?: string
-  pending?: string[]
   entry?: number // bumped on a refused Monthly cost: a new field shows the saved value again
 }
 
@@ -90,7 +89,7 @@ export type Turn = { durationMs: number; mode: string; model: string }
 declare module 'claude-code' {
   interface PluginState {
     ctui: {
-      folded: Record<string, boolean> // per Sidebar plugin; unset reads <id>_folded
+      folded: Record<string, boolean> // the person's clicks in this session, per section; unset reads its start state
       expanded: Record<string, boolean> // list caps
       scroll: number // Sidebar section offset, in rows
       now?: number // written by the tick while a timer shows
@@ -109,7 +108,7 @@ declare module 'claude-code' {
       effort?: string | null // the session's effort; null when the model takes none
       turns: Turn[] // every finished turn of the session: old footers redraw on scroll
       glass?: string | null // under `inherit`, the active custom /theme's glass; null or unset paints nothing
-      menu?: Menu // the open `/ctui` menu: it outlives each settings reload
+      menu?: Menu // the open `/ctui` menu: it outlives a reload
       menuRefused?: boolean // this session toasted that `/ctui` couldn't register
       floorToasted?: boolean // this session toasted an engine below the support floor
     }

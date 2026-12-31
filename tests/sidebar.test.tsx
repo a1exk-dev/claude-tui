@@ -228,12 +228,6 @@ test('under a selected Theme the root paint covers the spacers', async ($, on) =
   ])
 })
 
-test('a section the person has not toggled folds from <id>_folded', async ($, on) => {
-  const config = readConfig({ mcp_folded: true })
-  const first = await draw($, on, { plugins: [list('mcp', 3)], config })
-  expect(rows(first.tree)[0]?.text).toBe('▶\uFE0E mcp:sum 3')
-})
-
 test('a long list caps at 4 rows', async ($, on) => {
   const capped = await draw($, on, { plugins: [list('mcp', 6)] })
   expect(layout(capped.tree)).toEqual(['▼ mcp:6', B, 'mcp 1', 'mcp 2', 'mcp 3', 'mcp 4', '▸ 2 more', ''])

@@ -4,9 +4,9 @@ import { type Engine, expect, mock, test } from 'claude-code/testing'
 import { plugins } from '../plugins'
 
 // Scenario: the Sidebar under a Theme (MEMORY.md "Sidebar colors inherit the
-// Claude Code theme"). Picking one in `/ctui` reloads the mod with the new
-// `theme` option (tests/menu.test.tsx); the Sidebar then draws with that
-// Theme's role hexes, read from `ctui/themes/<slug>.json`.
+// Claude Code theme"). Picking one in `/ctui` applies at once
+// (tests/settings-store.test.tsx); the Sidebar then draws with that Theme's
+// role hexes, read from `ctui/themes/<slug>.json`.
 
 // The manifest's `theme` options and Everforest's role keys, cut down from
 // `ctui/.claude-plugin/plugin.json` and `ctui/themes/everforest.json`.
