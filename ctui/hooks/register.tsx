@@ -1,14 +1,16 @@
 import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, TurnStepResult } from 'claude-code'
 
-import { plugins, sections } from '../plugins'
+import { plugins } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
-import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
+import type { DrawnPlugin, SectionPlugin, SidebarData, SidebarUi } from '../plugins/plugin'
 import type { ContextFill, GitSnapshot, McpUse, Menu, ShellEnd, SkillUse, Speed, Task, Todo, TodoItem, Turn, Usage, View, Work } from '../types'
+import type { CtuiSection } from '../types/contract'
 import { build } from './build'
-import { type Config, isMonthly, readConfig } from './config'
+import { type Config, isMonthly, readConfig, sectionConfig } from './config'
 import { fillAfter, fillOf } from './context'
 import { belowFloor, floorToast } from './floor'
+import { checkSections, END, type Problem } from './external'
 import { fitsPromptLine, formatReset, modelEffort, promptLabel, savedEffort } from './format'
 import { isWorktreeFile, parseGit, tildify } from './git'
 import { keep, type KeptValue } from './kept'
@@ -106,6 +108,8 @@ const VIEW_MS = 1000
 
 // Whether this session already toasted an engine below the support floor.
 const FLOOR_TOASTED = { plugin: 'ctui', key: 'floorToasted' } as const
+// The toasts about sections of External Sidebar plugins that this session already showed, by key.
+const SECTION_TOASTS = { plugin: 'ctui', key: 'sectionToasts' } as const
 
 // The enterprise MCP file on Linux and macOS.
 const ENTERPRISE_MCP = ['/etc/claude-code/managed-mcp.json', '/Library/Application Support/ClaudeCode/managed-mcp.json']
@@ -131,7 +135,9 @@ const ESTIMATE_MS = 500
 let options: PluginOptions = {} // `/config`'s values
 let saved: Saved = {} // the store's
 let config = readConfig(options)
-let enabled: readonly SidebarPlugin[] = [] // in the saved order; the Sidebar places the header and footer by slot
+let enabled: readonly (SectionPlugin | DrawnPlugin)[] = [] // in the saved order; the Sidebar places the header and footer by slot
+let external: readonly CtuiSection[] = [] // the sections of External Sidebar plugins, as last answered
+let externalRunning = false
 let needs = new Set<keyof SidebarData>()
 let tracking = false // tasks feed the Sidebar section and the toasts
 let inherit = true
@@ -935,8 +941,8 @@ function foldsKey($: EngineInterface): StoreKey {
 }
 
 // Whether a section is folded: the person's click in this session, else its start state.
-function isFolded(id: SidebarId, clicked: Record<string, boolean> = {}) {
-  const { startState } = config[id]
+function isFolded(id: string, clicked: Record<string, boolean> = {}) {
+  const { startState } = sectionConfig(config, id)
   return clicked[id] ?? clicks[id] ?? (startState === 'last' ? savedFolds[id] === true : startState === 'folded')
 }
 
@@ -952,7 +958,7 @@ async function toggle($: EngineInterface, control: Control) {
     const folded = !isFolded(id, value)
     clicks = { ...clicks, ...value, [id]: folded }
     await $.state.set(FOLDED, clicks)
-    if (config[id].startState !== 'last') return
+    if (sectionConfig(config, id).startState !== 'last') return
     savedFolds = { ...savedFolds, [id]: folded }
     const result = await inTurn(() => saveEntry(foldsKey($), id, folded))
     if ('failure' in result) showToast($, { notice: `Can't save the fold of ${id}: ${result.failure}` })
@@ -1173,7 +1179,7 @@ async function startMenu($: EngineInterface) {
 
 // What the menu shows, from the settings in force.
 async function menuFacts($: EngineInterface): Promise<MenuFacts> {
-  return { config, options, saved, themes: await themeNamesOf($) }
+  return { config, options, saved, external, themes: await themeNamesOf($) }
 }
 
 // Selects a row or a field: the ring follows once the redraw has drawn it.
@@ -1188,7 +1194,7 @@ async function select($: EngineInterface, menu: Menu, key: string, from = menuWi
 async function act($: EngineInterface, key: string, part: Part) {
   const menu = withSelected(await menuOf($), key, menuWindow.from)
   const facts = await menuFacts($)
-  const actionNow = () => levelRows(menu, { ...facts, config, options, saved }).find((row) => row.key === key)?.act(part)
+  const actionNow = () => levelRows(menu, { ...facts, config, options, saved, external }).find((row) => row.key === key)?.act(part)
   const action = actionNow()
   if (!action) return
   if ('ask' in action) return setMenu($, { ...menu, asking: true })
@@ -1439,19 +1445,50 @@ async function closeSidebar($: EngineInterface) {
   if ((await $.ui.panes()).some(({ id }) => id === SIDEBAR)) await $.ui.close({ id: SIDEBAR })
 }
 
+// The section of an External Sidebar plugin in the form of ctui's own. It needs no data of ctui.
+const externalPlugin = (section: CtuiSection): SectionPlugin => ({ id: section.id, title: section.title, slot: 'section', needs: [], section: () => section })
+
+// Asks the authors' plugins for their sections. A slow one costs only new data:
+// no second call starts, and the Sidebar draws the last answer.
+async function refreshExternal($: EngineInterface) {
+  if (externalRunning) return
+  externalRunning = true
+  try {
+    const settings = Object.fromEntries(Object.entries(config.external).map(([id, { settings }]) => [id, settings]))
+    const { sections, problems } = checkSections(await $.ctui.sections({ settings }))
+    if (differs(sections, external)) {
+      external = sections
+      await inTurn(() => useSaved($, saved))
+      $.ui.invalidate('ui.render')
+    }
+    if (problems.length) await toastProblems($, problems)
+  } finally {
+    externalRunning = false
+  }
+}
+
+async function toastProblems($: EngineInterface, problems: readonly Problem[]) {
+  const { value: shown = [] } = await $.state.get(SECTION_TOASTS)
+  const fresh = problems.filter(({ key }) => !shown.includes(key))
+  if (!fresh.length) return
+  await $.state.set(SECTION_TOASTS, [...shown, ...fresh.map(({ key }) => key)])
+  for (const { text } of fresh) showToast($, { notice: text })
+}
+
 // Puts `values`, what the store holds, in force over `/config`'s, with no reload.
 function use(values: Saved, themes?: readonly string[]) {
+  const { theme } = config
   saved = values
-  config = readConfig(options, saved, themes)
-  enabled = plugins
-    .filter((plugin) => config[plugin.id].enable)
+  config = readConfig(options, saved, themes, external)
+  enabled = [...plugins, ...external.map(externalPlugin)]
+    .filter((plugin) => sectionConfig(config, plugin.id).enable)
     .sort((a, b) => config.order.indexOf(a.id) - config.order.indexOf(b.id))
   needs = new Set(enabled.flatMap((plugin) => plugin.needs))
   tracking = needs.has('tasks') || config.agents.toasts
   // Turned off, the tasks' toasts that wait go too.
   if (!config.agents.toasts) toasts = toasts.filter(isNotice)
   inherit = config.theme === 'inherit'
-  look = undefined
+  if (config.theme !== theme) look = undefined
 }
 
 async function useSaved($: EngineInterface, values: Saved) {
@@ -1515,7 +1552,7 @@ function save($: EngineInterface, pick: () => Change | undefined) {
       return false
     }
     // A section whose start state changed shows it, over an earlier click.
-    for (const { id } of sections) {
+    for (const id of config.order) {
       const key = `${id}_start_state`
       if (differs(before[key], result.saved[key])) await dropClick($, id)
     }
@@ -1538,6 +1575,12 @@ export const register: Register = (on, given) => {
   options = given
   use({})
 
+  // `$.ctui`, which authors' plugins hook (`types/contract.d.ts`).
+  on('engine.create', async (_, e, next) => ({
+    ...(await next(e)),
+    ctui: { sections: async () => [END], action: async () => undefined },
+  }))
+
   on('session.start', async ($, e, next) => {
     void checkFloor($).catch(() => undefined)
     void registerMenu($).catch(() => undefined)
@@ -1550,6 +1593,7 @@ export const register: Register = (on, given) => {
     tick = $.clock.every(1000, () => {
       ticks++
       void followStore($).catch(() => undefined)
+      void refreshExternal($).catch(() => undefined)
       void refreshModel($).catch(() => undefined)
       if (ticks % 5 === 0 && needs.has('git')) void refreshGit($).catch(() => undefined)
       if (needs.has('usage')) void refillUsageAndMonth($, needs.has('monthCost'), config.limits.cost).catch(() => undefined)
@@ -1979,12 +2023,13 @@ export const register: Register = (on, given) => {
       ...(await (look ??= themeLook($, config.theme))),
       // Under `inherit`, the active custom `/theme`'s glass, when it has no dock color.
       ...(inherit && glass.value && { background: glass.value }),
-      folded: Object.fromEntries(sections.map(({ id }) => [id, isFolded(id, folded.value)])),
+      folded: Object.fromEntries(enabled.map(({ id }) => [id, isFolded(id, folded.value)])),
       open: open.value ?? {},
       scroll: scroll.value ?? 0,
       focused: e.props.isFocused,
       onControl: (control) => toggle($, control).catch(() => undefined),
       onOpen: (_, row) => openView($, row),
+      onAction: (section, action) => $.ctui.action({ section, action }).catch(() => undefined),
       onGear: () => startMenu($),
     })
     maxScroll = drawn.maxScroll
@@ -2009,9 +2054,8 @@ export const register: Register = (on, given) => {
 
   // A click on a fold arrow (`press.tsx`), a title row (`foldrow.tsx`) or a row
   // of a list (`row.tsx`), by its key.
-  const ids = sections.map(({ id }) => id)
   on('ui.message', { component: 'Pane', requestId: SIDEBAR }, async ($, e) => {
-    const control = controlOf(e.element, ids)
+    const control = controlOf(e.element, enabled.map(({ id }) => id))
     if (control) await toggle($, control)
     return {}
   })

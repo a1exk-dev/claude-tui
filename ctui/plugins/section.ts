@@ -1,19 +1,14 @@
-import type { RowLimit } from '../hooks/config'
-import type { Role } from './colors'
+import type * as contract from '../types/contract'
+import type { CtuiColor, CtuiPercentage, CtuiRowLimit, CtuiText } from '../types/contract'
 
-// The data a section of the Sidebar gives, which `hooks/section.tsx` draws. It
-// is the internal form of the contract for External Sidebar plugins (#534, part
-// 9), under the names of that contract. The parts marked internal stay out of
-// the public contract. The registry holds a section's id and title, because the
-// menu names a section that is off.
+// The data a section of the Sidebar gives, which `hooks/section.tsx` draws: the
+// contract for External Sidebar plugins (`types/contract.d.ts`) with the
+// internal parts that only a section of ctui uses. An internal part has the note
+// "Internal" here, and `hooks/external.ts` lets none in from outside. The
+// registry holds a section's id and title, because the menu names a section
+// that is off.
 
-export type CtuiColor = Role
-
-// A plain string takes the color of its place.
-export type CtuiText = string | { text: string; color: CtuiColor }
-
-// `value` is a whole number, whose level gives the color of the full text.
-export type CtuiPercentage = { type: 'percentage'; value: number; prefix?: string }
+export type { CtuiColor, CtuiPercentage, CtuiRowLimit, CtuiText }
 
 export type CtuiValue = CtuiText | CtuiPercentage
 
@@ -23,26 +18,12 @@ export type BarPart = { glyph: string; color: CtuiColor; value: number }
 // Internal.
 export type CtuiColumn = { value: string; label: string }
 
-// `in-progress` moves; `in-progress-still` is the same mark at rest. Internal: `moves` is `in-progress` in another color.
-export type CtuiMark =
-  | 'done'
-  | 'waiting'
-  | 'failed'
-  | 'off'
-  | 'in-progress'
-  | 'in-progress-still'
-  | { glyph: string; color: CtuiColor }
-  | { moves: true; color: CtuiColor }
+// Internal: `moves` is `in-progress` in another color.
+export type CtuiMark = contract.CtuiMark | { moves: true; color: CtuiColor }
 
-export type CtuiRowLimit = RowLimit
-
-// One row of a list. The name is in main and gets shorter in a narrow row; the
-// details at the right are muted and stay whole.
-export type CtuiRow = {
-  id: string // unique in its list
-  name: CtuiText
+// One row of a list. The name is in main, and the details at the right are muted.
+export type CtuiRow = Omit<contract.CtuiRow, 'mark'> & {
   mark?: CtuiMark
-  detail?: CtuiText | CtuiText[]
   // Internal. How deep the row stands below an earlier one, which `└` shows; none or 0 is the top.
   level?: number
   // Internal. A row below this one, under its name. The limit of the list does not count it.
@@ -73,12 +54,10 @@ export type PlanPart = 'done' | 'in-progress' | 'waiting'
 export type PlanRow = { mark: CtuiMark; name: CtuiText; wraps?: true }
 
 export type CtuiBlock =
-  | { type: 'text'; text: string } // muted, and wraps
+  | Extract<contract.CtuiBlock, { type: 'text' }>
   | { type: 'blank' } // internal, 1 row
-  // A Long list: it shows `limit` rows, 4 by default, until a click on `↓ more`.
-  // A list with no `id` has its position in the body as its id.
+  // The two lists of the contract, with the internal parts of their rows.
   | { type: 'list'; id?: string; rows: CtuiRow[]; limit?: CtuiRowLimit }
-  // A Closed list: a muted text, and its rows after a click. With no rows it draws nothing.
   | { type: 'closed-list'; id?: string; text: CtuiText | CtuiText[]; rows: CtuiRow[]; limit?: CtuiRowLimit }
   // Internal. A strip with one part for each item, a blank row, then `rows`.
   // `all` is there when `rows` hides an item: a click on each row of the block
@@ -102,4 +81,5 @@ export type CtuiSection = {
   // its color. More than one value, 2 spaces apart, is internal.
   count?: CtuiValue | CtuiValue[]
   summary?: CtuiValue | CtuiValue[] | CtuiTally
+  error?: string // takes the place of the body, the count and the summary
 }

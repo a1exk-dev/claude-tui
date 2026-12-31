@@ -108,6 +108,7 @@ async function draw(
       rowBackground: 'userMessageBackgroundHover',
       onControl: () => {},
       onOpen: async () => {},
+      onAction: async () => {},
       onGear: async () => {},
       ...input,
     })

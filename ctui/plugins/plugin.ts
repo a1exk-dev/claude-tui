@@ -49,14 +49,16 @@ export type SidebarClients = {
 // The Sidebar's elements, from the surfaces that draw a Client, and its Clients.
 export type SidebarUi = Pick<ElementTable<'terminal' | 'desktop'>, 'Box' | 'Text' | 'Button'> & SidebarClients
 
-type Plugin = { id: SidebarId; title: string; needs: readonly (keyof SidebarData)[] }
+type Plugin<Id extends string = SidebarId> = { id: Id; title: string; needs: readonly (keyof SidebarData)[] }
 
 // A section that gives plain data, which `hooks/section.tsx` draws: it gets no
-// elements, colors or width.
-export type DataPlugin = Plugin & {
+// elements, colors or width. The section of an External Sidebar plugin takes
+// this form too, with an id of its own.
+export type SectionPlugin<Id extends string = string> = Plugin<Id> & {
   slot: 'section'
   section: (data: SidebarData, cfg: SectionConfig) => CtuiSection
 }
+export type DataPlugin = SectionPlugin<SidebarId>
 
 // A plugin that draws itself, one node for each row: the git header and the
 // versions footer. `width` is a row's width in cells. Every color is a role from

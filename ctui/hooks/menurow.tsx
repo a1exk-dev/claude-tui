@@ -1,5 +1,6 @@
 import type { ClientModule } from 'claude-code'
 
+import { cellsOf } from './cells'
 import type { Part } from './menu-rows'
 
 // `right` runs to the row's right edge; each piece has its own click.
@@ -20,8 +21,8 @@ const partAt = (x: number, { width, eye, right }: MenuRowProps): Part => {
   if (eye && (x === 1 || x === 2)) return 'toggle'
   let end = width
   for (const { part, text } of [...right].reverse()) {
-    if (x < end && x >= end - text.length) return part
-    end -= text.length
+    if (x < end && x >= end - cellsOf(text)) return part
+    end -= cellsOf(text)
   }
   return 'enter'
 }

@@ -2,6 +2,7 @@ import type { PluginOptions } from 'claude-code'
 
 import { plugins, sections } from '../plugins'
 import type { SidebarId } from '../plugins/plugin'
+import type { CtuiRowLimit, CtuiSection, CtuiSetting, CtuiSettingValue } from '../types/contract'
 import { MONTHLY_DEFAULT } from './monthly-default'
 import type { Saved } from './settings'
 
@@ -10,7 +11,7 @@ export const START_STATES = ['last', 'folded', 'expanded'] as const
 export type StartState = (typeof START_STATES)[number]
 
 // How many rows of a long list show while it is closed.
-export type RowLimit = number | 'all'
+export type RowLimit = CtuiRowLimit
 export const ROW_LIMIT = 4
 export const ROW_LIMIT_MAX = 20
 export const LIMITED: readonly SidebarId[] = ['skills', 'mcp', 'agents']
@@ -33,6 +34,8 @@ export type Config = Record<SidebarId, SectionConfig> & {
   agents: SectionConfig & { toasts: boolean }
   limits: SectionConfig & { cost: CostChoice; monthly: number }
   todo: SectionConfig & { tools: boolean }
+  // Per section of an External Sidebar plugin, by its id, with the values of the author's settings.
+  external: Record<string, SectionConfig & { settings: Record<string, CtuiSettingValue> }>
   sidebar: boolean
   theme: string
   order: string[] // every section's id once, and the saved ids ctui doesn't know
@@ -47,21 +50,37 @@ export const isMonthly = (value: unknown): value is number => typeof value === '
 const isRowLimit = (value: unknown): value is RowLimit =>
   value === 'all' || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= ROW_LIMIT_MAX)
 
+// The key of an author's setting in the saved settings. The name has no dot, so
+// no two settings have one key.
+export const authorKey = (id: string, name: string) => `${id}.${name}`
+
+// The value of an author's setting: the saved one while the setting permits it, else the default.
+function authorValue(setting: CtuiSetting, value: unknown): CtuiSettingValue {
+  if (setting.type === 'row-limit') return isRowLimit(value) ? value : ROW_LIMIT
+  if (setting.type === 'toggle') return isFlag(value) ? value : setting.default
+  return setting.values.find((held) => held === value) ?? setting.default
+}
+
+// The settings of a section of ctui or of an External Sidebar plugin.
+export const sectionConfig = (config: Config, id: string): SectionConfig => config.external[id] ?? config[id as SidebarId]
+
 // The sections' order from the listed ids: repeated ids and the fixed header
-// and footer dropped, missing sections appended in registry order. An unknown
-// id stays, so an absent External Sidebar plugin keeps its position.
-function sectionOrder(listed: readonly string[]): string[] {
+// and footer dropped, missing sections appended in registry order, then the new
+// `external` ones A–Z. An unknown id stays, so an absent External Sidebar plugin
+// keeps its position.
+function sectionOrder(listed: readonly string[], external: readonly string[]): string[] {
   const fixed = plugins.filter((plugin) => plugin.slot !== 'section').map((plugin): string => plugin.id)
   const ids = listed.map((id) => id.trim()).filter((id) => id && !fixed.includes(id))
-  return [...new Set([...ids, ...sections.map((plugin) => plugin.id)])]
+  return [...new Set([...ids, ...sections.map((plugin) => plugin.id), ...[...external].sort()])]
 }
 
 // Regroups the settings: for each one, the first correct value of the store,
 // `/config` (`options`, MEMORY.md "Plugin settings are flat `userConfig` keys")
 // and the default wins. A saved Theme counts only while `themes` lists it.
-export function readConfig(options: PluginOptions, saved: Saved = {}, themes: readonly string[] = []): Config {
+// `external` holds the sections of External Sidebar plugins: `/config` has no key for them.
+export function readConfig(options: PluginOptions, saved: Saved = {}, themes: readonly string[] = [], external: readonly CtuiSection[] = []): Config {
   // `/config` holds a start state as `<id>_folded`, which has no default.
-  const startOf = (id: SidebarId): StartState => {
+  const startOf = (id: string): StartState => {
     const start = saved[`${id}_start_state`]
     if (isStartState(start)) return start
     const folded = options[`${id}_folded`]
@@ -89,8 +108,17 @@ export function readConfig(options: PluginOptions, saved: Saved = {}, themes: re
       monthly: [saved.limits_cost_monthly, options.limits_cost_monthly].find(isMonthly) ?? MONTHLY_DEFAULT,
     },
     todo: { ...groups.todo, tools: flag('todo_tools') },
+    external: Object.fromEntries(
+      external.map(({ id, settings = {} }) => {
+        const values = Object.entries(settings).map(([name, setting]) => [name, authorValue(setting, saved[authorKey(id, name)])])
+        return [id, { enable: flag(`${id}_enable`), startState: startOf(id), settings: Object.fromEntries(values) }]
+      }),
+    ),
     sidebar: isFlag(saved.sidebar) ? saved.sidebar : true, // only the menu holds it
     theme: [saved.theme].filter(isText).find((theme) => themes.includes(theme)) ?? (isText(options.theme) ? options.theme : 'inherit'),
-    order: sectionOrder(isIds(saved.order) ? saved.order : isText(options.order) ? options.order.split(',') : []),
+    order: sectionOrder(
+      isIds(saved.order) ? saved.order : isText(options.order) ? options.order.split(',') : [],
+      external.map(({ id }) => id),
+    ),
   }
 }
