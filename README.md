@@ -14,7 +14,7 @@ The sidebar folded and expanded. ctui also restyles the Read, Edit and Bash rows
 
 ![The Themes screen of the /ctui menu](docs/design/menu-4-themes.png)
 
-`/ctui` opens the settings menu: turn sidebar sections on or off, reorder them, change each one's settings, and pick a theme.
+`/ctui` opens the settings menu: turn sidebar sections on or off, reorder them, change each one's settings, pick a theme, and reset what you changed.
 
 ## Install
 

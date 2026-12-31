@@ -55,7 +55,7 @@ Every setting, the sidebar sections and their options, an example Claude Code th
 
 ![The Themes screen of the /ctui menu](https://raw.githubusercontent.com/a1exk-dev/claude-tui/main/docs/design/menu-4-themes.png)
 
-- **Sidebar plugins** lists the sections in their order, with an eye for on and off. Enter opens the settings of one section. **Start state** there says how a section starts: `last` (the default) keeps the fold you left it in, after a restart too, and all sessions share it; with `folded` or `expanded`, a click holds only until Claude Code stops. **Row limit** says how many items a closed list of Skills, MCP or Agents & shells shows.
+- **Sidebar plugins** lists the sections in their order, with an eye for on and off. Enter opens the settings of one section. **Start state** there says how a section starts: `last` (the default) keeps the fold you left it in, after a restart too, and all sessions share it; with `folded` or `expanded`, a click holds only until Claude Code stops. **Row limit** says how many items a list of Skills, MCP or Agents & shells shows before you click `↓ more`.
 - **Sequence** opens the same list, to move the sections.
 - **Themes** lists `inherit` (the default, which follows your Claude Code theme) and every bundled theme by name, with a filter field: type to narrow the list, pick to switch.
 - **Sidebar** off closes the sidebar, so the transcript gets the full width. The menu and the toasts continue to work, and Claude Code shows its own task list again.
@@ -81,7 +81,7 @@ Claude Code deletes ctui's store after 30 days without a session. Your `/config`
 
 ## Task tools
 
-The todo section shows Claude's task list. Claude Code gives Claude the Task tools (TaskCreate, TaskList, TaskUpdate) by default only on some models; Opus 5.x and Sonnet 5.x don't get them. So ctui turns them on for each session by setting `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, and subagents and anything the session starts inherit it. To turn this off, set **Task tools** to off in `/ctui` › **Plugins** › **Todo**. ctui leaves the variable alone when you set it yourself, for example in the `env` block of `settings.json`.
+The todo section shows Claude's task list. Claude Code gives Claude the Task tools (TaskCreate, TaskList, TaskUpdate) by default only on some models; Opus 5.x and Sonnet 5.x don't get them. So ctui turns them on for each session by setting `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, and subagents and anything the session starts inherit it. To turn this off, set **Task tools** to off in `/ctui` › **Sidebar plugins** › **Todo**. ctui leaves the variable alone when you set it yourself, for example in the `env` block of `settings.json`.
 
 **Task tools** also keeps TaskCreate and TaskUpdate (or TodoWrite) in Claude's prompt rather than deferred, adds a line to TaskCreate's or TodoWrite's description, and adds a short task-list section to Claude's prompt asking for one task per outcome, so Claude keeps a list for multi-step work on its own. That costs about 1.2k cached tokens per request. Turning **Task tools** off stops both, even when you set the variable yourself. A change fully reaches Claude from the next `/clear` or new session: Claude Code keeps the prompt a conversation started with.
 
@@ -169,7 +169,7 @@ These hooks read their event and pass it on unchanged:
 
 **`/ctui` opens something else.** Another plugin's command already holds `/ctui`, and ctui says so in a toast once per session. Change ctui's settings under ctui in `/config` instead.
 
-**The todo section says `no task tools on this model`.** **Task tools** is off: turn it on in `/ctui` › **Plugins** › **Todo**.
+**The todo section says `no task tools on this model`.** **Task tools** is off: turn it on in `/ctui` › **Sidebar plugins** › **Todo**.
 
 **Some parts don't work under an organization's management.** Where an organization manages Claude Code, Claude Code skips some of ctui's hooks; see **Managed Claude Code** below for what that turns off.
 

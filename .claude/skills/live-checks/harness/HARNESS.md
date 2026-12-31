@@ -76,7 +76,7 @@ One step per line, `#` comments and blank lines skipped. Each prints its own ech
 | `wait <s>` | read the child's output for that long |
 | `type <text>` | type text (no Enter) |
 | `enter` | press Enter, submitting a prompt |
-| `key <escaped>` | send bytes, written with `\x1b[B`, `\x18\t`, `\e`, `\n`, `\r`, `\t` escapes |
+| `key <escaped>` | send bytes, written with `\x1b[B`, `\x18\t`, `\e`, `\n`, `\r`, `\t` escapes. For `ctrl+x` then `k`, send `key \x18`, `wait 0.3`, `key k`: one step with the two keys does nothing |
 | `click <col> <row>` | SGR mouse press and release at 0-based col,row |
 | `move <col> <row>` | move the pointer there, for a hover |
 | `wheel <col> <row> up\|down` | one wheel notch there |
