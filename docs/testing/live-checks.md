@@ -24,4 +24,14 @@ One Markdown file, always the same shape: a heading counting the passes against 
 
 ## What ctui promises
 
-Over a cost store of 800 transcripts and 381 MiB with every file's page cache dropped, the Limits `cost` row arrives **within 2 s** of the session start. That is the number ctui promises a user, and it is the one to read the report against: `cost/cold-cache-arrival` gates at 3 s and reports the milliseconds it measured either way, so a passing 2.6 s is the promise slipping. On 2.1.292 the 2026-10-12 baseline was 1.5 s, of which the grep was 0.4 s and the store writes the rest.
+Over a cost store of 800 transcripts and 381 MiB with every file's page cache dropped, the Limits `cost` row arrives **within 2 s** of the session start. That is the number ctui promises a user, and it is the one to read the report against: `cost/cold-cache-arrival` gates at 3 s and reports the milliseconds it measured either way, so a passing 2.6 s is the promise slipping. The 2026-12-31 baseline on 2.1.358 is 1.6 s, the average of 4 runs (1.5 s to 1.7 s) on a disk:
+
+| Part | Time |
+|---|---|
+| Claude Code starts, until it loads ctui | 1.07 s |
+| ctui reads its settings and the usage | 0.09 s |
+| ctui reads its store and lists the transcripts | 0.14 s |
+| `grep` reads the transcripts | 0.27 s |
+| The row draws | 0.03 s |
+
+ctui stores the totals after the row draws, which takes 0.7 s more. When `$TMPDIR` is in memory, as `/tmp` often is, the files stay in memory, so the cache drop does nothing there. The `grep` then takes 0.1 s, and the row arrives about 0.1 s sooner.
