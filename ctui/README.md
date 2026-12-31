@@ -15,6 +15,8 @@ Needs Claude Code 2.1.346 or later. Tested with 2.1.358.
 /plugin install ctui@claude-tui
 ```
 
+ctui works only in the Claude Code CLI. It does not support VS Code, the desktop app or the mobile apps.
+
 The sidebar docks only in fullscreen: set `"tui": "fullscreen"` in `settings.json` or start Claude Code with `CLAUDE_CODE_NO_FLICKER=1`, in a terminal 110 or more columns wide. Below that, or on the main screen, ctui draws no sidebar; the toasts and the restyled rows still show.
 
 ## Examples
@@ -154,7 +156,7 @@ These hooks change what Claude Code draws or does:
 - **Closing the sidebar.** You can't close the sidebar yourself (`ui.close`); only ctui's own close passes.
 - **Scrolling the sidebar.** ctui takes the sidebar's scroll (`ui.scroll`) and moves its sections itself, below a header that stays; Claude Code's own scroll never runs.
 - **The gear** in the sidebar's footer opens the `/ctui` menu.
-- **The `/ctui` menu.** `ctrl+x` then `k` opens and closes it, at the prompt too. While the menu has the keyboard, ctui also takes `↑`, `↓`, `←`, `→`, space, `x`, `k`, `j` and `r` (`ui.key`). ctui gets no other key press. It reads where the keyboard is in the menu (`ui.focus`), and takes the menu's scroll (`ui.scroll`) and clicks (`ui.message`). Esc in a submenu goes back a level instead of closing the menu (`ui.close`); at the top, Esc closes it. In VS Code and the mobile apps, buttons take the place of the keys and the clicks. Enter on a row (`ui.press`) and text in the Monthly cost field or the Themes filter (`ui.input`) pass on to Claude Code first; ctui then opens the level, saves or resets the setting in its own store, or filters the Themes.
+- **The `/ctui` menu.** `ctrl+x` then `k` opens and closes it, at the prompt too. While the menu has the keyboard, ctui also takes `↑`, `↓`, `←`, `→`, space, `x`, `k`, `j` and `r` (`ui.key`). ctui gets no other key press. It reads where the keyboard is in the menu (`ui.focus`), and takes the menu's scroll (`ui.scroll`) and clicks (`ui.message`). Esc in a submenu goes back a level instead of closing the menu (`ui.close`); at the top, Esc closes it. `/ctui` first asks Claude Code where the session draws. When that is only VS Code or a mobile app, it opens no menu and tells you to use the CLI. Enter on a row (`ui.press`) and text in the Monthly cost field or the Themes filter (`ui.input`) pass on to Claude Code first; ctui then opens the level, saves or resets the setting in its own store, or filters the Themes.
 - **The sidebar's place.** While the sidebar has the keyboard, ctui closes it, opens the menu or a view, and opens it again behind that.
 - **The view of a shell or a subagent** takes the whole window. While your prompt has text, it opens beside the transcript without the keyboard, and the prompt keeps its text. It scrolls with Claude Code's own keys; ctui reads only whether a scroll (`ui.scroll`) reached the last row, to follow new rows again. The view can't stop the shell or the subagent.
 - **Tool groups** are drawn expanded, so each call shows as its own row.

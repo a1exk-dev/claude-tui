@@ -8,6 +8,8 @@ You change ctui's settings in two places. For each setting, the first correct va
 
 So a change in `/config` has no effect on a setting that you changed in `/ctui`. Claude Code deletes ctui's store after 30 days without a session, and your `/config` values then apply again.
 
+ctui works only in the Claude Code CLI. In VS Code and the mobile apps, `/ctui` opens no menu, and the Sidebar stays empty.
+
 The Sidebar docks only in fullscreen (the `"tui": "fullscreen"` setting or `CLAUDE_CODE_NO_FLICKER=1`) in a terminal 110 or more columns wide. Otherwise ctui draws no Sidebar. The toasts, the transcript rows and the line under the prompt work on the main screen too.
 
 ## Sidebar plugins
