@@ -271,7 +271,7 @@ test(
   async ($, on) => {
     mock.clock(on)
     const pane = await $.ui.mount({ ...PANE, props: paneProps('dock', 60) })
-    expect(await sectionsOf(pane)).toEqual(['agents', 'mcp', 'context', 'speed', 'limits', 'skills'])
+    expect(await sectionsOf(pane)).toEqual(['context', 'speed', 'limits', 'skills', 'agents', 'mcp'])
   },
 )
 
