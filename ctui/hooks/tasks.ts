@@ -116,8 +116,8 @@ export function takeNext(queue: readonly Toast[]): { text: string; rest: Toast[]
 
 // Ends a running task and returns its toast. Any end word but `completed` and
 // `failed` is a stop (the person's, or Claude's TaskStop). An ended shell has no
-// row, so it goes. A shell under a Workflow run raises no toast, and a run's end
-// removes its shells.
+// row, so it goes. A shell under a Workflow run raises no toast, nor does a
+// failure from before the toasts came on. A run's end removes its shells.
 export function endTask(
   tasks: Record<string, Task>,
   task: Task,
@@ -132,7 +132,7 @@ export function endTask(
   }
   const quiet = tasks[task.parent ?? '']?.kind === 'workflow'
   const event = status === 'completed' ? 'done' : status === 'failed' ? 'failed' : 'stopped'
-  return quiet ? [] : [{ event, task: ended }]
+  return quiet || (event === 'failed' && task.isFailureQuiet) ? [] : [{ event, task: ended }]
 }
 
 // One `$.agent.list()` read, less the teammates, and when it started: a slow

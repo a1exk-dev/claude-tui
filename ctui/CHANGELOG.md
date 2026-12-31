@@ -35,6 +35,7 @@ _This release needs Claude Code 2.1.346 or later: update Claude Code before you 
 - End the row of a shell at once when the shell ends during a foreground command ([`1de20e1`](https://github.com/a1exk-dev/claude-tui/commit/1de20e1)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
 - Show the full text of names with wide characters, for example Chinese characters or emoji ([`fc6994b`](https://github.com/a1exk-dev/claude-tui/commit/fc6994b)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
 - Remove the background of the old `/theme` from the sidebar when the `/theme` changes around a reload of ctui ([`ff5ccf5`](https://github.com/a1exk-dev/claude-tui/commit/ff5ccf5)) ([#572](https://github.com/a1exk-dev/claude-tui/pull/572)) (Aliaksandr Katkou)
+- Show the work from the time when Agents & shells and its toasts were off, after you turn the section on ([`d3e6996`](https://github.com/a1exk-dev/claude-tui/commit/d3e6996)) ([#573](https://github.com/a1exk-dev/claude-tui/pull/573)) (Aliaksandr Katkou)
 
 ## [1.0.5] - 2026-12-23
 

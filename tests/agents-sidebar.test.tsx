@@ -8,6 +8,7 @@ import type { EndedWork } from '../hooks/work'
 import agents from '../plugins/agents'
 import type { Task, Work } from '../types'
 import { clientsAsTrees, drawOf, titleRow } from './clients'
+import { answerStore } from './store'
 
 // The `agents` Sidebar plugin and the toasts: the section with sample tasks, and
 // scenarios through register.tsx's hooks, from spawns and background shells
@@ -1216,6 +1217,99 @@ test('agents_toasts off enqueues nothing, and the rows still draw', NO_TOASTS, a
   const { rows } = await sidebarOf($)
   expect(await rows()).toEqual([`${SWEEP}  list work dir`, `${SWEEP}  sleep 5`])
   expect(world.toasts).toEqual([])
+})
+
+// Another session saves the settings, and this one takes them on its next tick.
+const OFF = { agents_enable: false, agents_toasts: false }
+
+test('with the section and the toasts off, the work is recorded, and the section shows it once on', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world: World = { agents: [], toasts: [] }
+  const entries: Record<string, unknown> = { settings: OFF }
+  let reads = 0
+  world.read = async () => (reads++, world.agents)
+  host(on, world)
+  answerStore(on, { entries })
+  await start($)
+  await clock.advance(3000)
+  // With no work, the section that is off reads and keeps nothing.
+  expect([reads, world.work]).toEqual([0, {}])
+  await spawn($, 'read the docs', 'web-fetch')
+  await spawn($, 'list work dir')
+  await background($, 'sleep 30')
+  await background($, 'sleep 5')
+  await $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' })
+  await clock.advance(4000)
+  // The list drops a foreground subagent at its end, and nothing else tells it.
+  world.agents = world.agents.filter(({ id }) => id !== 'a1')
+  await notify($, 'b-5', 'completed', 'Background command "sleep 5" completed (exit code 0)')
+  await notify($, 'w1', 'completed', 'Workflow "review" completed')
+  await clock.advance(60_000)
+  entries.settings = { agents_toasts: false }
+  await clock.advance(2000)
+  const { rows, details } = await sidebarOf($)
+  expect(await rows()).toEqual([`${SWEEP}  list work dir`, `${SWEEP}  sleep 30`, `${DONE}  read the docs`, `${DONE}  review`])
+  expect(await details()).toEqual(['Explore · 1m 06s', '1m 06s', 'web-fetch · 5s', 'workflow · 4s'])
+  expect(world.toasts).toEqual([])
+})
+
+for (const { name, before, after } of [
+  {
+    name: 'an end that the list told while they were off',
+    before: async (_: Engine, world: World) => void (world.agents[0]!.status = 'completed'),
+    after: async () => undefined,
+  },
+  {
+    name: 'an end just before they came on',
+    before: async () => undefined,
+    after: async (_: Engine, world: World) => void (world.agents[0]!.status = 'completed'),
+  },
+  {
+    name: 'a failure whose notification arrives after they came on',
+    before: ($: Engine) => $.classic.StopFailure({ agent_id: 'a1', error: 'overloaded' }),
+    after: ($: Engine) => notify($, 'a1', 'failed', 'Agent "list work dir" failed: API error: overloaded. Try again'),
+  },
+]) {
+  test(`toasts turned on tell nothing of ${name}, and tell the next end`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world: World = { agents: [], toasts: [] }
+    const entries: Record<string, unknown> = { settings: OFF }
+    host(on, world)
+    answerStore(on, { entries })
+    await start($)
+    await spawn($, 'list work dir')
+    await spawn($, 'read the docs')
+    await clock.advance(2000)
+    await before($, world)
+    await clock.advance(2000)
+    entries.settings = { agents_enable: false }
+    // This tick puts the toasts on; the next one is the first full read with them.
+    await clock.advance(1000)
+    await after($, world)
+    await clock.advance(5000)
+    expect(world.toasts).toEqual([])
+    world.agents[1]!.status = 'completed'
+    await clock.advance(3000)
+    expect(world.toasts).toEqual(['Explore done: read the docs · 11s'])
+  })
+}
+
+// A change in `/config` reloads ctui, and only the tasks tell of the time before.
+test('toasts that come on with a reload tell nothing of an end that the first list read finds', async ($, on) => {
+  const clock = mock.clock(on, { now: 9000 })
+  const world: World = {
+    agents: [listed({ id: 'a1', description: 'list work dir', type: 'Explore', status: 'completed' })],
+    toasts: [],
+    tasks: { a1: { id: 'a1', kind: 'agent', type: 'Explore', label: 'list work dir', status: 'running', listed: 'running', startedAt: 0, provenAt: 1000 } },
+  }
+  host(on, world)
+  await start($)
+  await clock.advance(5000)
+  expect(world.tasks!.a1!.status).toBe('completed')
+  expect(world.toasts).toEqual([])
+  await spawn($, 'read the docs')
+  await clock.advance(5000)
+  expect(world.toasts).toEqual(['Explore started: read the docs'])
 })
 
 // The messages as `$.session.messages()` gives them.

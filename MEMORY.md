@@ -200,6 +200,8 @@ Reason: The #14 spike (`prototypes/research-14/`, 2.1.288) showed each path live
 Applies when: changing `work` or `tasks` in `$.state`, the ended list of the `agents` Sidebar plugin, or its rebuild.
 
 Guidance:
+- Record the work also while the section and `agents_toasts` are off, so that the section is correct when the person turns it on. Then the tick reads `$.agent.list()` only while `tasks` or `carry` holds something: without these reads, a foreground subagent has no end time.
+- A toast never tells an end from before the person turned the toasts on. The first full list read after that raises none (`hasOldEnds`, also after a reload with tasks), and a failure that `classic.StopFailure` told while they were off stays quiet (`isFailureQuiet`).
 - `work` (`hooks/work.ts`) holds each subagent and Workflow run that the conversation started, through `keep`. Add an entry at the start of the work, never at its end: a rewind then drops only the work that the removed messages started, and work that ended in the removed messages stays.
 - `tasks` holds the running rows, and each subagent and run that ended in this session. Keep the ended ones there: `applyAgentList` sees from them that a subagent runs again. `withEnds` puts the ends of `tasks` over `work`, at each draw and at each tick. Remove an ended shell from `tasks` at once.
 - Work carried over `/clear` or `/resume` gets an entry in the new session, so that its end shows there.
@@ -207,7 +209,7 @@ Guidance:
 - With `work` unset, `workFrom` rebuilds it with `replay`. Pass over a `stopped` notification, because `/resume` writes false ones. Claude Code stores no agent id for a foreground subagent that an API error ended, so its entry takes the `tool_use_id` of the call, and its row has no click. Only the text `Agent terminated early due to an API error: …` tells it from a call that started no subagent, such as one with an unknown type or a refused permission.
 - Write `tasks` only through `updateTasks`. Its write names the version that it read, and a miss reads again from a timer, because a hook that waited reads old tasks: an ended shell would come back and run forever. Its `change` can thus run two times, so change nothing outside the copy.
 
-Reason: Claude Code drops an ended subagent after about 30 s, so the spec (#534) makes ctui keep the list. #546 built it. #524 measured `lasts: 'transcript'`, the denied messages after `/clear` and the messages after `/resume`. No live session tested the rebuild as a whole. #558 measured the messages of failed subagents after a `-p --continue` on 2.1.346 and 2.1.358, with a fake API that gave the errors 400, 401, 429 and 529: some of the error texts (`Prompt is too long`, `Invalid API key`) do not say that they are an API error. Recheck the text of the failed call on a version bump.
+Reason: Claude Code drops an ended subagent after about 30 s, so the spec (#534) makes ctui keep the list. #546 built it. #524 measured `lasts: 'transcript'`, the denied messages after `/clear` and the messages after `/resume`. No live session tested the rebuild as a whole. #559 made the record independent of the settings, as Context, Speed, Skills and MCP have it. #558 measured the messages of failed subagents after a `-p --continue` on 2.1.346 and 2.1.358, with a fake API that gave the errors 400, 401, 429 and 529: some of the error texts (`Prompt is too long`, `Invalid API key`) do not say that they are an API error. Recheck the text of the failed call on a version bump.
 
 ## Text that ctui wraps or cuts is measured in cells
 
