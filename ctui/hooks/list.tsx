@@ -6,6 +6,7 @@ import type { SidebarUi } from '../plugins/plugin'
 import type { CtuiMark, CtuiRow, CtuiRowLimit, CtuiText } from '../plugins/section'
 import { ROW_LIMIT } from './config'
 import { wrapped } from './format'
+import { openRows } from './openrow'
 import type { RowProps, TextRun } from './row'
 
 // The lists of a section: Long lists, Closed lists, and rows that a click opens.
@@ -51,6 +52,7 @@ export type SectionDraw = {
   colors: Colors
   rowBackground: string
   open: readonly string[]
+  onOpen: (row: string) => Promise<unknown> // opens the view of the row with this id
 }
 
 // The columns that a mark and its gap take: a text below a row starts under its name.
@@ -123,11 +125,21 @@ export function closedList(
 // shows below them while that is open. `limit` is the one of the list, for the rows below the row.
 export function entryOf(draw: SectionDraw, list: string, row: CtuiRow, limit?: CtuiRowLimit): BodyRow[] {
   const { ui, section, width, colors: c } = draw
+  const lead = row.level ? { text: `${'  '.repeat(row.level - 1)}└ `, color: c.faint } : undefined
+  if (row.opens) {
+    return openRows(draw, list, row.id, {
+      ...(lead && { lead }),
+      ...(row.mark && { mark: markOf(row.mark, c) }),
+      name: runOf(row.name, 'main', c),
+      detail: runsOf(row.detail, 'muted', c),
+      ...(row.under !== undefined && { under: runOf(row.under, 'muted', c) }),
+    })
+  }
   const item = row.rows?.length ? `rows:${row.id}` : row.text ? `text:${row.id}` : undefined
   const isOpen = item !== undefined && draw.open.includes(item)
   const sign = { text: item === undefined ? ' ' : isOpen ? '−' : '+', color: c.muted }
   const props = {
-    ...(row.level && { lead: { text: `${'  '.repeat(row.level - 1)}└ `, color: c.faint } }),
+    ...(lead && { lead }),
     ...(row.mark && { mark: markOf(row.mark, c) }),
     name: runsOf(row.name, 'main', c),
     detail: [...runsOf(row.detail, 'muted', c), ...(row.rows ? [sign] : [])],

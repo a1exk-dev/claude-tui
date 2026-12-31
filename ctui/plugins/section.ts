@@ -47,6 +47,8 @@ export type CtuiRow = {
   level?: number
   // Internal. A row below this one, under its name. The limit of the list does not count it.
   under?: CtuiText
+  // Internal. A click on the row, or on the one under it, opens a view with the row's `id`.
+  opens?: true
   // Internal. A click shows this text below the row. One is open in a section
   // at a time, so rows of 2 lists with one id open together.
   text?: string

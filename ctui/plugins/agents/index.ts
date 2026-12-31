@@ -34,8 +34,9 @@ const detailOf = ({ kind, type, owner, startedAt }: Task, now: number): string[]
   return owner === undefined ? [time] : [`@${agentName(owner)}`, time]
 }
 
-const endedRow = ({ id, type, label, end }: EndedWork): CtuiRow => ({
+const endedRow = ({ id, type, label, end }: EndedWork, opens: boolean): CtuiRow => ({
   id,
+  ...(opens && { opens: true }),
   mark: ENDED[end.status],
   name: { text: label, color: 'muted' },
   detail: [agentName(type), ...(end.ms === undefined ? [] : [formatElapsed(end.ms)])].join(' · '),
@@ -54,8 +55,8 @@ const plugin: DataPlugin = {
   id: 'agents',
   title: 'Agents & shells',
   slot: 'section',
-  needs: ['tasks', 'ended', 'now'],
-  section: ({ tasks = {}, ended = [], now }, { rowLimit }) => {
+  needs: ['tasks', 'ended', 'readable', 'now'],
+  section: ({ tasks = {}, ended = [], readable, now }, { rowLimit }) => {
     const limit = rowLimit === undefined ? {} : { limit: rowLimit }
     const groups = GROUPS.map(({ kind, name }) => ({ kind, name, rows: running(tasks, kind) })).filter(({ rows }) => rows.length)
     const count = groups.reduce((sum, { rows }) => sum + rows.length, 0)
@@ -68,6 +69,7 @@ const plugin: DataPlugin = {
         id: kind,
         rows: rows.map(({ task, level }) => ({
           id: task.id,
+          ...((task.outputPath || readable?.has(task.id)) && { opens: true }),
           level,
           mark: 'in-progress',
           name: task.label,
@@ -80,7 +82,7 @@ const plugin: DataPlugin = {
     return {
       body: [
         ...(count ? body : [{ type: 'text' as const, text: 'nothing running' }]),
-        { type: 'closed-list', id: 'ended', text, rows: ended.map(endedRow), ...limit },
+        { type: 'closed-list', id: 'ended', text, rows: ended.map((held) => endedRow(held, readable?.has(held.id) ?? false)), ...limit },
       ],
       ...(count && { count: `${count} running` }),
       summary: {

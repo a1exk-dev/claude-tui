@@ -44,6 +44,7 @@ export const drawOf = (ui: SidebarInput['ui'], width: number, open: readonly str
   colors: colors(),
   rowBackground: 'userMessageBackgroundHover',
   open,
+  onOpen: async () => undefined,
 })
 
 // A folded section's title row with `right` at its right, as `sidebar.tsx`

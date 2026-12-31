@@ -123,6 +123,14 @@ export type Work = {
 // The end of the last run. `at` is 0 for an end that ctui read from the messages, which have no times.
 export type WorkEnd = { status: 'completed' | 'failed' | 'stopped'; at: number; ms?: number; reason?: string }
 
+// How a background shell ended. `code` is unset when Claude Code gives none, as after a signal.
+export type ShellEnd = { state: 'exited'; code?: number } | { state: 'timeout' | 'killed' }
+
+// What the full-screen view shows. A shell has its own copy, because an ended one leaves `tasks`.
+export type View =
+  | { kind: 'shell'; id: string; label: string; outputPath: string; end?: ShellEnd }
+  | { kind: 'agent'; id: string; type: string; label: string }
+
 // The `/ctui` menu's level, its Theme filter, and the top level's last pick.
 // `plugin` is the level of one section, which `focus` names. `ring` is the
 // element holding the ring: the selected row.
@@ -169,6 +177,7 @@ declare module 'claude-code' {
       turns: Turn[] // every finished turn of the session: old footers redraw on scroll
       glass?: string | null // under `inherit`, the active custom /theme's glass; null or unset paints nothing
       rowBackground?: string | null // under `inherit`, that theme's background for the row below the pointer; null or unset is the theme key
+      view?: View // the last opened view: it outlives a reload
       menu?: Menu // the open `/ctui` menu: it outlives a reload
       menuRefused?: boolean // this session toasted that `/ctui` couldn't register
       floorToasted?: boolean // this session toasted an engine below the support floor

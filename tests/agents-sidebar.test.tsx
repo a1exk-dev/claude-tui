@@ -412,10 +412,18 @@ async function sidebarOf($: Engine) {
       await pane.redraw()
     }
     const rows: string[] = []
+    let mark = ''
     const visit = async (node: unknown): Promise<void> => {
       const { type, props } = (node ?? {}) as Node
       const key = String(props?.key)
       if (type === 'Client' && /^row-agents\/at:(agent|shell|workflow|ended)\//.test(key)) rows.push(rowText(await pane.drawn({ in: key })))
+      // A row that opens a view is a Button beside its moving mark. Spaces fill its name.
+      else if (type === 'Client' && key.startsWith('mark-view-agents/')) mark = textOf(await pane.drawn({ in: key }))
+      else if (type === 'Button' && key.startsWith('view-agents/')) {
+        const [gap, name, ...details] = childrenOf(node).map(textOf)
+        rows.push([`${mark}${gap}${name!.trimEnd()}`, ...details.filter((text) => text.trim())].join(' | '))
+        mark = ''
+      }
       else if (type === 'Text' && props?.color === 'error' && rows.length) rows.push(rows.pop()!.replace(/( \||$)/, ` · ${textOf(node)}$1`))
       else for (const child of childrenOf(node)) await visit(child)
     }

@@ -28,6 +28,7 @@ export type SidebarData = {
   skills?: SkillList
   tasks?: Record<string, Task> // what runs, and what ended since the last change of the session
   ended?: readonly EndedWork[] // the newest end first
+  readable?: ReadonlySet<string> // the subagents whose messages Claude Code gives
   versions?: Versions
 }
 
