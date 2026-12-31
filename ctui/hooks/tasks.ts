@@ -258,6 +258,13 @@ export function markTurn(tasks: Record<string, Task>, id: string, reason: string
 const WAITING = '" is waiting on its own background work'
 export const waitsOnItsWork = (note: TaskNotification) => note.summary?.endsWith(WAITING) ?? false
 
+// How the summary of a shell that reached its time limit ends. Its status is
+// `killed`, as for a stop. The text before it can hold a command of the person,
+// so it counts only after the closing quote. Engine text, as read in the binary
+// of 2.1.358: recheck it on a version bump.
+const TIME_LIMIT = /" stopped after reaching its background time limit(?:; the sandbox blocked [^"]*)?$/
+export const reachedTimeLimit = ({ summary = '' }: Pick<TaskNotification, 'summary'>) => TIME_LIMIT.test(summary)
+
 // A notification ends a held shell or Workflow run, and a held agent that
 // failed or completed. Claude Code also sends `completed` when an agent's turn
 // ends with its own shell live, then wakes the agent (#474): a running row
@@ -278,5 +285,7 @@ export function applyNotification(tasks: Record<string, Task>, note: TaskNotific
     return ends && task.status === 'running' ? endTask(tasks, reasoned, endWord(task, note.status), now) : []
   }
   if (task.status !== 'running') return []
+  // Nobody stopped it, so the time limit is a failure.
+  if (note.status === 'killed' && reachedTimeLimit(note)) return endTask(tasks, { ...task, reason: 'timeout' }, 'failed', now)
   return endTask(tasks, reason ? { ...task, reason } : task, note.status, now)
 }

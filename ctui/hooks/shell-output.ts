@@ -1,5 +1,5 @@
 import type { ShellEnd } from '../types'
-import type { TaskNotification } from './tasks'
+import { reachedTimeLimit, type TaskNotification } from './tasks'
 
 // The output of a background shell, as its view shows it.
 
@@ -66,9 +66,10 @@ export function outputOf(raw: string, isTail: boolean): ShellOutput {
 }
 
 // The end that a notification tells. For a time limit, Claude Code also says `killed`: only the summary has the cause.
-export function endOfNote({ status, summary = '', exitCode }: TaskNotification): ShellEnd {
+export function endOfNote(note: TaskNotification): ShellEnd {
+  const { status, exitCode } = note
   if (status === 'completed' || status === 'failed') return { state: 'exited', ...(exitCode !== undefined && { code: exitCode }) }
-  return { state: summary.includes('time limit') ? 'timeout' : 'killed' }
+  return { state: reachedTimeLimit(note) ? 'timeout' : 'killed' }
 }
 
 // The end of a shell from its notification and from its file. The notification wins, but it can lack the exit code.

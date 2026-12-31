@@ -33,12 +33,13 @@ test('a notification gives the end, and the file gives the code that it lacks', 
     { status: 'completed', summary: 'Background command "x" completed (exit code 0)', exitCode: 0 },
     { status: 'completed' },
     { status: 'killed', summary: 'Background command "x" was stopped' },
+    { status: 'killed', summary: 'Background command "grep time limit" was stopped' },
     { status: 'killed', summary: 'Background command "x" stopped after reaching its background time limit' },
   ].map((note) => endOfNote({ id: 'b1', ...note }))
-  expect(ends.map((end) => endText(end))).toEqual(['Exited · code 3', 'Exited · code 0', 'Exited', 'Killed', 'Timed out'])
+  expect(ends.map((end) => endText(end))).toEqual(['Exited · code 3', 'Exited · code 0', 'Exited', 'Killed', 'Killed', 'Timed out'])
   expect(endText(undefined)).toBe('Running')
   const inFile = { state: 'exited', code: 7 } as const
-  expect([shellEnd(ends[2], inFile), shellEnd(ends[4], { state: 'killed' }), shellEnd(undefined, inFile), shellEnd(undefined, undefined)]).toEqual([
+  expect([shellEnd(ends[2], inFile), shellEnd(ends[5], { state: 'killed' }), shellEnd(undefined, inFile), shellEnd(undefined, undefined)]).toEqual([
     inFile,
     { state: 'timeout' },
     inFile,

@@ -724,6 +724,30 @@ test('a background Bash gives a shell row with its command and output file, and 
   expect(world.toasts).toEqual(['Shell started: sleep 2; exit 3 echo never', 'Shell failed: sleep 2; exit 3 echo never · exit code 3'])
 })
 
+const LIMIT = 'stopped after reaching its background time limit'
+for (const { name, command, summary, toasts } of [
+  { name: 'a time limit fails', command: 'sleep 30', summary: `Background command "sleep 30" ${LIMIT}`, toasts: ['Shell failed: sleep 30 · timeout'] },
+  { name: 'a time limit with a note of the sandbox fails', command: 'sleep 30', summary: `Background command "sleep 30" ${LIMIT}; the sandbox blocked 2 sites`, toasts: ['Shell failed: sleep 30 · timeout'] },
+  { name: 'a stop has no toast', command: 'sleep 30', summary: 'Background command "sleep 30" was stopped', toasts: [] },
+  { name: 'a stop of a command that names the time limit has no toast', command: `echo ${LIMIT}`, summary: `Background command "echo ${LIMIT}" was stopped`, toasts: [] },
+]) {
+  test(`the end of a killed shell: ${name}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world: World = { agents: [], toasts: [] }
+    host(on, world)
+    await start($)
+    await background($, command)
+    await clock.advance(3000)
+    const started = world.toasts.length
+    const [id] = Object.keys(world.tasks ?? {})
+    await notify($, id!, 'killed', summary)
+    await clock.advance(5000)
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([])
+    expect(world.toasts.slice(started)).toEqual(toasts)
+  })
+}
+
 test('a queued_command kill and a TaskStop remove a shell with no toast', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const world: World = { agents: [], toasts: [] }
