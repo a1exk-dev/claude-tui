@@ -33,7 +33,7 @@ A list in a **Sidebar plugin** that shows some of its rows and hides the rest: i
 
 ## Closed list
 
-A second list in a **Sidebar plugin** for the items of less interest, for example ended subagents. It starts with no item visible: one row with a text such as `2 ended`, and `+` at the right edge. A click shows the items and changes the sign to `−`. An open Closed list can itself be a **Long list**. In the code, only `skills` and `mcp` have one yet.
+A second list in a **Sidebar plugin** for the items of less interest, for example ended subagents. It starts with no item visible: one row with a text such as `2 ended`, and `+` at the right edge. A click shows the items and changes the sign to `−`. An open Closed list can itself be a **Long list**. In the code, `skills`, `mcp` and `agents` have one.
 
 ## Theme
 

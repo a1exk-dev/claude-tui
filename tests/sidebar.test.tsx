@@ -423,7 +423,7 @@ const BUSY_ORDER = ['git', 'context', 'limits', 'mcp', 'todo', 'agents', 'versio
 const busyPlugins = BUSY_ORDER.map((id) => plugins.find((plugin) => plugin.id === id)!)
 const busy = ($: Engine, on: On, scroll: number) => draw($, on, { plugins: busyPlugins, data: BUSY, bodyRows: 34, scroll })
 
-test("#85's busy data at 34 body rows: 43 section rows overflow 22 free rows", async ($, on) => {
+test("#85's busy data at 34 body rows: 44 section rows overflow 22 free rows", async ($, on) => {
   const top = await busy($, on, 0)
   const window = windowOf(layout(top.tree))
   // A 4-row header (path, blank row, branch, counts) and the 2-row footer
@@ -432,15 +432,15 @@ test("#85's busy data at 34 body rows: 43 section rows overflow 22 free rows", a
   expect(height(window)).toBe(22)
   expect(window.filter((size) => size === B)).toHaveLength(5)
   expect(window.filter((size) => size === R)).toHaveLength(2)
-  // One stop per row: from MCP's third row (stop 14) the rest, 21 rows (Todo's
+  // One stop per row: from MCP's fourth row (stop 15) the rest, 21 rows (Todo's
   // 8 whole) and the last blank row, fills the 22.
-  expect(top.maxScroll).toBe(14)
+  expect(top.maxScroll).toBe(15)
 })
 
 test("#85's busy data scrolled to the end", async ($, on) => {
   const window = windowOf(layout((await busy($, on, 99)).tree))
-  expect(window[0]).toBe('󰅙  server 2failed ')
-  expect(window.slice(-2)).toEqual(['󰪞  planPlan · 0s', B])
+  expect(window[0]).toBe('󰅙  server 3failed ')
+  expect(window.slice(-2)).toEqual(['󰪞  planPlan0s', B])
   expect(height(window)).toBe(22)
 })
 

@@ -97,8 +97,10 @@ export type Task = {
   id: string // agentId, backgroundTaskId or Workflow taskId
   kind: 'agent' | 'shell' | 'workflow'
   type: string // subagentType, 'shell' or 'workflow'
-  label: string // description, the command's first line, or workflowName
-  parent?: string // parent agent id or Workflow taskId: draws └
+  label: string // description, the command, or workflowName
+  parent?: string // parent agent id or Workflow taskId
+  owner?: string // shell only: the agent type of the subagent that started it, or `workflow`
+  outputPath?: string // shell only: the file with its output, when Claude Code gives it
   transcriptDir?: string // workflow only
   status: string // running | completed | failed | killed | interrupted | other engine words
   startedAt: number // $.clock.now()
@@ -108,6 +110,18 @@ export type Task = {
   provenAt?: number // agent only: when a list read or a turn.complete first proved the list held it
   aborted?: boolean // agent only: its last turn was aborted
 }
+
+// A subagent or a Workflow run that the conversation started. `end` is unset
+// while it runs, and when ctui does not know how it ended.
+export type Work = {
+  id: string // agentId or Workflow taskId
+  kind: 'agent' | 'workflow'
+  type: string // subagentType or 'workflow'
+  label: string
+  end?: WorkEnd
+}
+// The end of the last run. `at` is 0 for an end that ctui read from the messages, which have no times.
+export type WorkEnd = { status: 'completed' | 'failed' | 'stopped'; at: number; ms?: number; reason?: string }
 
 // The `/ctui` menu's level, its Theme filter, and the top level's last pick.
 // `plugin` is the level of one section, which `focus` names. `ring` is the
@@ -148,7 +162,8 @@ declare module 'claude-code' {
       activeForms: Record<string, string> // Task id → activeForm, from TaskCreate/TaskUpdate inputs
       todoEnvSet?: boolean // ctui set CLAUDE_CODE_ENABLE_TODO_TOOLS
       versions?: Versions
-      tasks: Record<string, Task>
+      tasks: Record<string, Task> // what runs, and the subagents and Workflow runs that ended since the last change of the session
+      work?: Work[] // kept with the conversation; unset until read
       model?: string // $.session.model(), from the tick
       effort?: string | null // the session's effort; null when the model takes none
       turns: Turn[] // every finished turn of the session: old footers redraw on scroll

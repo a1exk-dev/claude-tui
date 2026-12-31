@@ -43,6 +43,10 @@ export type CtuiRow = {
   name: CtuiText
   mark?: CtuiMark
   detail?: CtuiText | CtuiText[]
+  // Internal. How deep the row stands below an earlier one, which `└` shows; none or 0 is the top.
+  level?: number
+  // Internal. A row below this one, under its name. The limit of the list does not count it.
+  under?: CtuiText
   // Internal. A click shows this text below the row. One is open in a section
   // at a time, so rows of 2 lists with one id open together.
   text?: string
@@ -61,6 +65,7 @@ export type CtuiTally = { type: 'tally'; items: CtuiTallyItem[]; short?: CtuiTal
 
 export type CtuiBlock =
   | { type: 'text'; text: string } // muted, and wraps
+  | { type: 'blank' } // internal, 1 row
   // A Long list: it shows `limit` rows, 4 by default, until a click on `↓ more`.
   // A list with no `id` has its position in the body as its id.
   | { type: 'list'; id?: string; rows: CtuiRow[]; limit?: CtuiRowLimit }
