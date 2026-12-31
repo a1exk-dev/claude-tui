@@ -38,6 +38,8 @@ _This release needs Claude Code 2.1.346 or later: update Claude Code before you 
 - Show the work from the time when Agents & shells and its toasts were off, after you turn the section on ([`d3e6996`](https://github.com/a1exk-dev/claude-tui/commit/d3e6996)) ([#573](https://github.com/a1exk-dev/claude-tui/pull/573)) (Aliaksandr Katkou)
 - Give the tab of the sidebar the name `Main session` while the `/ctui` menu or a full-screen view is open ([`479ef8f`](https://github.com/a1exk-dev/claude-tui/commit/479ef8f)) ([#577](https://github.com/a1exk-dev/claude-tui/pull/577)) (Aliaksandr Katkou)
 - Change the width of the open `/ctui` menu when the width of the terminal changes ([`2a9e804`](https://github.com/a1exk-dev/claude-tui/commit/2a9e804)) ([#579](https://github.com/a1exk-dev/claude-tui/pull/579)) (Aliaksandr Katkou)
+- Show the Limits cost row up to 0.8 s sooner when ctui reads many transcripts for the first time ([`ec7319e`](https://github.com/a1exk-dev/claude-tui/commit/ec7319e)) ([#578](https://github.com/a1exk-dev/claude-tui/pull/578)) (Aliaksandr Katkou)
+- Show the full month total in the Limits cost row after a session stops while ctui stores the totals ([`ec7319e`](https://github.com/a1exk-dev/claude-tui/commit/ec7319e)) ([#578](https://github.com/a1exk-dev/claude-tui/pull/578)) (Aliaksandr Katkou)
 
 ## [1.0.5] - 2026-12-23
 
