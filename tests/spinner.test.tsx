@@ -1,14 +1,15 @@
 import type { ClientSurface } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
+import type { Motion } from '../hooks/motion'
 import Spinner from '../hooks/spinner'
 
 // The Sidebar's sweep surface module (`hooks/spinner.tsx`), drawn in a test Pane through a surface
 // that holds its state and lets the test fire its `every` ticks.
 test('each every tick steps to the next frame and wraps after ⠲', async ($, on) => {
   const ticks: { ms: number; fn: () => void }[] = []
-  let state: number | undefined
-  let surface: ClientSurface<number> | undefined
+  let state: Motion | undefined
+  let surface: ClientSurface<Motion> | undefined
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     const ui = $.ui.resolve(e)
     surface ??= {
@@ -16,14 +17,14 @@ test('each every tick steps to the next frame and wraps after ⠲', async ($, on
       get state() {
         return state
       },
-      setState: (next: number) => {
+      setState: (next: Motion) => {
         state = next
       },
       every: (ms: number, fn: () => void) => {
         ticks.push({ ms, fn })
         return () => {}
       },
-    } as unknown as ClientSurface<number>
+    } as unknown as ClientSurface<Motion>
     return <ui.Box>{Spinner({ frames: ['⠴', '⠦', '⠖', '⠲'], still: '⠶', ms: 100, color: 'warning' }, surface)}</ui.Box>
   })
   const pane = await $.ui.mount({
