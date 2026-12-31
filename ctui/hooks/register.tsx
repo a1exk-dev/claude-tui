@@ -1215,6 +1215,12 @@ async function menuFacts($: EngineInterface): Promise<MenuFacts> {
   return { config, options, saved, external, themes: await themeNamesOf($) }
 }
 
+// The menu and the rows of its open level.
+async function shownMenu($: EngineInterface) {
+  const [menu, facts] = await Promise.all([menuOf($), menuFacts($)])
+  return { menu, rows: levelRows(menu, facts) }
+}
+
 // Selects a row or a field: the ring follows once the redraw has drawn it.
 async function select($: EngineInterface, menu: Menu, key: string, from = menuWindow.from) {
   await setMenu($, withSelected(menu, key, from))
@@ -1754,6 +1760,7 @@ export const register: Register = (on, given) => {
   // sidebar", "Task ends come from notifications and the agent list" and "A
   // Workflow run is one task row; teammates stay hidden". Every task hook observes only.
   on('agent.spawn', async ($, e, next) => {
+    // Refused, the subagent runs and shows, but is absent from the ended list.
     const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
     if (tracking && done.agentId && !e.isTeammate && !e.workflow) {
@@ -1824,6 +1831,7 @@ export const register: Register = (on, given) => {
   })
 
   on('tool.call', { tool: 'Workflow' }, async ($, e, next) => {
+    // Refused, the run goes on and shows, but is absent from the ended list.
     const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
     const result = done.isError ? undefined : done.result
@@ -2192,6 +2200,7 @@ export const register: Register = (on, given) => {
   // Not `session.compact`: "Summarize from here" in /rewind raises only this event.
   on('classic.PostCompact', async ($, e, next) => {
     if (e.agent_id === undefined) {
+      // Refused, Context keeps the values from before the compaction until the next reply.
       const session = await $.session.id().catch(() => undefined)
       void keep(contextKey($), session, (): ContextFill => ({ state: 'compacted' })).catch(() => undefined)
     }
@@ -2329,8 +2338,10 @@ export const register: Register = (on, given) => {
   // The engine moves the ring between the rows it has drawn. ctui moves it around
   // at the ends, and to a row outside the list window.
   on('ui.key', { component: 'Pane', requestId: MENU_PANE, key: ['up', 'down'] }, async ($, e, next) => {
-    const menu = await menuOf($)
-    const rows = levelRows(menu, await menuFacts($))
+    // Refused, the key goes on to the engine, which moves the ring only between the drawn rows.
+    const shown = await shownMenu($).catch(() => undefined)
+    if (!shown) return next(e)
+    const { menu, rows } = shown
     const stops = stopsOf(menu, rows)
     const to = stops.indexOf(selectedOf(menu, rows) ?? '') + (e.key === 'up' ? -1 : 1)
     const key = stops[(to + stops.length) % stops.length]
@@ -2345,8 +2356,10 @@ export const register: Register = (on, given) => {
 
   const PARTS: Record<string, Part> = { space: 'enter', left: 'prev', right: 'next', x: 'toggle', k: 'up', j: 'down', r: 'reset' }
   on('ui.key', { component: 'Pane', requestId: MENU_PANE, key: Object.keys(PARTS) }, async ($, e, next) => {
-    const menu = await menuOf($)
-    const key = selectedOf(menu, levelRows(menu, await menuFacts($)))
+    // Refused, the key goes on to the engine: the press is lost, and nothing changes.
+    const shown = await shownMenu($).catch(() => undefined)
+    if (!shown) return next(e)
+    const key = selectedOf(shown.menu, shown.rows)
     const part = PARTS[e.key]
     if (!key || !part || e.ctrl || e.meta || key === FILTER) return next(e)
     // A cost has no letters, so `r` is free there; the field keeps its other keys.

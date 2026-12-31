@@ -257,12 +257,13 @@ type World = {
   messages?: SessionMessage[]
   agentMessages?: Record<string, SessionMessage[]> // absent: Claude Code refuses them
   outputPath?: string
+  refusesId?: boolean // another mod refuses `$.session.id()`
 }
 function host(on: On, world: World) {
   let version = 1
   world.work ??= {}
   const sessionOf = () => world.session ?? 's1'
-  on('session.id', () => ({ value: sessionOf() }))
+  on('session.id', () => (world.refusesId ? { deny: 'refused by acme' } : { value: sessionOf() }))
   on('session.messages', (_, e) => {
     const messages = e.agentId === undefined ? (world.messages ?? []) : world.agentMessages?.[e.agentId]
     return messages ? { value: messages } : { value: { deny: 'no agent under that id' } as never }
@@ -1249,6 +1250,39 @@ test('an ended subagent stays after Claude Code drops it, and leaves the list wh
   expect(await rows()).toEqual([`${GONE}  list work dir`])
   expect(await details()).toEqual(['Explore · 3s'])
 })
+
+for (const { name, starts, answer, ends, running } of [
+  {
+    name: 'a subagent',
+    starts: ($: Engine): Promise<unknown> => spawn($, 'list work dir'),
+    answer: { agentId: 'a1' },
+    ends: ($: Engine) => notify($, 'a1', 'completed', 'Agent "list work dir" finished'),
+    running: `${SWEEP}  list work dir`,
+  },
+  {
+    name: 'a Workflow run',
+    starts: ($: Engine): Promise<unknown> => $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' }),
+    answer: { result: { taskId: 'w1' } },
+    ends: ($: Engine) => notify($, 'w1', 'completed', 'Workflow "review" completed'),
+    running: `${SWEEP}  review`,
+  },
+]) {
+  test(`${name} starts and shows with the session id refused, and only its ended row is lost`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world: World = { agents: [], toasts: [], refusesId: true }
+    host(on, world)
+    await start($)
+    expect(await starts($)).toMatchObject(answer)
+    await clock.settle()
+    world.refusesId = false
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([running])
+    await clock.advance(1000)
+    await ends($)
+    await clock.advance(1000)
+    expect(await rows()).toEqual([])
+  })
+}
 
 test('a rewind removes the subagents that the removed messages started, and keeps one that ended in them', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })

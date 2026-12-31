@@ -755,7 +755,7 @@ for (const text of ['100abc', '-5']) {
 // The keys. The test kit raises no `ui.key`, so ctui's own hooks run on a `$`
 // that holds the store, the state, the panes and a clock, from a session that started.
 
-type KeyWorld = { menu?: MenuState; saved?: Record<string, unknown>; options?: PluginOptions; panes?: string[]; focused?: string; deny?: string; bodyRows?: number }
+type KeyWorld = { menu?: MenuState; saved?: Record<string, unknown>; options?: PluginOptions; panes?: string[]; focused?: string; deny?: string; refuse?: string; bodyRows?: number }
 async function pressKeys(world: KeyWorld, keys: readonly string[], site: { component: 'Pane' | 'Prompt'; requestId: string } = { component: 'Pane', requestId: 'ctui' }) {
   const seen = { settings: world.saved ?? {}, menu: world.menu, panes: [] as string[], focuses: [] as string[], toasts: [] as string[], wentOn: [] as string[] }
   const open = new Set(world.panes ?? ['sidebar', 'ctui'])
@@ -765,6 +765,7 @@ async function pressKeys(world: KeyWorld, keys: readonly string[], site: { compo
   register(record as unknown as On, world.options ?? {})
   const timers: { at: number; run: () => unknown }[] = []
   let now = 0
+  let refusal: string | undefined // of each read of the menu's state, while a key is handled
   const settle = async () => {
     // Work that ctui does not await ends in a few turns of the queue.
     for (let i = 0; i < 200; i++) await Promise.resolve()
@@ -786,7 +787,10 @@ async function pressKeys(world: KeyWorld, keys: readonly string[], site: { compo
       sleep: async () => undefined,
     },
     state: {
-      get: async ({ key }: { key: string }) => ({ value: key === 'menu' ? seen.menu : undefined }),
+      get: async ({ key }: { key: string }) => {
+        if (key === 'menu' && refusal) throw new Error(refusal)
+        return { value: key === 'menu' ? seen.menu : undefined }
+      },
       set: async ({ key }: { key: string }, value: unknown) => void (key === 'menu' && (seen.menu = value as MenuState)),
     },
     store: {
@@ -824,7 +828,9 @@ async function pressKeys(world: KeyWorld, keys: readonly string[], site: { compo
       const props = { placement: 'dock', bodyColumns: 42, scroll: { bodyRows: world.bodyRows ?? 30 } }
       await raise('ui.render', { component: 'Pane', requestId: 'ctui', surface: 'terminal', props }, () => ({}))
     }
+    refusal = world.refuse
     await raise('ui.key', { ...site, key }, () => (seen.wentOn.push(key), {}))
+    refusal = undefined
     for (let timer; (timer = timers.sort((a, b) => a.at - b.at).shift()); ) {
       now = timer.at
       await timer.run()
@@ -881,6 +887,15 @@ for (const { name, menu, keys } of FIELDS) {
     const seen = await pressKeys({ menu, saved: { theme: 'everforest', limits_cost_monthly: 250 } }, keys)
     expect(seen.wentOn).toEqual(keys)
     expect(seen.settings).toEqual({ theme: 'everforest', limits_cost_monthly: 250 })
+  })
+}
+
+for (const key of ['up', 'down', 'x', 'space', 'r']) {
+  test(`with the state of the menu refused, ${key} goes on to the engine and changes nothing`, async () => {
+    const seen = await pressKeys({ menu: at('plugins', 'plugin-context'), saved: { context_enable: false }, refuse: 'refused by another mod' }, [key])
+    expect(seen.wentOn).toEqual([key])
+    expect(seen.settings).toEqual({ context_enable: false })
+    expect(seen.focuses).toEqual([])
   })
 }
 
