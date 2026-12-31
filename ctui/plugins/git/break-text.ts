@@ -1,16 +1,11 @@
-// A text in rows of `width` columns, one column for each code point.
-const lengthOf = (text: string) => [...text].length
-const headOf = (text: string, width: number) => [...text].slice(0, width).join('')
-const tailOf = (text: string, width: number) => [...text].slice(Math.max(lengthOf(text) - width, 0)).join('')
+import { cellsOf, cutTo, headOf, tailOf } from '../../hooks/cells'
 
-const cutEnd = (text: string, width: number) =>
-  lengthOf(text) > width ? `${headOf(text, width - 1).trimEnd()}…` : text
-const cutStart = (text: string, width: number) => (lengthOf(text) > width ? `…${tailOf(text, width - 1)}` : text)
+const cutStart = (text: string, width: number) => (cellsOf(text) > width ? `…${tailOf(text, width - 1)}` : text)
 
 /** The 1 or 2 rows of a branch: it breaks at the last column, and the second row loses its end. */
 export function breakName(name: string, width: number): string[] {
   const head = headOf(name, width)
-  return head === name ? [name] : [head, cutEnd(name.slice(head.length), width)]
+  return head === name ? [name] : [head, cutTo(name.slice(head.length), width)]
 }
 
 /**
@@ -18,7 +13,7 @@ export function breakName(name: string, width: number): string[] {
  * a folder name longer than a row. The first row loses its start.
  */
 export function breakPath(path: string, width: number): string[] {
-  const fits = (text: string) => lengthOf(text) <= width
+  const fits = (text: string) => cellsOf(text) <= width
   if (fits(path)) return [path]
   // Where the folder name at `index` starts and ends.
   const folderAt = (index: number) => {

@@ -5,7 +5,7 @@ import { MARKS, type Mark, SWEEP, SWEEP_ROLE } from '../plugins/marks'
 import type { SidebarUi } from '../plugins/plugin'
 import type { CtuiMark, CtuiRow, CtuiRowLimit, CtuiText } from '../plugins/section'
 import { ROW_LIMIT } from './config'
-import { wrapped } from './format'
+import { wrapped } from './cells'
 import { openRows } from './openrow'
 import type { RowProps, TextRun } from './row'
 

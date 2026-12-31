@@ -1,3 +1,4 @@
+import { cutTo } from '../../hooks/cells'
 import { formatElapsed } from '../../hooks/format'
 import type { EndedWork } from '../../hooks/work'
 import type { Task, WorkEnd } from '../../types'
@@ -11,10 +12,7 @@ const iconOf = (kind: Task['kind']): CtuiMark => ({ glyph: WORK_ICONS[kind].glyp
 
 // An agent name takes 10 columns at most.
 const AGENT_COLUMNS = 10
-const agentName = (type: string) => {
-  const chars = [...type]
-  return chars.length > AGENT_COLUMNS ? `${chars.slice(0, AGENT_COLUMNS - 1).join('')}…` : type
-}
+const agentName = (type: string) => cutTo(type, AGENT_COLUMNS)
 
 // The running tasks of `kind`, the oldest first. A subagent stands below the
 // one that started it, while that one runs.

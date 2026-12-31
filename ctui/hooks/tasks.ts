@@ -3,6 +3,7 @@
 // go to toasts, the live list goes to the sidebar").
 
 import type { Task } from '../types'
+import { cutTo } from './cells'
 import { formatElapsed } from './format'
 
 export type TaskNotification = {
@@ -71,12 +72,9 @@ export const isStart = (toast: Toast) => isTaskToast(toast) && toast.event === '
 const line = (text: string) => text.replace(/\s*\n\s*/g, ' ')
 
 // The box draws 3 rows of 40 columns: a longer name would push out the time or the reason.
-const NAME_CHARS = 60
+const NAME_COLUMNS = 60
 
-function toastName({ label }: Task) {
-  const chars = [...line(label)]
-  return chars.length > NAME_CHARS ? `${chars.slice(0, NAME_CHARS - 1).join('').trimEnd()}…` : chars.join('')
-}
+const toastName = ({ label }: Task) => cutTo(line(label), NAME_COLUMNS)
 
 const PLURAL = { agent: 'subagents', shell: 'shells', workflow: 'workflow runs' }
 

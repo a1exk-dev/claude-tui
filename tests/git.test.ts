@@ -91,6 +91,8 @@ for (const { name, path, expected } of [
   { name: 'breaks after a slash', path: '~/abc/defghi', expected: ['~/abc/', 'defghi'] },
   { name: 'the last folder alone is too long', path: '~/abcdefghijklm', expected: ['~/abcdefgh', 'ijklm'] },
   { name: 'too long for 2 rows', path: '~/one/two/three/four/five', expected: ['…wo/three/', 'four/five'] },
+  { name: 'wide characters break after a slash', path: '~/文書/設計書', expected: ['~/文書/', '設計書'] },
+  { name: 'wide characters too long for 2 rows', path: '~/資料/文書/設計/漢字漢字漢', expected: ['…書/設計/', '漢字漢字漢'] },
 ]) {
   test(`a path in rows of 10 columns: ${name}`, () => {
     expect(breakPath(path, 10)).toEqual(expected)
@@ -101,6 +103,9 @@ for (const { name, branch, expected } of [
   { name: 'fits', branch: 'feature/ab', expected: ['feature/ab'] },
   { name: 'breaks at the last column', branch: 'feature/abcd', expected: ['feature/ab', 'cd'] },
   { name: 'too long for 2 rows', branch: 'feature/abcdefghijklmnop', expected: ['feature/ab', 'cdefghijk…'] },
+  { name: 'a wide character does not fit in the last column', branch: 'fix/a漢字漢字', expected: ['fix/a漢字', '漢字'] },
+  { name: 'wide characters too long for 2 rows', branch: '漢字'.repeat(6), expected: ['漢字漢字漢', '字漢字漢…'] },
+  { name: 'an emoji of many code points is 1 character of 2 columns', branch: 'feature/👩‍💻👩‍💻', expected: ['feature/👩‍💻', '👩‍💻'] },
 ]) {
   test(`a branch in rows of 10 columns: ${name}`, () => {
     expect(breakName(branch, 10)).toEqual(expected)
