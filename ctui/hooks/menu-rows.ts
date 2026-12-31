@@ -14,7 +14,7 @@ import type { Saved } from './settings'
 
 export const MENU_START: Menu = { level: 'top', filter: '', picks: {} }
 
-// Where Esc goes from each level; none at the top, where it closes the menu.
+/** Where Esc goes from each level; none at the top, where it closes the menu. */
 export const PARENT: Record<MenuLevel, MenuLevel | undefined> = { top: undefined, plugins: 'top', plugin: 'plugins', themes: 'top' }
 
 // A row's key is also the `element` of its `ui.press`, `ui.input` and
@@ -26,13 +26,17 @@ export const topKey = (id: string) => 'row-' + id
 export const rowKey = (id: string) => 'plugin-' + id
 export const themeKey = (slug: string) => 'theme-' + slug
 export const settingKey = (option: string) => 'setting-' + option
-// The Monthly cost field takes a new key to show a value again that ctui
-// changed or refused: a field keeps what was typed while its `value` stays the same.
+/**
+ * The Monthly cost field takes a new key to show a value again that ctui
+ * changed or refused: a field keeps what was typed while its `value` stays the same.
+ */
 export const monthlyKey = (entry = 0) => MONTHLY + entry
 export const isMonthlyKey = (key: string) => key.startsWith(MONTHLY)
 
-// `order` with `id` moved past its neighbour in `shown`, up or down, held at
-// either end. The ids the menu doesn't show keep their places.
+/**
+ * `order` with `id` moved past its neighbour in `shown`, up or down, held at
+ * either end. The ids the menu doesn't show keep their places.
+ */
 export function moveId(order: readonly string[], id: string, by: -1 | 1, shown: readonly string[]): string[] {
   const listed = order.filter((held) => shown.includes(held))
   const neighbour = listed[listed.indexOf(id) + by]
@@ -42,28 +46,30 @@ export function moveId(order: readonly string[], id: string, by: -1 | 1, shown: 
   return moved
 }
 
-// A Theme: the `theme` setting's slug and its file's `name`, as `/theme` lists it.
+/** A Theme: the `theme` setting's slug and its file's `name`, as `/theme` lists it. */
 export type ThemeName = { slug: string; name: string }
 
-// `inherit` first, then the Themes by name A–Z; the filter matches a name
-// anywhere, any case.
+/**
+ * `inherit` first, then the Themes by name A–Z; the filter matches a name
+ * anywhere, any case.
+ */
 export function themeRows(themes: readonly ThemeName[], filter: string): ThemeName[] {
   const named = [...themes].filter(({ slug }) => slug !== 'inherit').sort((a, b) => a.name.localeCompare(b.name))
   const needle = filter.trim().toLowerCase()
   return [{ slug: 'inherit', name: 'inherit' }, ...named].filter(({ name }) => name.toLowerCase().includes(needle))
 }
 
-// The settings in force and where they come from, and the sections of External Sidebar plugins.
+/** The settings in force and where they come from, and the sections of External Sidebar plugins. */
 export type MenuFacts = { config: Config; options: PluginOptions; saved: Saved; themes: readonly ThemeName[]; external: readonly CtuiSection[] }
 
 type Value = string | number | boolean
-// One setting the menu saves.
+/** One setting the menu saves. */
 export type Setting = { key: string; value: Value | string[] }
-// What a save writes: one setting, or a reset that deletes saved ones.
+/** What a save writes: one setting, or a reset that deletes saved ones. */
 export type Change = { set: Setting } | { reset: readonly string[] | 'all' }
 export type Action = Change | { open: Exclude<MenuLevel, 'top'>; plugin?: string } | { ask: true }
 
-// The part of a row a key or a click names. `enter` is the row itself.
+/** The part of a row a key or a click names. `enter` is the row itself. */
 export type Part = 'enter' | 'prev' | 'next' | 'toggle' | 'up' | 'down' | 'reset'
 
 export type Tone = 'on' | 'off' | 'main' | 'muted' | 'accent'
@@ -209,9 +215,10 @@ function topRows(menu: Menu, facts: MenuFacts): Row[] {
   ]
 }
 
+// The help of an External Sidebar plugin has its id, which the toasts name it by.
 function pluginRow(section: Listed, facts: MenuFacts): Row {
   const { id, title } = section
-  const { config } = facts
+  const { config, external } = facts
   const { enable: isOn, startState = 'last' } = sectionConfig(config, id)
   const enable = enableOf(id)
   const changed = isSaved(enable.key, facts)
@@ -220,7 +227,7 @@ function pluginRow(section: Listed, facts: MenuFacts): Row {
       ? 'enter shows the settings'
       : undefined
   return {
-    ...openRow(rowKey(id), title, 'enter opens its settings.', startState, { open: 'plugin', plugin: id }),
+    ...openRow(rowKey(id), title, external.some((held) => held.id === id) ? `${id}. enter opens settings.` : 'enter opens its settings.', startState, { open: 'plugin', plugin: id }),
     eye: isOn ? 'on' : 'off',
     moves: true,
     ...(changed && { changed }),
@@ -235,7 +242,7 @@ function pluginRow(section: Listed, facts: MenuFacts): Row {
   }
 }
 
-// The rows of the open level.
+/** The rows of the open level. */
 export function levelRows(menu: Menu, facts: MenuFacts): Row[] {
   if (menu.level === 'plugins') return listed(facts).map((section) => pluginRow(section, facts))
   if (menu.level === 'plugin') {
@@ -257,27 +264,29 @@ export function levelRows(menu: Menu, facts: MenuFacts): Row[] {
   return topRows(menu, facts)
 }
 
-// The names of the open levels, below `Settings`.
+/** The names of the open levels, below `Settings`. */
 export const crumbsOf = (menu: Menu, facts: MenuFacts) =>
   ({ top: [], plugins: ['Plugins'], plugin: ['Plugins', allSections(facts).find(({ id }) => id === menu.focus)?.title ?? ''], themes: ['Themes'] })[menu.level]
 
-// What the arrows go through: the rows, and the Themes' filter above them.
+/** What the arrows go through: the rows, and the Themes' filter above them. */
 export const stopsOf = (menu: Menu, rows: readonly Row[]) => [...(menu.level === 'themes' ? [FILTER] : []), ...rows.map(({ key }) => key)]
 
-// The selected stop: the one with the ring, else the first.
+/** The selected stop: the one with the ring, else the first. */
 export function selectedOf(menu: Menu, rows: readonly Row[]) {
   const stops = stopsOf(menu, rows)
   return stops.find((key) => key === menu.ring) ?? stops[0]
 }
 
-// `menu` with `key` selected. A different row ends the question of `Reset all`.
+/** `menu` with `key` selected. A different row ends the question of `Reset all`. */
 export function withSelected(menu: Menu, key: string, from = menu.from): Menu {
   const { asking, from: _, ...rest } = menu
   return { ...rest, ring: key, ...(from !== undefined && { from }), ...(asking && key === topKey('reset') && { asking }) }
 }
 
-// The first row of the list window of `room` rows: `from`, or the nearest one
-// that keeps the selected row inside. `selected` is -1 off the list.
+/**
+ * The first row of the list window of `room` rows: `from`, or the nearest one
+ * that keeps the selected row inside. `selected` is -1 off the list.
+ */
 export function windowFrom(count: number, room: number, from: number, selected: number) {
   const near = selected < 0 ? from : Math.min(Math.max(from, selected - room + 1), selected)
   return Math.min(Math.max(near, 0), Math.max(count - room, 0))
@@ -295,7 +304,7 @@ function labelOf(key: string) {
   return option === 'enable' ? id : `${option === 'start_state' ? 'Start state' : 'Row limit'} for ${id}`
 }
 
-// The toast for a change ctui could not save.
+/** The toast for a change ctui could not save. */
 export function failedText(change: Change, reason: string) {
   if ('reset' in change) return `Can't reset ${change.reset === 'all' ? 'the settings' : change.reset.map(labelOf).join(', ')}: ${reason}`
   const { key, value } = change.set
@@ -306,7 +315,7 @@ export function failedText(change: Change, reason: string) {
   return `Can't change ${labelOf(key)}: ${reason}`
 }
 
-// Who holds `/ctui`, from `$.command.register`'s refusal.
+/** Who holds `/ctui`, from `$.command.register`'s refusal. */
 export function takenBy(refusal: string) {
   const plugin = /the plugin (\S+) registered it/.exec(refusal)?.[1]
   if (plugin) return `the ${plugin} plugin`

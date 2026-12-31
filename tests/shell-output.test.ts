@@ -27,21 +27,32 @@ for (const { name, raw, isTail, expected } of [
   })
 }
 
-test('a notification gives the end, and the file gives the code that it lacks', () => {
-  const ends = [
-    { status: 'failed', summary: 'Background command "x" failed with exit code 3', exitCode: 3 },
-    { status: 'completed', summary: 'Background command "x" completed (exit code 0)', exitCode: 0 },
-    { status: 'completed' },
-    { status: 'killed', summary: 'Background command "x" was stopped' },
-    { status: 'killed', summary: 'Background command "x" stopped after reaching its background time limit' },
-  ].map((note) => endOfNote({ id: 'b1', ...note }))
-  expect(ends.map((end) => endText(end))).toEqual(['Exited · code 3', 'Exited · code 0', 'Exited', 'Killed', 'Timed out'])
+const LIMITED = { status: 'killed', summary: 'Background command "x" stopped after reaching its background time limit' }
+for (const { name, note, text } of [
+  { name: 'a failure', note: { status: 'failed', summary: 'Background command "x" failed with exit code 3', exitCode: 3 }, text: 'Exited · code 3' },
+  { name: 'an exit', note: { status: 'completed', summary: 'Background command "x" completed (exit code 0)', exitCode: 0 }, text: 'Exited · code 0' },
+  { name: 'an exit with no code', note: { status: 'completed' }, text: 'Exited' },
+  { name: 'a stop', note: { status: 'killed', summary: 'Background command "x" was stopped' }, text: 'Killed' },
+  { name: 'a stop of a command that names a time limit', note: { status: 'killed', summary: 'Background command "grep time limit" was stopped' }, text: 'Killed' },
+  { name: 'a time limit', note: LIMITED, text: 'Timed out' },
+]) {
+  test(`a notification gives the end: ${name}`, () => {
+    expect(endText(endOfNote({ id: 'b1', ...note }))).toBe(text)
+  })
+}
+
+test('a shell with no end runs', () => {
   expect(endText(undefined)).toBe('Running')
-  const inFile = { state: 'exited', code: 7 } as const
-  expect([shellEnd(ends[2], inFile), shellEnd(ends[4], { state: 'killed' }), shellEnd(undefined, inFile), shellEnd(undefined, undefined)]).toEqual([
-    inFile,
-    { state: 'timeout' },
-    inFile,
-    undefined,
-  ])
 })
+
+const IN_FILE = { state: 'exited', code: 7 } as const
+for (const { name, told, inFile, expected } of [
+  { name: 'the file gives the code that the notification lacks', told: endOfNote({ id: 'b1', status: 'completed' }), inFile: IN_FILE, expected: IN_FILE },
+  { name: 'the notification gives the time limit that the file lacks', told: endOfNote({ id: 'b1', ...LIMITED }), inFile: { state: 'killed' } as const, expected: { state: 'timeout' } },
+  { name: 'only the file has the end', told: undefined, inFile: IN_FILE, expected: IN_FILE },
+  { name: 'nothing has the end', told: undefined, inFile: undefined, expected: undefined },
+]) {
+  test(`the end of a shell: ${name}`, () => {
+    expect(shellEnd(told, inFile)).toEqual(expected)
+  })
+}

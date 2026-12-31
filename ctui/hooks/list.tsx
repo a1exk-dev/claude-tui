@@ -13,13 +13,16 @@ import type { RowProps, TextRun } from './row'
 //
 // An item is what a click opens or closes in a section: `more:<list>` is the
 // rest of a Long list, `closed:<list>` a Closed list, `text:<row>` the text of a
-// row, and `rows:<row>` the rows below a row. `$.state` holds the open items of
-// each section.
+// row, and `rows:<row>` the rows below a row. The list that a click shows has the
+// name of its own item, as `more:closed:<list>`. `$.state` holds the open items
+// of each section.
 
 export type OpenItems = Record<string, readonly string[]>
 
-// The open items after a click on `item`. One text is open in a section at a time,
-// and the rest of a Long list closes with the row that holds the list.
+/**
+ * The open items after a click on `item`. One text is open in a section at a time,
+ * and the rest of a Long list closes with the item that shows the list.
+ */
 export function toggleItem(open: OpenItems, section: string, item: string): OpenItems {
   const items = open[section] ?? []
   const isText = (held: string) => held.startsWith('text:')
@@ -27,25 +30,29 @@ export function toggleItem(open: OpenItems, section: string, item: string): Open
   return { ...open, [section]: items.includes(item) ? rest : [...rest, item] }
 }
 
-// The open items after a fold of `section`, which closes them all.
+/** The open items after a fold of `section`, which closes them all. */
 export function closeItems(open: OpenItems, section: string): OpenItems {
   const { [section]: _, ...rest } = open
   return rest
 }
 
-// The key of a row's `Client`, whose click arrives with it at `ui.message`. The
-// id of a section holds no `/` and no `#`. `line` tells the rows of one item apart.
-export const itemKey = (section: string, item: string, line?: number) => `row-${section}${line === undefined ? '' : `#${line}`}/${item}`
+/**
+ * The key of a row's `Client`, whose click arrives with it at `ui.message`. The
+ * id of a section holds no `/` and no `#`. `line` tells the rows of one item apart.
+ */
+export const itemKey = (section: string, item: string, line?: number) => `row-${section}${line === undefined ? '' : '#' + line}/${item}`
 export function itemOfKey(key: string): { section: string; item: string } | undefined {
   const [, section, item] = /^row-([^/#]+)(?:#\d+)?\/(.+)$/s.exec(key) ?? []
   return section !== undefined && item !== undefined ? { section, item } : undefined
 }
 
-// One row of a section's body. `item` is there when the row takes the keyboard
-// for its click.
+/**
+ * One row of a section's body. `item` is there when the row takes the keyboard
+ * for its click.
+ */
 export type BodyRow = { node: RenderNode; item?: string }
 
-// What a section's rows draw with. `width` is a body row's width in cells.
+/** What a section's rows draw with. `width` is a body row's width in cells. */
 export type SectionDraw = {
   ui: SidebarUi
   section: string
@@ -57,10 +64,10 @@ export type SectionDraw = {
   onAction: (action: string) => Promise<unknown> // tells the author of the section about a click
 }
 
-// The id of a list in a key, before a `/`. An author can put a `/` in the id.
+/** The id of a list in a key, before a `/`. An author can put a `/` in the id. */
 export const partOf = (list: string) => list.replace(/[%/]/g, encodeURIComponent)
 
-// The columns that a mark and its gap take: a text below a row starts under its name.
+/** The columns that a mark and its gap take: a text below a row starts under its name. */
 export const MARK_COLUMNS = 3
 
 const NAMED: Record<Exclude<CtuiMark, 'in-progress' | object>, Mark> = {
@@ -71,7 +78,7 @@ const NAMED: Record<Exclude<CtuiMark, 'in-progress' | object>, Mark> = {
   'in-progress-still': { glyph: SWEEP.still, role: SWEEP_ROLE },
 }
 
-// A mark as the surface modules draw it.
+/** A mark as the surface modules draw it. */
 export function markOf(mark: CtuiMark, c: Colors): NonNullable<RowProps['mark']> {
   if (mark === 'in-progress') return { ...SWEEP, color: c[SWEEP_ROLE] }
   if (typeof mark === 'object' && 'moves' in mark) return { ...SWEEP, color: c[mark.color] }
@@ -80,7 +87,7 @@ export function markOf(mark: CtuiMark, c: Colors): NonNullable<RowProps['mark']>
   return { glyph, color: c[role] }
 }
 
-// A text in its color, `role` when it names none. A line break shows as a space.
+/** A text in its color, `role` when it names none. A line break shows as a space. */
 export const runOf = (value: CtuiText, role: Role, c: Colors): TextRun => {
   const { text, color } = typeof value === 'string' ? { text: value, color: role } : value
   return { text: text.replace(/\s*\n\s*/g, ' '), color: c[color] }
@@ -97,13 +104,15 @@ const clickRow = ({ ui, section, width, rowBackground }: SectionDraw, item: stri
   node: ui.row(itemKey(section, item), width, { ...props, background: rowBackground }),
 })
 
-// The last row of a list that hides some of its rows.
+/** The last row of a list that hides some of its rows. */
 export function moreRow(draw: SectionDraw, item: string, isOpen: boolean): BodyRow {
   return clickRow(draw, item, { name: [], detail: [{ text: isOpen ? '↑ less' : '↓ more', color: draw.colors.muted }] })
 }
 
-// `entries` with a last row that opens and closes the rest when there are more
-// than `limit`. An entry is one item of the list with the rows below it.
+/**
+ * `entries` with a last row that opens and closes the rest when there are more
+ * than `limit`. An entry is one item of the list with the rows below it.
+ */
 export function longList(draw: SectionDraw, list: string, entries: readonly (readonly BodyRow[])[], limit: CtuiRowLimit = ROW_LIMIT): BodyRow[] {
   if (limit === 'all' || entries.length <= limit) return entries.flat()
   const item = `more:${list}`
@@ -111,7 +120,7 @@ export function longList(draw: SectionDraw, list: string, entries: readonly (rea
   return [...(isOpen ? entries : entries.slice(0, limit)).flat(), moreRow(draw, item, isOpen)]
 }
 
-// A blank row, then a row with `text` and a sign, whose click shows `entries`.
+/** A blank row, then a row with `text` and a sign, whose click shows `entries`. */
 export function closedList(
   draw: SectionDraw,
   list: string,
@@ -126,12 +135,14 @@ export function closedList(
   return [
     { node: '' },
     clickRow(draw, item, { name: runsOf(text, 'muted', draw.colors), detail: [sign] }),
-    ...(isOpen ? longList(draw, list, entries, limit) : []),
+    ...(isOpen ? longList(draw, item, entries, limit) : []),
   ]
 }
 
-// The entry of one row of a list: the row, the one under it, and what a click
-// shows below them while that is open. `limit` is the one of the list, for the rows below the row.
+/**
+ * The entry of one row of a list: the row, the one under it, and what a click
+ * shows below them while that is open. `limit` is the one of the list, for the rows below the row.
+ */
 export function entryOf(draw: SectionDraw, list: string, row: CtuiRow, limit?: CtuiRowLimit): BodyRow[] {
   const { ui, section, width, colors: c } = draw
   const lead = row.level ? { text: `${'  '.repeat(row.level - 1)}└ `, color: c.faint } : undefined

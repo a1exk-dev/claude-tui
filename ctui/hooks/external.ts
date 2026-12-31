@@ -19,12 +19,14 @@ import { graphemesOf } from './cells'
 
 const VERSION = 1 // the contract version that ctui draws
 
-// The innermost answer of `$.ctui.sections`. It is absent when an author's hook
-// drops what stands below it. It has the form of a section, so that an author
-// can read each item of the answer, and its id is one that no author can have.
+/**
+ * The innermost answer of `$.ctui.sections`. It is absent when an author's hook
+ * drops what stands below it. It has the form of a section, so that an author
+ * can read each item of the answer, and its id is one that no author can have.
+ */
 export const END: CtuiSection = { version: VERSION, id: 'ctui', title: '', body: [] }
 
-// A toast for one section. It shows one time in a session for each `key`.
+/** A toast for one section. It shows one time in a session for each `key`. */
 export type Problem = { key: string; text: string }
 
 type Fields = Record<string, unknown>
@@ -225,7 +227,7 @@ const nameOf = (item: unknown): string => {
 
 const incorrect = (name: string, field: string): Problem => ({ key: `${name} ${field}`, text: `"${name}" has an incorrect "${lineOf(field)}".` })
 
-// The sections of an answer of `$.ctui.sections` that ctui can draw, and what the person must know.
+/** The sections of an answer of `$.ctui.sections` that ctui can draw, and what the person must know. */
 export function checkSections(answer: unknown): { sections: CtuiSection[]; problems: Problem[] } {
   const items: unknown[] = Array.isArray(answer) ? answer : []
   const given = items.filter((item) => !(isFields(item) && item.id === END.id))

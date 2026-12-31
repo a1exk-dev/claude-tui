@@ -62,7 +62,7 @@ for (const { name, rows, limit, open, expected } of [
 const sign = (text: string) => ({ text: `5 ended${text}`, item: 'closed:ended' })
 for (const { name, rows, open, expected } of [
   { name: 'closed', rows: FIVE, expected: [...plain(''), sign('+')] },
-  { name: 'open, it is a Long list', rows: FIVE, open: ['closed:ended'], expected: [...plain(''), sign('−'), ...plain('a', 'b', 'c', 'd'), { ...MORE, item: 'more:ended' }] },
+  { name: 'open, it is a Long list', rows: FIVE, open: ['closed:ended'], expected: [...plain(''), sign('−'), ...plain('a', 'b', 'c', 'd'), { ...MORE, item: 'more:closed:ended' }] },
   { name: 'with no rows', rows: [], expected: [] },
 ]) {
   test(`a Closed list: ${name}`, async ($, on) => {
@@ -88,6 +88,12 @@ test('one text is open in a section at a time; its lists stay open, and a fold c
   expect(open).toEqual({ mcp: ['more:0'], skills: ['closed:available', 'text:review'] })
   expect(toggleItem(open, 'skills', 'text:review')).toEqual({ mcp: ['more:0'], skills: ['closed:available'] })
   expect(closeItems(open, 'skills')).toEqual({ mcp: ['more:0'] })
+})
+
+test('a Closed list closes with its rest, so it opens again with its first rows', () => {
+  const open = toggleItem(toggleItem({ agents: ['text:x'] }, 'agents', 'closed:ended'), 'agents', 'more:closed:ended')
+  expect(open).toEqual({ agents: ['text:x', 'closed:ended', 'more:closed:ended'] })
+  expect(toggleItem(open, 'agents', 'closed:ended')).toEqual({ agents: ['text:x'] })
 })
 
 // cspell:ignore tooluser

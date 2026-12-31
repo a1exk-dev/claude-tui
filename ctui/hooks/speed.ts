@@ -7,7 +7,7 @@ import type { Speed, SpeedStep } from '../types'
 const CHARS_PER_TOKEN = 4
 const MAX_TURNS = 30
 
-// What a running step of the main conversation measured until now, in `$.clock.now()`'s ms.
+/** What a running step of the main conversation measured until now, in `$.clock.now()`'s ms. */
 export type StepMeter = {
   turn: string
   isFirst: boolean // of its turn
@@ -25,8 +25,10 @@ export const meterOf = ({ turnId, index }: Pick<TurnStepInput, 'turnId' | 'index
   chars: 0,
 })
 
-// Passes `stream` on unchanged and measures it. `now` answers undefined when
-// the clock refuses, so that no failure of a measurement stops the reply.
+/**
+ * Passes `stream` on unchanged and measures it. `now` answers undefined when
+ * the clock refuses, so that no failure of a measurement stops the reply.
+ */
 export async function* measured<R>(
   stream: AsyncGenerator<TurnStepChunk, R>,
   meter: StepMeter,
@@ -71,14 +73,16 @@ function stepOf({ turn, isFirst, startedAt, firstTokenAt }: StepMeter, output?: 
   }
 }
 
-// The step at `now`, with TG as an estimate. No text, as during hidden thinking, gives none.
+/** The step at `now`, with TG as an estimate. No text, as during hidden thinking, gives none. */
 export function estimated(meter: StepMeter, now: number): SpeedStep {
   const { firstTokenAt, endedAt = now, chars } = meter
   return stepOf(meter, firstTokenAt === undefined || !chars ? undefined : { tokens: chars / CHARS_PER_TOKEN, ms: endedAt - firstTokenAt })
 }
 
-// The step after its end. With no `stopReason` its token counts are wrong, so
-// it gives only its TTFT.
+/**
+ * The step after its end. With no `stopReason` its token counts are wrong, so
+ * it gives only its TTFT.
+ */
 export function counted(meter: StepMeter, result: Pick<TurnStepResult, 'stopReason' | 'usage'> | undefined): SpeedStep {
   const { firstTokenAt, endedAt } = meter
   if (!result?.stopReason || !result.usage) return stepOf(meter)
@@ -93,8 +97,10 @@ const barsOf = (step: SpeedStep) => {
   return tg === undefined ? [] : [Math.round(tg * 10) / 10]
 }
 
-// `held` with `step` in its turn. The first step of a new turn makes the last
-// turn an older one, of which only the bar stays.
+/**
+ * `held` with `step` in its turn. The first step of a new turn makes the last
+ * turn an older one, of which only the bar stays.
+ */
 export function addStep(held: Speed | undefined, step: SpeedStep): Speed {
   if (!held) return { older: [], last: step }
   const { older, last } = held
@@ -111,8 +117,10 @@ export type SpeedValues = {
   hasLastTurn: boolean // the last of `speeds` is the last turn's
 }
 
-// `live` is the step in progress, or the last one while its turn runs. Its
-// estimate counts only until `held` has the step itself.
+/**
+ * `live` is the step in progress, or the last one while its turn runs. Its
+ * estimate counts only until `held` has the step itself.
+ */
 export function speedValues(held: Speed | undefined, live: SpeedStep | null | undefined): SpeedValues {
   const speed = live && held?.last.at !== live.at ? addStep(held, live) : held
   const isRunning = !!live

@@ -149,15 +149,16 @@ const FIVE = [
   // An end that ctui read from the messages can have no time.
   ended('Find', 'completed', { end: { status: 'completed', at: 0 } }),
 ]
-for (const { name, ended: work, open, limit, expected } of [
-  { name: 'closed', ended: FIVE, open: [], expected: ['', '5 ended · 1 failed | +'] },
-  { name: 'with no failure', ended: FIVE.slice(0, 1), open: [], expected: ['', '1 ended | +'] },
+for (const { name, ended: work, open, limit, expected, reasons } of [
+  { name: 'closed', ended: FIVE, open: [], expected: ['', '5 ended · 1 failed | +'], reasons: [] },
+  { name: 'with no failure', ended: FIVE.slice(0, 1), open: [], expected: ['', '1 ended | +'], reasons: [] },
   {
     name: 'open, a reason does not count for the row limit',
     ended: FIVE,
     open: OPEN,
     limit: 3,
     expected: ['', '5 ended · 1 failed | −', `${DONE}  Compare | general · 21s`, `${GONE}  Check | general · 21s`, 'auth failed', `${STOPPED}  Rewrite | general · 21s`, ' | ↓ more'],
+    reasons: ['error'],
   },
   {
     name: 'with no row limit',
@@ -165,14 +166,14 @@ for (const { name, ended: work, open, limit, expected } of [
     open: OPEN,
     limit: 'all' as const,
     expected: ['', '2 ended | −', `${DONE}  review | workflow · 21s`, `${DONE}  Find | general`],
+    reasons: [],
   },
-  { name: 'with nothing ended', ended: [], open: OPEN, expected: [] },
+  { name: 'with nothing ended', ended: [], open: OPEN, expected: [], reasons: [] },
 ]) {
   test(`the ended work: ${name}`, async ($, on) => {
     const { texts, runs } = await bodyOf($, on, { ended: work }, open, limit)
     expect(texts).toEqual(['nothing running', ...expected])
-    const reason = runs.find(({ text }) => text === 'auth failed')
-    if (reason) expect(reason.color).toBe('error')
+    expect(runs.filter(({ text }) => text === 'auth failed').map(({ color }) => color)).toEqual(reasons)
   })
 }
 
@@ -257,12 +258,13 @@ type World = {
   messages?: SessionMessage[]
   agentMessages?: Record<string, SessionMessage[]> // absent: Claude Code refuses them
   outputPath?: string
+  refusesId?: boolean // another mod refuses `$.session.id()`
 }
 function host(on: On, world: World) {
   let version = 1
   world.work ??= {}
   const sessionOf = () => world.session ?? 's1'
-  on('session.id', () => ({ value: sessionOf() }))
+  on('session.id', () => (world.refusesId ? { deny: 'refused by acme' } : { value: sessionOf() }))
   on('session.messages', (_, e) => {
     const messages = e.agentId === undefined ? (world.messages ?? []) : world.agentMessages?.[e.agentId]
     return messages ? { value: messages } : { value: { deny: 'no agent under that id' } as never }
@@ -723,6 +725,30 @@ test('a background Bash gives a shell row with its command and output file, and 
   expect(await rows()).toEqual([])
   expect(world.toasts).toEqual(['Shell started: sleep 2; exit 3 echo never', 'Shell failed: sleep 2; exit 3 echo never · exit code 3'])
 })
+
+const LIMIT = 'stopped after reaching its background time limit'
+for (const { name, command, summary, toasts } of [
+  { name: 'a time limit fails', command: 'sleep 30', summary: `Background command "sleep 30" ${LIMIT}`, toasts: ['Shell failed: sleep 30 · timeout'] },
+  { name: 'a time limit with a note of the sandbox fails', command: 'sleep 30', summary: `Background command "sleep 30" ${LIMIT}; the sandbox blocked 2 sites`, toasts: ['Shell failed: sleep 30 · timeout'] },
+  { name: 'a stop has no toast', command: 'sleep 30', summary: 'Background command "sleep 30" was stopped', toasts: [] },
+  { name: 'a stop of a command that names the time limit has no toast', command: `echo ${LIMIT}`, summary: `Background command "echo ${LIMIT}" was stopped`, toasts: [] },
+]) {
+  test(`the end of a killed shell: ${name}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world: World = { agents: [], toasts: [] }
+    host(on, world)
+    await start($)
+    await background($, command)
+    await clock.advance(3000)
+    const started = world.toasts.length
+    const [id] = Object.keys(world.tasks ?? {})
+    await notify($, id!, 'killed', summary)
+    await clock.advance(5000)
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([])
+    expect(world.toasts.slice(started)).toEqual(toasts)
+  })
+}
 
 test('a queued_command kill and a TaskStop remove a shell with no toast', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
@@ -1209,7 +1235,9 @@ test('an ended subagent stays after Claude Code drops it, and leaves the list wh
   agent!.status = 'completed'
   await clock.advance(1000)
   world.agents = []
-  await clock.advance(600_000)
+  // Past the 1 minute after which ctui removes a row without proof. Each second
+  // runs a full tick, so a much longer time passes the limit of a test in CI.
+  await clock.advance(65_000)
   const { rows, details } = await sidebarOf($)
   expect(await rows()).toEqual([`${DONE}  list work dir`])
   expect(world.lasts).toEqual(new Set(['transcript']))
@@ -1223,6 +1251,39 @@ test('an ended subagent stays after Claude Code drops it, and leaves the list wh
   expect(await rows()).toEqual([`${GONE}  list work dir`])
   expect(await details()).toEqual(['Explore · 3s'])
 })
+
+for (const { name, starts, answer, ends, running } of [
+  {
+    name: 'a subagent',
+    starts: ($: Engine): Promise<unknown> => spawn($, 'list work dir'),
+    answer: { agentId: 'a1' },
+    ends: ($: Engine) => notify($, 'a1', 'completed', 'Agent "list work dir" finished'),
+    running: `${SWEEP}  list work dir`,
+  },
+  {
+    name: 'a Workflow run',
+    starts: ($: Engine): Promise<unknown> => $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' }),
+    answer: { result: { taskId: 'w1' } },
+    ends: ($: Engine) => notify($, 'w1', 'completed', 'Workflow "review" completed'),
+    running: `${SWEEP}  review`,
+  },
+]) {
+  test(`${name} starts and shows with the session id refused, and only its ended row is lost`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    const world: World = { agents: [], toasts: [], refusesId: true }
+    host(on, world)
+    await start($)
+    expect(await starts($)).toMatchObject(answer)
+    await clock.settle()
+    world.refusesId = false
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual([running])
+    await clock.advance(1000)
+    await ends($)
+    await clock.advance(1000)
+    expect(await rows()).toEqual([])
+  })
+}
 
 test('a rewind removes the subagents that the removed messages started, and keeps one that ended in them', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })

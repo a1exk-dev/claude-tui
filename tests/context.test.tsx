@@ -30,6 +30,7 @@ const INTERRUPTED: Reply = { stopReason: null, usage: usageOf(77_000, 10, 500, 8
 // What Claude Code holds for the session, changed by a test as it goes.
 type World = {
   session: string
+  refusesId?: boolean // another mod refuses `$.session.id()`
   reply: Reply
   held?: Promise<void> // a step answers only after it
   lastUsage: ModelUsage | null // `apiUsage`
@@ -44,7 +45,7 @@ async function start($: Engine, on: On, given: Partial<World> = {}) {
   const world: World = { session: 's1', reply: ANSWERED, lastUsage: null, asked: [], emptied: false, lasts: [], ...given }
   const clock = mock.clock(on, { now: 0 })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', () => ({ value: world.session }))
+  on('session.id', () => (world.refusesId ? { deny: 'refused by acme' } : { value: world.session }))
   on('session.cwd', () => ({ value: '/srv/x' }))
   on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('session.usage', (_, e) => {
@@ -105,6 +106,18 @@ test('each main reply moves Context, and its values stay with the conversation',
   await step($, { index: 1 })
   expect(await title()).toBe('101k / 200k  51%')
   expect(world.lasts).toEqual(['transcript', 'transcript'])
+})
+
+test('a compaction goes on with the session id refused, and Context keeps its values until the next reply', ONLY_CONTEXT, async ($, on) => {
+  const { world, title } = await start($, on)
+  await step($)
+  world.refusesId = true
+  expect(await compact($)).toEqual({})
+  world.refusesId = false
+  expect(await title()).toBe('82k / 200k  41%')
+  world.reply = { stopReason: 'end_turn', usage: usageOf(20_000, 0, 0, 0) }
+  await step($)
+  expect(await title()).toBe('20k / 200k  10%')
 })
 
 test('an interrupted reply keeps the last values with ~ until the next reply', ONLY_CONTEXT, async ($, on) => {

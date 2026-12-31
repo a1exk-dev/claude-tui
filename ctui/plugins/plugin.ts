@@ -34,11 +34,11 @@ export type SidebarData = {
 }
 
 // The Sidebar's `Client`s, each under its `key`: a fold arrow (`press.tsx`), a
-// section's title row (`foldrow.tsx`), a row of a list (`row.tsx`) and a working
-// row's sweep (`spinner.tsx`). Each returns a Client placeholder (`clients.ts`)
-// that the Sidebar's render hook in register.tsx draws as its `Client`, the only
-// place one is written (MEMORY.md "Sidebar plugins are pure; only
-// `register.tsx` touches `$`").
+// section's title row (`foldrow.tsx`), a row of a list (`row.tsx`) and the
+// moving mark of a row in progress (`spinner.tsx`). Each returns a Client
+// placeholder (`clients.ts`) that the Sidebar's render hook in register.tsx
+// draws as its `Client`, the only place one is written (MEMORY.md "Sidebar
+// plugins are pure; only `register.tsx` touches `$`").
 export type SidebarClients = {
   press: (key: string, props: PressProps) => RenderElement
   foldRow: (key: string, width: number, props: FoldRowProps) => RenderElement

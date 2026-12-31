@@ -191,10 +191,10 @@ test('each source has its icon and its text', SKILLS, async ($, on) => {
   )
 })
 
-for (const { name, answer, mark, detail, folded } of [
-  { name: 'ends', answer: GOOD, mark: USER, detail: 'user', folded: `${USER}  1` },
-  { name: 'fails', answer: { result: 'Shell command failed for pattern', isError: true as const }, mark: FAILED, detail: 'failed', folded: `${FAILED}  1` },
-  { name: 'gets a denial', answer: { deny: 'Not here' }, mark: FAILED, detail: 'failed', folded: `${FAILED}  1` },
+for (const { name, answer, mark, detail, folded, color } of [
+  { name: 'ends', answer: GOOD, mark: USER, detail: 'user', folded: `${USER}  1`, color: undefined },
+  { name: 'fails', answer: { result: 'Shell command failed for pattern', isError: true as const }, mark: FAILED, detail: 'failed', folded: `${FAILED}  1`, color: 'error' },
+  { name: 'gets a denial', answer: { deny: 'Not here' }, mark: FAILED, detail: 'failed', folded: `${FAILED}  1`, color: 'error' },
 ]) {
   test(`a load that ${name} moves its mark until then`, SKILLS, async ($, on) => {
     let end = (_: Answer) => {}
@@ -214,7 +214,7 @@ for (const { name, answer, mark, detail, folded } of [
     expect((await rows())[0]).toBe(`${mark}  tdd${detail}`)
     await pane.advance(300)
     expect(await glyph()).toBe(mark)
-    if (detail === 'failed') expect((await pane.find({ type: 'Text', text: 'failed', in: 'row-skills/text:tdd' }))?.props.color).toBe('error')
+    expect((await pane.find({ type: 'Text', text: 'failed', in: 'row-skills/text:tdd' }))?.props.color).toBe(color)
   })
 }
 

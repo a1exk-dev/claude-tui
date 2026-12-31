@@ -10,7 +10,7 @@ import { barCells, level } from './format'
 import { type BodyRow, closedList, entryOf, longList, markOf, runOf, type SectionDraw } from './list'
 import { planRows } from './plan'
 
-// The right side of a section's title, and the rows of its body.
+/** The right side of a section's title, and the rows of its body. */
 export type DrawnSection = Pick<FoldRowProps, 'right' | 'short'> & { body: readonly BodyRow[] }
 
 // The columns of a labelled bar: `spend` and a space, and ` 100%`.
@@ -18,7 +18,7 @@ const LABEL = 6
 const PERCENT = 5
 const EMPTY = '░'
 
-// The one renderer of a section's data.
+/** The one renderer of a section's data. */
 export function drawSection(section: CtuiSection, folded: boolean, draw: SectionDraw): DrawnSection {
   return {
     ...titleOf(folded ? section.summary : section.count, draw.colors),

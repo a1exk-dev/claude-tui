@@ -6,7 +6,7 @@ import type { Replayed } from './replay'
 // The calls of MCP tools in a session (MEMORY.md "The `mcp` Sidebar plugin joins
 // Claude Code's server list with the session's calls"): pure, from what register.tsx reads.
 
-// A call that ctui saw start. It stays until its end is in the kept uses.
+/** A call that ctui saw start. It stays until its end is in the kept uses. */
 export type McpCall = {
   id: string // its `tool_use_id`
   tool: string // `mcp__<server>__<tool>`
@@ -14,8 +14,10 @@ export type McpCall = {
   isCounted: boolean // the kept uses have it
 }
 
-// The uses, the newest call first, with one more call. The agent stays only
-// while no call came from the main conversation.
+/**
+ * The uses, the newest call first, with one more call. The agent stays only
+ * while no call came from the main conversation.
+ */
 export function addUse(uses: readonly McpUse[], { tool, agent }: { tool: string; agent?: string }): McpUse[] {
   const held = uses.find((use) => use.tool === tool)
   const caller = held && agent !== undefined ? held.agent : agent
@@ -32,8 +34,10 @@ const STOPPED = /STOP what you are doing and wait for the user|^\[Request interr
 
 const hasFailed = ({ isError, text = '' }: SessionMessage['toolUses'][number]) => isError === true && !STOPPED.test(text)
 
-// The uses that the messages of a session show, less the calls in `except`. A
-// call with no answer was in progress when the session ended, and counts.
+/**
+ * The uses that the messages of a session show, less the calls in `except`. A
+ * call with no answer was in progress when the session ended, and counts.
+ */
 export function usesFrom(replayed: readonly Replayed[], except: ReadonlySet<string>): McpUse[] {
   let uses: McpUse[] = []
   for (const { message, agent } of replayed) {

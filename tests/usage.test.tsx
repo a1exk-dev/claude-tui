@@ -124,12 +124,15 @@ for (const { name, fill, title, bar, hasRows } of [
     hasRows: true,
   },
 ] satisfies { name: string; fill?: ContextFill; title: string; bar: string[][]; hasRows: boolean }[]) {
-  for (const folded of [false, true]) {
-    test(`${name} context reads ${title}, ${folded ? 'folded' : 'expanded'}`, async ($, on) => {
-      const pane = await draw($, on, context, { usage: FRESH, context: fill }, { folded })
+  for (const drawn of [
+    { state: 'expanded', folded: false, bar, hasRows },
+    { state: 'folded', folded: true, bar: [], hasRows: false },
+  ]) {
+    test(`${name} context reads ${title}, ${drawn.state}`, async ($, on) => {
+      const pane = await draw($, on, context, { usage: FRESH, context: fill }, { folded: drawn.folded })
       expect(await pane.find({ type: 'Text', text: title })).toBeDefined()
-      expect(await runsOf(pane, BAR)).toEqual(folded ? [] : bar)
-      expect((await pane.find({ type: 'Text', text: 'last reply' })) !== undefined).toBe(hasRows && !folded)
+      expect(await runsOf(pane, BAR)).toEqual(drawn.bar)
+      expect((await pane.find({ type: 'Text', text: 'last reply' })) !== undefined).toBe(drawn.hasRows)
     })
   }
 }

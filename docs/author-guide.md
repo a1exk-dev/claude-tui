@@ -125,7 +125,7 @@ export const body: CtuiBlock[] = [
 import type { CtuiSection } from '@a1exk-dev/ctui/types/contract'
 
 export const title: Pick<CtuiSection, 'count' | 'summary'> = {
-  count: { type: 'percentage', value: 62, prefix: 'rain' },
+  count: { type: 'percentage', value: 62, prefix: 'rain ' },
   summary: {
     type: 'tally',
     items: [{ mark: 'in-progress', count: 1 }, { mark: 'done', count: 4 }, { text: '3°C', color: 'muted' }],
@@ -134,6 +134,7 @@ export const title: Pick<CtuiSection, 'count' | 'summary'> = {
 }
 ```
 
+- ctui adds no space after `prefix`.
 - A percentage is green below 50, yellow from 50 and red from 85.
 - A mark in a tally with the count 0 does not show.
 - `short` takes the place of `items` when the title row is too narrow.

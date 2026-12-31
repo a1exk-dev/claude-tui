@@ -12,7 +12,7 @@ const GAP = '  ' // after a mark, and between two details
 
 type OpenRow = Pick<RowProps, 'lead' | 'mark'> & { name: TextRun; detail?: TextRun[]; under?: TextRun; onPress: () => Promise<unknown> }
 
-// The row, and the one under it, which does the same and lights up with it.
+/** The row, and the one under it, which does the same and lights up with it. */
 export function openRows(draw: SectionDraw, list: string, id: string, { lead, mark, name, detail = [], under, onPress }: OpenRow): BodyRow[] {
   const { ui, section, width, rowBackground } = draw
   const { Box, Text, Button } = ui

@@ -12,9 +12,11 @@ const STRIP: Record<PlanPart, { glyph: string; role: Role }> = {
 // Which part shows where parts share a column.
 const FIRST: PlanPart[] = ['in-progress', 'waiting', 'done']
 
-// The strip of a plan across `width` cells: each part with its text, which ends
-// with the gap. The gap goes away when a part has no room, and parts share a
-// column when there are more parts than columns.
+/**
+ * The strip of a plan across `width` cells: each part with its text, which ends
+ * with the gap. The gap goes away when a part has no room, and parts share a
+ * column when there are more parts than columns.
+ */
 export function stripOf(parts: readonly PlanPart[], width: number): { part: PlanPart; text: string }[] {
   const count = parts.length
   if (count > width) {
@@ -35,8 +37,10 @@ export function stripOf(parts: readonly PlanPart[], width: number): { part: Plan
 
 type Line = Pick<RowProps, 'mark' | 'name'>
 
-// The rows of a plan. With `all`, a click on each of them opens or closes it,
-// and only the last one takes the keyboard for that.
+/**
+ * The rows of a plan. With `all`, a click on each of them opens or closes it,
+ * and only the last one takes the keyboard for that.
+ */
 export function planRows(draw: SectionDraw, list: string, { parts, rows, all }: Extract<CtuiBlock, { type: 'plan' }>): BodyRow[] {
   const { ui, section, width, colors: c } = draw
   const item = `more:${list}`

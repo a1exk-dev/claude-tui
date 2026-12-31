@@ -2,8 +2,10 @@
 // `lasts: 'transcript'`: a resume, a branch, a rewind and a compaction bring
 // back what stood there, and `/clear` starts without them.
 
-// One kept value of `$.state`. register.tsx builds it, since only that module
-// calls `$`, and Claude Code wants the key and `lasts` as literals at the call.
+/**
+ * One kept value of `$.state`. register.tsx builds it, since only that module
+ * calls `$`, and Claude Code wants the key and `lasts` as literals at the call.
+ */
 export type KeptValue<T> = {
   session: () => Promise<string> // `$.session.id()`
   later: (run: () => void) => unknown // `$.clock.after(0, run)`
@@ -13,10 +15,12 @@ export type KeptValue<T> = {
 
 let writes: Promise<unknown> = Promise.resolve()
 
-// Writes what `change` makes of the value that stands, after every earlier
-// write. `startedIn` is the session's id from before the work whose result this
-// is: once `/clear` or `/resume` changed the session, the write is dropped,
-// because it would land in the new one. An undefined or equal value writes nothing.
+/**
+ * Writes what `change` makes of the value that stands, after every earlier
+ * write. `startedIn` is the session's id from before the work whose result this
+ * is: once `/clear` or `/resume` changed the session, the write is dropped,
+ * because it would land in the new one. An undefined or equal value writes nothing.
+ */
 export function keep<T>(kept: KeptValue<T>, startedIn: string | undefined, change: (held: T | undefined) => T | undefined): Promise<void> {
   const write = writes.then(async () => {
     // Every read of one hook call sees the state of one moment, so a hook that

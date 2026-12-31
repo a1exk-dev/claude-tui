@@ -8,9 +8,11 @@ export type ChartRow = { bars: string; scale: string }
 
 const scaleText = (value: number) => shortNumber(Math.round(value))
 
-// A chart of `width` cells, from its top row: one bar for each value, then a
-// space and the scale. The oldest values go when they don't fit, and the scale
-// is that of the rest. With no room for a bar, there are no rows.
+/**
+ * A chart of `width` cells, from its top row: one bar for each value, then a
+ * space and the scale. The oldest values go when they don't fit, and the scale
+ * is that of the rest. With no room for a bar, there are no rows.
+ */
 export function chartRows(values: readonly number[], width: number): ChartRow[] {
   for (let from = 0; from < values.length; from++) {
     const shown = values.slice(from)
