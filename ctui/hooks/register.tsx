@@ -1,4 +1,4 @@
-import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, RenderSurface, TurnStepResult } from 'claude-code'
+import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, RenderSurface, RenderViewport, TurnStepResult } from 'claude-code'
 
 import { plugins } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
@@ -1147,6 +1147,21 @@ async function nameSidebar($: EngineInterface) {
   if (sidebar?.isPlaced && sidebar.title !== sidebarTitle()) await openSidebar($, askedColumns())
 }
 
+// The pane of `view`, on the Sidebar's background and with its width where it docks.
+async function viewPane($: EngineInterface, view: View): Promise<PaneOpenArgs> {
+  const { background } = await lookNow($)
+  return {
+    id: VIEW_PANE,
+    title: view.kind === 'shell' ? 'Shell output' : 'Subagent',
+    focus: true,
+    closeOnEscape: true,
+    placement: 'full',
+    columns: askedColumns(),
+    rows: 24,
+    ...(background && { backgroundColor: background }),
+  }
+}
+
 // Opens the view of a row of Agents & shells. With text in the prompt, Claude
 // Code docks the pane without the keyboard, and the prompt keeps its text.
 async function openView($: EngineInterface, id: string) {
@@ -1158,19 +1173,10 @@ async function openView($: EngineInterface, id: string) {
   const { type, label } = held
   const view: View | undefined = task?.kind !== 'shell' ? { kind: 'agent', id, type, label } : task.outputPath ? { kind: 'shell', id, label, outputPath: task.outputPath } : undefined
   if (!view) return
-  const { background } = await lookNow($)
+  const pane = await viewPane($, view)
   stopView()
   await $.state.set(VIEW, view)
-  await openInFront($, {
-    id: VIEW_PANE,
-    title: view.kind === 'shell' ? 'Shell output' : 'Subagent',
-    focus: true,
-    closeOnEscape: true,
-    placement: 'full',
-    columns: askedColumns(),
-    rows: 24,
-    ...(background && { backgroundColor: background }),
-  })
+  await openInFront($, pane)
   startView($)
   void followEnd($).catch(() => undefined)
 }
@@ -1540,6 +1546,31 @@ async function openSidebar($: EngineInterface, columns: number) {
   const opened = await $.ui.open({ id: SIDEBAR, title: sidebarTitle(), columns })
   waiting = !opened.isPlaced
   if (waiting) setDock($, 0)
+}
+
+// Opens the docked panes again when the terminal asks another width. Claude Code
+// draws only the pane in front, so `inFront` gives the one over the Sidebar.
+function followWidth(
+  $: EngineInterface,
+  { viewport, props }: { viewport?: RenderViewport; props: { bodyColumns: number; placement: string } },
+  inFront?: () => PaneOpenArgs | Promise<PaneOpenArgs>,
+) {
+  if (!viewport || props.placement === 'inline' || props.placement === 'full') return
+  // The viewport here is the transcript's width.
+  const columns = widthFor(viewport.columns + props.bodyColumns + 1)
+  if (columns === requested) return
+  // A refused open keeps the dock at its old width for the session: the width
+  // asked is already recorded, so no later draw asks again.
+  requested = columns
+  const reopen = async () => {
+    if (inFront) {
+      // An open with `focus` takes the keys from an empty prompt.
+      const { focus: _, ...pane } = await inFront()
+      await $.ui.open(pane)
+    }
+    await openSidebar($, askedColumns())
+  }
+  $.clock.after(0, () => void reopen().catch(() => undefined))
 }
 
 // Closes the Sidebar of a session whose `sidebar` setting is off. Claude Code's
@@ -2072,16 +2103,7 @@ export const register: Register = (on, given) => {
       return <Box />
     }
     waiting = false
-    if (e.viewport) {
-      // The viewport here is the transcript's width.
-      const columns = widthFor(e.viewport.columns + e.props.bodyColumns + 1)
-      if (columns !== requested) {
-        requested = columns
-        // A refused open keeps the dock at its old width for the session: the
-        // width asked is already recorded, so no later draw asks again.
-        $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
-      }
-    }
+    followWidth($, e)
     const { folded, open, scroll, month, mcpServers: listed, mcpUses, usedSkills, work, ...held } = await valuesOf({
       folded: $.state.get(FOLDED),
       open: $.state.get(OPEN),
@@ -2182,6 +2204,7 @@ export const register: Register = (on, given) => {
       const { Box } = ui
       return <Box />
     }
+    followWidth($, e, () => viewPane($, view))
     const { colors } = await (look ??= themeLook($, config.theme))
     return viewBody({
       ui,
@@ -2351,6 +2374,7 @@ export const register: Register = (on, given) => {
     }
     const { Box, Text, Button, Input, Client } = $.ui.resolve(e)
     isMenuDocked = e.props.placement !== 'inline'
+    followWidth($, e, menuPane)
     const drawn = menuView({
       ui: { Box, Text, Button, Input },
       ...(await lookNow($)),

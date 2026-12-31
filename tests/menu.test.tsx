@@ -737,6 +737,35 @@ test('Sidebar off closes the pane, /ctui still opens the menu, and on opens the 
   expect(seen.panes).toEqual(['close sidebar', 'open ctui', 'open sidebar'])
 })
 
+// The width.
+
+// Claude Code gives a docked pane the columns of the transcript, so the
+// terminal's are those plus the pane's body and its rule.
+test('the open menu follows the width of the terminal, stays in front of the Sidebar, and asks for no keys', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = host(on, { sidebar: { isPlaced: true } })
+  await run($)
+  seen.opens.length = 0
+  const draw = async (transcript: number, bodyColumns: number) => {
+    const pane = await $.ui.mount({
+      plugin: 'ctui',
+      surface: 'terminal',
+      component: 'Pane',
+      requestId: 'ctui',
+      props: { title: 'Settings', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+      viewport: { columns: transcript, rows: 40, isFullscreen: true },
+    })
+    await clock.settle()
+    await pane.unmount()
+  }
+  await draw(127, 42) // widened to 170 columns
+  await draw(116, 53) // drawn at the new width
+  await draw(96, 53) // narrowed to 150
+  const { focus: _, ...unfocused } = OPEN
+  expect(seen.opens.filter(({ id }) => id === 'ctui')).toEqual([{ ...unfocused, columns: 53 }, { ...unfocused, columns: 42 }])
+  expect(seen.opens.map(({ id, columns }) => [id, columns])).toEqual([['ctui', 53], ['sidebar', 53], ['ctui', 42], ['sidebar', 42]])
+})
+
 // Monthly cost.
 
 test('Monthly cost is a field with the saved value, its label drawn like a row', async ($, on) => {
