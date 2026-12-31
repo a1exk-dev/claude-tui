@@ -210,6 +210,17 @@ let stepModel: string | undefined // the last main-loop turn.step's model
 let lastTurn: { turn: Turn; at: number } | undefined // the latest main-loop turn.complete's record
 const drawnFooters = new Set<string>() // TurnDuration instances drawn since load
 
+// The columns last asked for, else the Sidebar's at the narrowest dock.
+const askedColumns = () => requested ?? widthFor(DOCK_COLUMNS)
+
+// The values of several reads of `$.state`, each under its name in `reads`.
+async function valuesOf<T extends Record<string, unknown>>(reads: { [Name in keyof T]: Promise<{ value: T[Name] }> }): Promise<T> {
+  const entries = Object.entries(reads).map(async ([name, read]) => [name, (await read).value])
+  return Object.fromEntries(await Promise.all(entries)) as T
+}
+
+const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)
+
 // A hook's answer from its own call: the result alone, so core maps it for this
 // call's tool_use_id. A deny or error passes through unchanged.
 async function ownCall<R extends { deny?: string; isError?: true; result?: unknown }>(call: Promise<R>): Promise<R> {
@@ -248,7 +259,7 @@ async function refreshGit($: EngineInterface) {
       git.repo = { ...parseGit(status.stdout, out(stash), out(numstat)), ...(worktree && { worktree }) }
     }
     const { value } = await $.state.get(GIT)
-    if (JSON.stringify(value) !== JSON.stringify(git)) await $.state.set(GIT, git)
+    if (differs(value, git)) await $.state.set(GIT, git)
   } finally {
     gitRunning = false
   }
@@ -271,14 +282,14 @@ async function loadVersions($: EngineInterface, slug: string) {
     slug === 'inherit' ? slug : String(JSON.parse(await $.fs.read(`${$.plugin.root}/themes/${slug}.json`)).name)
   const versions = { ctui: build($.plugin.root), claude: (await $.session.version()).version, theme: name }
   const { value } = await $.state.get(VERSIONS)
-  if (JSON.stringify(value) !== JSON.stringify(versions)) await $.state.set(VERSIONS, versions)
+  if (differs(value, versions)) await $.state.set(VERSIONS, versions)
 }
 
 // The context and limits figures, from `$.session.usage()` or a `session.measure`.
 async function setUsage($: EngineInterface, { context, rateLimits, cost }: Usage) {
   const usage: Usage = { context, rateLimits, ...(cost && { cost }) }
   const { value } = await $.state.get(USAGE)
-  if (JSON.stringify(value) !== JSON.stringify(usage)) await $.state.set(USAGE, usage)
+  if (differs(value, usage)) await $.state.set(USAGE, usage)
 }
 
 async function loadUsage($: EngineInterface) {
@@ -292,10 +303,24 @@ async function refillUsage($: EngineInterface) {
   if (!value) await loadUsage($)
 }
 
+// What every kept value takes from `$`. Its key and `lasts` stay literals at the call.
+const keptIn = ($: EngineInterface): Pick<KeptValue<unknown>, 'session' | 'later'> => ({
+  session: () => $.session.id(),
+  later: (run) => $.clock.after(0, run),
+})
+
+// With no kept value, writes what `rebuild` reads from the session: one from
+// before ctui kept the value, or a rewind to before its first write.
+async function refill<T>(kept: KeptValue<T>, rebuild: () => Promise<() => T>) {
+  const [{ value }, session] = await Promise.all([kept.read(), kept.session()])
+  if (value) return
+  const rebuilt = await rebuild()
+  await keep(kept, session, (held) => held ?? rebuilt())
+}
+
 function contextKey($: EngineInterface): KeptValue<ContextFill> {
   return {
-    session: () => $.session.id(),
-    later: (run) => $.clock.after(0, run),
+    ...keptIn($),
     read: () => $.state.get(CONTEXT),
     write: (value, ifVersion) => $.state.set(CONTEXT, value, { ifVersion, lasts: 'transcript' }),
   }
@@ -316,8 +341,7 @@ async function refillContext($: EngineInterface) {
 
 function speedKey($: EngineInterface): KeptValue<Speed> {
   return {
-    session: () => $.session.id(),
-    later: (run) => $.clock.after(0, run),
+    ...keptIn($),
     read: () => $.state.get(SPEED),
     write: (value, ifVersion) => $.state.set(SPEED, value, { ifVersion, lasts: 'transcript' }),
   }
@@ -342,7 +366,7 @@ async function writeEstimate($: EngineInterface) {
   const step = estimated(meter, await $.clock.now())
   const { value } = await $.state.get(SPEED_LIVE)
   // The turn or the session can end during the reads: its estimate then stays away.
-  if (meter === runningStep && JSON.stringify(value) !== JSON.stringify(step)) await $.state.set(SPEED_LIVE, step)
+  if (meter === runningStep && differs(value, step)) await $.state.set(SPEED_LIVE, step)
 }
 
 function stopEstimates() {
@@ -450,7 +474,7 @@ async function scanMonth($: EngineInterface) {
     }
     const total = { month, session: current, usd: monthTotal(cached, current) }
     const { value } = await $.state.get(MONTH)
-    if (JSON.stringify(value) !== JSON.stringify(total)) await $.state.set(MONTH, total)
+    if (differs(value, total)) await $.state.set(MONTH, total)
   } catch {
     // The store can't be read: the last total stands.
   } finally {
@@ -599,25 +623,18 @@ async function refreshMcp($: EngineInterface) {
 
 function mcpUsesKey($: EngineInterface): KeptValue<McpUse[]> {
   return {
-    session: () => $.session.id(),
-    later: (run) => $.clock.after(0, run),
+    ...keptIn($),
     read: () => $.state.get(MCP_USES),
     write: (value, ifVersion) => $.state.set(MCP_USES, value, { ifVersion, lasts: 'transcript' }),
   }
 }
 
-// With no kept value, reads the calls from the messages: a session from before
-// ctui kept them, or a rewind to before the first one. The messages can already
-// hold a call that ctui still adds itself.
-async function refillMcpUses($: EngineInterface) {
-  const [{ value }, session] = await Promise.all([$.state.get(MCP_USES), $.session.id()])
-  if (value) return
-  const replayed = await replaySession($)
-  await keep(mcpUsesKey($), session, (held) => {
-    const early = mcpCalls.filter(({ isCounted }) => !isCounted)
-    return held ?? usesFrom(replayed, new Set(early.map(({ id }) => id)))
+// The messages can already hold a call that ctui still adds itself.
+const refillMcpUses = ($: EngineInterface) =>
+  refill(mcpUsesKey($), async () => {
+    const replayed = await replaySession($)
+    return () => usesFrom(replayed, new Set(mcpCalls.filter(({ isCounted }) => !isCounted).map(({ id }) => id)))
   })
-}
 
 // A call with the session of its start, and the write of its count.
 type McpUseCall = McpCall & { session?: string; counted?: Promise<unknown> }
@@ -699,7 +716,7 @@ const todoToolsOf = (names: readonly string[]): Todo['tools'] =>
 
 async function setTodo($: EngineInterface, todo: Todo) {
   const { value } = await $.state.get(TODO)
-  if (JSON.stringify(value) !== JSON.stringify(todo)) await $.state.set(TODO, todo)
+  if (differs(value, todo)) await $.state.set(TODO, todo)
 }
 
 // The list as the session's task tools hold it (the map decision for #10).
@@ -783,21 +800,17 @@ function updateTasks(
 
 function workKey($: EngineInterface): KeptValue<Work[]> {
   return {
-    session: () => $.session.id(),
-    later: (run) => $.clock.after(0, run),
+    ...keptIn($),
     read: () => $.state.get(WORK),
     write: (value, ifVersion) => $.state.set(WORK, value, { ifVersion, lasts: 'transcript' }),
   }
 }
 
-// With no kept value, reads the work from the messages: a session from before
-// ctui kept it, or a rewind to before the first subagent.
-async function refillWork($: EngineInterface) {
-  const [{ value }, session] = await Promise.all([$.state.get(WORK), $.session.id()])
-  if (value) return
-  const replayed = await replaySession($)
-  await keep(workKey($), session, (held) => held ?? workFrom(replayed))
-}
+const refillWork = ($: EngineInterface) =>
+  refill(workKey($), async () => {
+    const replayed = await replaySession($)
+    return () => workFrom(replayed)
+  })
 
 // Adds work that started to the kept list. `startedIn` is the session's id from
 // before the start.
@@ -1016,6 +1029,17 @@ async function themeLook($: EngineInterface, theme: string): Promise<Pick<Sideba
   }
 }
 
+// The look in force of all that ctui draws. Under `inherit`, the background is
+// the active custom `/theme`'s glass, when it has no dock color.
+async function lookNow($: EngineInterface) {
+  const [{ value: glass }, { value: rowBackground }] = await Promise.all([$.state.get(GLASS), $.state.get(ROW_BACKGROUND)])
+  return {
+    rowBackground: (inherit && rowBackground) || 'userMessageBackgroundHover',
+    ...(await (look ??= themeLook($, config.theme))),
+    ...(inherit && glass && { background: glass }),
+  }
+}
+
 // The manifest's `theme` options: under `claude -p` no `/config` row lists them.
 async function themesOf($: EngineInterface) {
   themes ??= JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)).userConfig.theme
@@ -1066,7 +1090,7 @@ const menuPane = (): PaneOpenArgs => ({
   title: 'Settings',
   focus: true,
   closeOnEscape: true,
-  columns: requested ?? widthFor(DOCK_COLUMNS),
+  columns: askedColumns(),
   rows: 24,
 })
 
@@ -1088,14 +1112,14 @@ async function openInFront($: EngineInterface, pane: PaneOpenArgs) {
     await $.ui.open(pane)
   } finally {
     checking = false
-    await openSidebar($, requested ?? widthFor(DOCK_COLUMNS))
+    await openSidebar($, askedColumns())
   }
 }
 
 // Opens the view of a row of Agents & shells. With text in the prompt, Claude
 // Code docks the pane without the keyboard, and the prompt keeps its text.
 async function openView($: EngineInterface, id: string) {
-  const [{ value: tasks = {} }, { value: work = [] }, { value: glass }] = await Promise.all([$.state.get(TASKS), $.state.get(WORK), $.state.get(GLASS)])
+  const [{ value: tasks = {} }, { value: work = [] }] = await Promise.all([$.state.get(TASKS), $.state.get(WORK)])
   const task = tasks[id]
   const held = task ?? work.find((entry) => entry.id === id)
   // The shell ended between the last draw and the click.
@@ -1103,7 +1127,7 @@ async function openView($: EngineInterface, id: string) {
   const { type, label } = held
   const view: View | undefined = task?.kind !== 'shell' ? { kind: 'agent', id, type, label } : task.outputPath ? { kind: 'shell', id, label, outputPath: task.outputPath } : undefined
   if (!view) return
-  const { background = inherit ? glass : undefined } = await (look ??= themeLook($, config.theme))
+  const { background } = await lookNow($)
   stopView()
   await $.state.set(VIEW, view)
   await openInFront($, {
@@ -1112,7 +1136,7 @@ async function openView($: EngineInterface, id: string) {
     focus: true,
     closeOnEscape: true,
     placement: 'full',
-    columns: requested ?? widthFor(DOCK_COLUMNS),
+    columns: askedColumns(),
     rows: 24,
     ...(background && { backgroundColor: background }),
   })
@@ -1206,7 +1230,7 @@ async function startMenu($: EngineInterface) {
   // row `Sidebar`. This open counts for the Sidebar: such a click can then dock
   // it below 144 columns. While the Sidebar has the keyboard, `openInFront` opens it.
   const panes = await $.ui.panes().catch(() => [])
-  if (panes.some(({ id, isFocused }) => id === SIDEBAR && !isFocused)) await openSidebar($, requested ?? widthFor(DOCK_COLUMNS))
+  if (panes.some(({ id, isFocused }) => id === SIDEBAR && !isFocused)) await openSidebar($, askedColumns())
   await openInFront($, menuPane())
 }
 
@@ -1320,8 +1344,7 @@ async function loadCatalog($: EngineInterface) {
 
 function usedSkillsKey($: EngineInterface): KeptValue<SkillUse[]> {
   return {
-    session: () => $.session.id(),
-    later: (run) => $.clock.after(0, run),
+    ...keptIn($),
     read: () => $.state.get(USED_SKILLS),
     write: (value, ifVersion) => $.state.set(USED_SKILLS, value, { ifVersion, lasts: 'transcript' }),
   }
@@ -1336,14 +1359,11 @@ const replaySession = ($: EngineInterface) =>
     return messages && 'deny' in messages ? undefined : messages
   })
 
-// With no kept value, reads the skills from the messages: a session from before
-// ctui kept them, or a rewind to before the first one.
-async function refillSkills($: EngineInterface) {
-  const [{ value }, session] = await Promise.all([$.state.get(USED_SKILLS), $.session.id()])
-  if (value) return
-  const [read, replayed] = await Promise.all([loadCatalog($), replaySession($)])
-  await keep(usedSkillsKey($), session, (held) => held ?? skillsFrom(replayed, read))
-}
+const refillSkills = ($: EngineInterface) =>
+  refill(usedSkillsKey($), async () => {
+    const [read, replayed] = await Promise.all([loadCatalog($), replaySession($)])
+    return () => skillsFrom(replayed, read)
+  })
 
 // The tick's share: one read at a time, and the skill listing until it is there.
 async function refreshSkills($: EngineInterface) {
@@ -1554,8 +1574,6 @@ async function load($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 
-const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)
-
 // Reads the store and says whether the settings changed: at the session's
 // start, and on each tick for what another session saved. A failed read keeps
 // the values in force, `/config`'s at the start.
@@ -1597,7 +1615,7 @@ function save($: EngineInterface, pick: () => Change | undefined) {
     }
     await useSaved($, result.saved)
     // Opened here, the Sidebar counts as asked by the person, so it docks at once.
-    if (config.sidebar && !wasOn && isMenuDocked) await openSidebar($, requested ?? widthFor(DOCK_COLUMNS)).catch(() => undefined)
+    if (config.sidebar && !wasOn && isMenuDocked) await openSidebar($, askedColumns()).catch(() => undefined)
     await load($)
     return true
   })
@@ -1930,12 +1948,11 @@ export const register: Register = (on, given) => {
     toasts = toasts.filter(isNotice)
     lostEnds.clear()
     readable.clear()
-    if (e.reason === 'clear' || e.reason === 'resume') {
-      skillCalls = []
-      mcpCalls = []
-    }
-    if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
-    if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
+    if (e.reason !== 'clear' && e.reason !== 'resume') return next(e)
+    skillCalls = []
+    mcpCalls = []
+    effortCarry = (await $.state.get(EFFORT)).value
+    if (tracking) {
       const { value = {} } = await $.state.get(TASKS)
       // Rows no list read has decided yet carry on, less any a notification ended.
       const held = Object.entries({ ...carry, ...value })
@@ -1988,7 +2005,7 @@ export const register: Register = (on, given) => {
 
   // An open from the person's prompt counts as asked: it docks from 110 columns.
   on('prompt.submit', ($, e, next) => {
-    if (waiting && e.origin.kind === 'composer') void openSidebar($, requested ?? widthFor(DOCK_COLUMNS)).catch(() => undefined)
+    if (waiting && e.origin.kind === 'composer') void openSidebar($, askedColumns()).catch(() => undefined)
     return next(e)
   })
 
@@ -2018,63 +2035,49 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcpListed, mcpUses, todo, mainTurn, usedSkills, versions, tasks, work, glass, rowBackground] = await Promise.all([
-      $.state.get(FOLDED),
-      $.state.get(OPEN),
-      $.state.get(SCROLL),
-      $.state.get(GIT),
-      $.state.get(USAGE),
-      $.state.get(CONTEXT),
-      $.state.get(SPEED),
-      $.state.get(SPEED_LIVE),
-      $.state.get(MONTH),
-      $.state.get(NOW),
-      $.state.get(MCP_SERVERS),
-      $.state.get(MCP_USES),
-      $.state.get(TODO),
-      $.state.get(MAIN_TURN),
-      $.state.get(USED_SKILLS),
-      $.state.get(VERSIONS),
-      $.state.get(TASKS),
-      $.state.get(WORK),
-      $.state.get(GLASS),
-      $.state.get(ROW_BACKGROUND),
-    ])
+    const { folded, open, scroll, month, mcpServers: listed, mcpUses, usedSkills, work, ...held } = await valuesOf({
+      folded: $.state.get(FOLDED),
+      open: $.state.get(OPEN),
+      scroll: $.state.get(SCROLL),
+      git: $.state.get(GIT),
+      usage: $.state.get(USAGE),
+      context: $.state.get(CONTEXT),
+      speed: $.state.get(SPEED),
+      speedLive: $.state.get(SPEED_LIVE),
+      month: $.state.get(MONTH),
+      now: $.state.get(NOW),
+      mcpServers: $.state.get(MCP_SERVERS),
+      mcpUses: $.state.get(MCP_USES),
+      todo: $.state.get(TODO),
+      mainTurn: $.state.get(MAIN_TURN),
+      usedSkills: $.state.get(USED_SKILLS),
+      versions: $.state.get(VERSIONS),
+      tasks: $.state.get(TASKS),
+      work: $.state.get(WORK),
+    })
     // After `/clear` the engine redraws at once; the tick would refill up to 1 s later.
-    if (needs.has('usage') && !usage.value) {
+    if (needs.has('usage') && !held.usage) {
       $.clock.after(0, () => void refillUsageAndMonth($, needs.has('monthCost'), config.limits.cost).catch(() => undefined))
     }
-    if (needs.has('versions') && !versions.value) $.clock.after(0, () => void refillVersions($, config.theme).catch(() => undefined))
+    if (needs.has('versions') && !held.versions) $.clock.after(0, () => void refillVersions($, config.theme).catch(() => undefined))
     const drawn = sidebar({
       ui,
       bodyRows: e.props.scroll.bodyRows,
       bodyColumns: e.props.bodyColumns,
       plugins: enabled,
       data: {
-        git: git.value,
-        usage: usage.value,
-        context: context.value,
-        speed: speed.value,
-        speedLive: speedLive.value,
-        monthCost: month.value?.usd,
-        now: now.value,
-        mcp: mcpList(mcpListed.value ?? undefined, mcpUses.value ?? [], mcpCalls),
-        todo: todo.value,
-        mainTurn: mainTurn.value,
-        skills: skillList(usedSkills.value ?? [], skillCalls.map((call) => loadOf(call, call.state)), catalog),
-        versions: versions.value,
-        tasks: tasks.value,
-        ended: endedWork(withEnds(work.value ?? [], tasks.value ?? {})),
+        ...held,
+        monthCost: month?.usd,
+        mcp: mcpList(listed ?? undefined, mcpUses ?? [], mcpCalls),
+        skills: skillList(usedSkills ?? [], skillCalls.map((call) => loadOf(call, call.state)), catalog),
+        ended: endedWork(withEnds(work ?? [], held.tasks ?? {})),
         readable: new Set([...readable].flatMap(([id, { isReadable }]) => (isReadable ? [id] : []))),
       },
       config,
-      rowBackground: (inherit && rowBackground.value) || 'userMessageBackgroundHover',
-      ...(await (look ??= themeLook($, config.theme))),
-      // Under `inherit`, the active custom `/theme`'s glass, when it has no dock color.
-      ...(inherit && glass.value && { background: glass.value }),
-      folded: Object.fromEntries(enabled.map(({ id }) => [id, isFolded(id, folded.value)])),
-      open: open.value ?? {},
-      scroll: scroll.value ?? 0,
+      ...(await lookNow($)),
+      folded: Object.fromEntries(enabled.map(({ id }) => [id, isFolded(id, folded)])),
+      open: open ?? {},
+      scroll: scroll ?? 0,
       focused: e.props.isFocused,
       onControl: (control) => toggle($, control).catch(() => undefined),
       onOpen: (_, row) => openView($, row),
@@ -2281,14 +2284,10 @@ export const register: Register = (on, given) => {
 
   on('ui.render', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
     const { Box, Text, Button, Input } = $.ui.resolve(e)
-    const [{ value: glass }, { value: rowBackground }] = await Promise.all([$.state.get(GLASS), $.state.get(ROW_BACKGROUND)])
     isMenuDocked = e.props.placement !== 'inline'
     const drawn = menuView({
       ui: { Box, Text, Button, Input },
-      // The Sidebar's roles and backgrounds.
-      rowBackground: (inherit && rowBackground) || 'userMessageBackgroundHover',
-      ...(await (look ??= themeLook($, config.theme))),
-      ...(inherit && glass && { background: glass }),
+      ...(await lookNow($)),
       placement: e.props.placement,
       bodyRows: e.props.scroll.bodyRows,
       bodyColumns: e.props.bodyColumns,
