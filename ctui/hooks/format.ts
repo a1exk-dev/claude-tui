@@ -96,3 +96,8 @@ export function savedEffort(settings: Settings, model: string): string | undefin
   const level = modelEffort(settings, model) ?? settings.effortLevel
   return typeof level === 'string' ? level : undefined
 }
+
+// `text` on one line, broken into rows of `width` between words, or inside a
+// word longer than a row.
+export const wrapped = (text: string, width: number): string[] =>
+  text.replace(/\s+/g, ' ').trim().match(new RegExp(`\\S.{0,${width - 1}}(?=\\s|$)|\\S{1,${width}}`, 'gu')) ?? []

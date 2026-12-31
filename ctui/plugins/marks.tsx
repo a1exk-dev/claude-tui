@@ -23,7 +23,7 @@ export const MARKS = {
 } as const satisfies Record<string, Mark>
 
 // Every icon: it tells what a row is, not its state, so each is `muted`. The
-// skill icons are keyed by the source a `SkillRow` names, `other` for any else.
+// skill icons are keyed by a skill's `SkillKind`.
 export const SKILL_ICONS = {
   user: { glyph: '\u{f0013}', role: 'muted' },
   project: { glyph: '\u{f0256}', role: 'muted' },

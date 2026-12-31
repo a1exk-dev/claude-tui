@@ -3,7 +3,9 @@ import type { ElementTable, RenderElement, RenderNode } from 'claude-code'
 import type { SectionConfig } from '../hooks/config'
 import type { FoldRowProps, TallyTerm } from '../hooks/foldrow'
 import type { PressProps } from '../hooks/press'
-import type { ContextFill, GitSnapshot, McpRow, SkillRow, Speed, SpeedStep, Task, Todo, Usage, Versions } from '../types'
+import type { RowProps } from '../hooks/row'
+import type { SkillList } from '../hooks/skills'
+import type { ContextFill, GitSnapshot, McpRow, Speed, SpeedStep, Task, Todo, Usage, Versions } from '../types'
 import type { Colors } from './colors'
 import type { CtuiSection } from './section'
 import type { SpinnerProps } from '../hooks/spinner'
@@ -21,20 +23,21 @@ export type SidebarData = {
   now?: number
   mcp?: McpRow[]
   todo?: Todo
-  skills?: readonly SkillRow[]
+  skills?: SkillList
   tasks?: Record<string, Task>
   versions?: Versions
 }
 
-// The Sidebar's `Client`s, each under its `key`: a fold arrow or list toggle
-// (`press.tsx`), a section's title row (`foldrow.tsx`) and a working row's
-// sweep (`spinner.tsx`). Each returns a Client placeholder (`clients.ts`)
+// The Sidebar's `Client`s, each under its `key`: a fold arrow (`press.tsx`), a
+// section's title row (`foldrow.tsx`), a row of a list (`row.tsx`) and a working
+// row's sweep (`spinner.tsx`). Each returns a Client placeholder (`clients.ts`)
 // that the Sidebar's render hook in register.tsx draws as its `Client`, the only
 // place one is written (MEMORY.md "Sidebar plugins are pure; only
 // `register.tsx` touches `$`").
 export type SidebarClients = {
   press: (key: string, props: PressProps) => RenderElement
   foldRow: (key: string, width: number, props: FoldRowProps) => RenderElement
+  row: (key: string, width: number, props: RowProps) => RenderElement
   sweep: (key: string, props: SpinnerProps) => RenderElement
 }
 

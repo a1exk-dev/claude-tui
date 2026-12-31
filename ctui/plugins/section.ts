@@ -1,3 +1,4 @@
+import type { RowLimit } from '../hooks/config'
 import type { Role } from './colors'
 
 // The data a section of the Sidebar gives, which `hooks/section.tsx` draws. It
@@ -22,8 +23,36 @@ export type BarPart = { glyph: string; color: CtuiColor; value: number }
 // Internal.
 export type CtuiColumn = { value: string; label: string }
 
+// `in-progress` moves; `in-progress-still` is the same mark at rest.
+export type CtuiMark = 'done' | 'waiting' | 'failed' | 'off' | 'in-progress' | 'in-progress-still' | { glyph: string; color: CtuiColor }
+
+export type CtuiRowLimit = RowLimit
+
+// One row of a list. The name is in main and gets shorter in a narrow row; the
+// details at the right are muted and stay whole.
+export type CtuiRow = {
+  id: string // unique in its list
+  name: CtuiText
+  mark?: CtuiMark
+  detail?: CtuiText | CtuiText[]
+  // Internal. A click shows this text below the row. One is open in a section
+  // at a time, so rows of 2 lists with one id open together.
+  text?: string
+}
+
+// One item of a folded title. A mark with a count of 0 does not show.
+export type CtuiTallyItem = CtuiText | { mark: CtuiMark; count?: number }
+
+// `short` takes the place of `items` in a title too narrow for them.
+export type CtuiTally = { type: 'tally'; items: CtuiTallyItem[]; short?: CtuiTallyItem[] }
+
 export type CtuiBlock =
   | { type: 'text'; text: string } // muted, and wraps
+  // A Long list: it shows `limit` rows, 4 by default, until a click on `↓ more`.
+  // A list with no `id` has its position in the body as its id.
+  | { type: 'list'; id?: string; rows: CtuiRow[]; limit?: CtuiRowLimit }
+  // A Closed list: a muted text, and its rows after a click. With no rows it draws nothing.
+  | { type: 'closed-list'; id?: string; text: CtuiText | CtuiText[]; rows: CtuiRow[]; limit?: CtuiRowLimit }
   // Internal. With a `label`, the bar leaves columns for the label and the
   // percentage; with none, it takes the full row. `under` is a muted row below it.
   | { type: 'bar'; parts: BarPart[]; limit: number; label?: string; percentage?: CtuiPercentage; under?: string }
@@ -41,5 +70,5 @@ export type CtuiSection = {
   // At the right of the title, expanded and folded: muted unless a text names
   // its color. More than one value, 2 spaces apart, is internal.
   count?: CtuiValue | CtuiValue[]
-  summary?: CtuiValue | CtuiValue[]
+  summary?: CtuiValue | CtuiValue[] | CtuiTally
 }

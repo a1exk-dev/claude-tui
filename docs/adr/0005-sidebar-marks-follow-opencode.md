@@ -1,6 +1,6 @@
 # The Sidebar marks follow OpenCode, with two exceptions
 
-Status: decided on 2026-12-30, built in part. Not built yet: the Todo mark that stands still between turns, the motion and the failure of a skill load (the code still follows ADR 0002), and the icons of subagents, shells and Workflow runs.
+Status: decided on 2026-12-30, built in part. Not built yet: the Todo mark that stands still between turns, and the icons of subagents, shells and Workflow runs.
 
 The Sidebar takes its marks and its motion from [opencode-status-sidebar](https://github.com/a1exk-dev/opencode-status-sidebar) 1.0.1, so that a person who uses both tools learns one set of signs. Motion means that work runs now, and red means a failure. The human kept two ctui choices: each moving row has its own clock, and a moving MCP row has the color of its server state.
 

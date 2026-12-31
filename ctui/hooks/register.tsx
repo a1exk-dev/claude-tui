@@ -4,7 +4,7 @@ import { plugins, sections } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
 import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
-import type { ContextFill, GitSnapshot, McpRow, Menu, SkillRow, Speed, Task, Todo, TodoItem, Turn, Usage } from '../types'
+import type { ContextFill, GitSnapshot, McpRow, Menu, SkillUse, Speed, Task, Todo, TodoItem, Turn, Usage } from '../types'
 import { build } from './build'
 import { type Config, isMonthly, readConfig } from './config'
 import { fillAfter, fillOf } from './context'
@@ -26,12 +26,14 @@ import {
   type Transcript,
 } from './month'
 import { grey, inheritGlass, rowBackgroundOf, themeFile } from './glass'
-import { addSkill, dirSource, type SkillHints, skillDirs, skillName, skillsFromMessages, sourceOf, stated } from './skills'
+import { closeItems, toggleItem } from './list'
+import { replay } from './replay'
+import { addLoad, type Catalog, fullName, type SkillHints, skillDirs, skillList, type SkillLoad, skillName, skillsFrom, sourceOf } from './skills'
 import { ESC_KEY, keyOfItem, menuView, type MenuWindow, partOfAction } from './menu'
 import { type Change, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, type MenuFacts, monthlyKey, NO_CONFIG, PARENT, type Part, rowKey, selectedOf, settingKey, stopsOf, takenBy, type ThemeName, topKey, windowFrom, withSelected } from './menu-rows'
 import type { MenuRowPost } from './menurow'
 import { inTurn, type Saved, savedOf, saveEntry, saveRecord, type StoreKey } from './settings'
-import { type Control, controlKey, foldRowKey, sidebar, type SidebarInput } from './sidebar'
+import { type Control, controlOf, sidebar, type SidebarInput } from './sidebar'
 import { addStep, counted, estimated, measured, meterOf, type StepMeter } from './speed'
 import { assistantMessage } from './skin/assistant'
 import { promptLabelRow } from './skin/prompt'
@@ -57,7 +59,7 @@ import {
 
 const SIDEBAR = 'sidebar'
 const FOLDED = { plugin: 'ctui', key: 'folded' } as const
-const EXPANDED = { plugin: 'ctui', key: 'expanded' } as const
+const OPEN = { plugin: 'ctui', key: 'open' } as const
 const SCROLL = { plugin: 'ctui', key: 'scroll' } as const
 const GIT = { plugin: 'ctui', key: 'git' } as const
 const VERSIONS = { plugin: 'ctui', key: 'versions' } as const
@@ -70,7 +72,7 @@ const MONTH = { plugin: 'ctui', key: 'month' } as const
 const MCP = { plugin: 'ctui', key: 'mcp' } as const
 const MCP_OBSERVED = { plugin: 'ctui', key: 'mcpObserved' } as const
 const TODO = { plugin: 'ctui', key: 'todo' } as const
-const SKILLS = { plugin: 'ctui', key: 'skills' } as const
+const USED_SKILLS = { plugin: 'ctui', key: 'usedSkills' } as const
 const ACTIVE_FORMS = { plugin: 'ctui', key: 'activeForms' } as const
 const TODO_ENV_SET = { plugin: 'ctui', key: 'todoEnvSet' } as const
 const TASKS = { plugin: 'ctui', key: 'tasks' } as const
@@ -163,6 +165,12 @@ let themeNames: ThemeName[] | undefined // every Theme's slug and name, read onc
 const mcpNames: Record<string, string> = {} // segment → /mcp name, from `tool.describe`
 let todoRunning = false
 let todoAgain = false // a reload came while one ran: run once more after it
+const NO_CATALOG: Catalog = { commands: [], configDir: '' }
+let catalog: Catalog | undefined // the skills and commands, as last read
+let skillsRunning = false
+// The calls of the Skill tool that run. Module state, as `mcpCalls` is: a reload
+// drops them, and no mark moves for a call whose end ctui does not see.
+let skillCalls: SkillCall[] = []
 let tasksChain: Promise<unknown> = Promise.resolve() // task updates, one at a time
 let carry: Record<string, Task> | undefined // running tasks across /clear and /resume
 let toasts: Toast[] = []
@@ -823,10 +831,14 @@ function isFolded(id: SidebarId, clicked: Record<string, boolean> = {}) {
   return clicked[id] ?? clicks[id] ?? (startState === 'last' ? savedFolds[id] === true : startState === 'folded')
 }
 
-// Folds or unfolds a section, or expands or caps its list. From the start
-// state `last`, a fold is saved for every session; else it holds until Claude Code stops.
-async function toggle($: EngineInterface, { kind, id }: Control) {
-  if (kind === 'fold') {
+// Folds or unfolds a section, which closes what is open in it, or opens or
+// closes one of its items. From the start state `last`, a fold is saved for
+// every session; else it holds until Claude Code stops.
+async function toggle($: EngineInterface, control: Control) {
+  const { id } = control
+  const { value: open = {} } = await $.state.get(OPEN)
+  if (control.kind === 'fold') {
+    if (open[id]?.length) await $.state.set(OPEN, closeItems(open, id))
     const { value = {} } = await $.state.get(FOLDED)
     const folded = !isFolded(id, value)
     clicks = { ...clicks, ...value, [id]: folded }
@@ -836,8 +848,7 @@ async function toggle($: EngineInterface, { kind, id }: Control) {
     const result = await inTurn(() => saveEntry(foldsKey($), id, folded))
     if ('failure' in result) showToast($, { notice: `Can't save the fold of ${id}: ${result.failure}` })
   } else {
-    const { value = {} } = await $.state.get(EXPANDED)
-    await $.state.set(EXPANDED, { ...value, [id]: !value[id] })
+    await $.state.set(OPEN, toggleItem(open, id, control.item))
   }
 }
 
@@ -1032,54 +1043,116 @@ async function themeNamesOf($: EngineInterface) {
   return themeNames
 }
 
-// MEMORY.md "The `skills` Sidebar plugin lists every `skill.prompt`": the
-// skill listing and the command list name each skill's source, and the config
-// dir tells a user skill's folder from a project one's.
-async function skillCatalog($: EngineInterface) {
+// MEMORY.md "The `skills` Sidebar plugin shows the loads of each skill": the
+// skill listing names each skill and its source, the command list gives the
+// descriptions, and the config dir tells a user skill's folder from a project one's.
+async function loadCatalog($: EngineInterface) {
+  // `summary` makes no request.
   const [usage, commands, configDir] = await Promise.all([$.session.usage({ breakdown: 'summary' }), $.command.list(), configDirOf($)])
-  return { listed: usage.context.breakdown?.skills?.skillFrontmatter ?? [], commands, configDir }
+  const read: Catalog = { listed: usage.context.breakdown?.skills?.skillFrontmatter, commands, configDir }
+  if (differs(read, catalog)) {
+    catalog = read
+    $.ui.invalidate('ui.render')
+  }
+  return read
 }
 
-let skillsChain: Promise<unknown> = Promise.resolve() // one list write at a time
-
-// Runs `write` after the list's earlier writes, so a rebuild and a
-// `skill.prompt` never race.
-function writeSkills(write: () => Promise<void>) {
-  const run = skillsChain.then(write)
-  skillsChain = run.catch(() => undefined)
-  return run
+function usedSkillsKey($: EngineInterface): KeptValue<SkillUse[]> {
+  return {
+    session: () => $.session.id(),
+    later: (run) => $.clock.after(0, run),
+    read: () => $.state.get(USED_SKILLS),
+    write: (value, ifVersion) => $.state.set(USED_SKILLS, value, { ifVersion, lasts: 'transcript' }),
+  }
 }
 
-// A `skill.prompt`'s skill, once; a skill already listed reads nothing more.
-function addSkills($: EngineInterface, name: string, text: string, hints: SkillHints) {
-  return writeSkills(async () => {
-    const { value = [] } = await $.state.get(SKILLS)
-    if (value.some((row) => row.name === name)) return
-    const { listed, commands, configDir } = await skillCatalog($)
-    const place = dirSource(skillDirs([text]).get(skillName(name)), configDir)
-    await $.state.set(SKILLS, [...addSkill(value, { name, source: sourceOf(name, listed, commands, { ...hints, place }) })])
+// The messages of the session that Claude Code still has, for a rebuild. It
+// refuses the messages of a subagent that it dropped.
+const replaySession = ($: EngineInterface) =>
+  replay(async (agentId) => {
+    if (agentId === undefined) return $.session.messages()
+    const messages = await $.session.messages({ agentId }).catch(() => undefined)
+    return messages && 'deny' in messages ? undefined : messages
   })
+
+// With no kept value, reads the skills from the messages: a session from before
+// ctui kept them, or a rewind to before the first one.
+async function refillSkills($: EngineInterface) {
+  const [{ value }, session] = await Promise.all([$.state.get(USED_SKILLS), $.session.id()])
+  if (value) return
+  const [read, replayed] = await Promise.all([loadCatalog($), replaySession($)])
+  await keep(usedSkillsKey($), session, (held) => held ?? skillsFrom(replayed, read))
 }
 
-// After `--resume` (a new process) and `/resume` or `/clear` (`$.state`
-// emptied), rebuild the list from the transcript's main rows; a reload keeps it.
-function refillSkills($: EngineInterface) {
-  return writeSkills(async () => {
-    if ((await $.state.get(SKILLS)).value) return
-    const [{ listed, commands, configDir }, messages] = await Promise.all([skillCatalog($), $.session.messages()])
-    const known = new Set([
-      ...listed.map((skill) => skill.name),
-      ...commands.filter((command) => command.source !== 'builtin').map((command) => command.name),
-    ])
-    const names = skillsFromMessages(messages, known)
-    const dirs = skillDirs(messages.map((message) => message.text))
-    let rows: readonly SkillRow[] = []
-    for (const name of names) {
-      const place = dirSource(dirs.get(skillName(name)), configDir)
-      rows = addSkill(rows, { name, source: sourceOf(name, listed, commands, { place }) })
-    }
-    await $.state.set(SKILLS, [...rows])
-  })
+// The tick's share: one read at a time, and the skill listing until it is there.
+async function refreshSkills($: EngineInterface) {
+  if (skillsRunning) return
+  skillsRunning = true
+  try {
+    if (!catalog?.listed) await loadCatalog($)
+    await refillSkills($)
+  } finally {
+    skillsRunning = false
+  }
+}
+
+// Adds a load that ended to the kept skills. `startedIn` is the session's id
+// from its start.
+async function keepLoad($: EngineInterface, startedIn: string | undefined, load: SkillUse) {
+  await refillSkills($)
+  // Nothing held here is a refused read: the next tick finds the load in the messages.
+  await keep(usedSkillsKey($), startedIn, (held) => held && [...addLoad(held, load)])
+}
+
+// A call of the Skill tool. Its `skill.prompt` comes while the call runs.
+type SkillCall = { name: string; session?: string; at: number; agent?: string; state: SkillLoad['state']; hints: SkillHints }
+
+const loadOf = <State extends SkillLoad['state']>({ name, at, agent, hints }: SkillCall, state: State) => ({
+  name,
+  ...sourceOf(name, catalog ?? NO_CATALOG, hints),
+  at,
+  ...(agent !== undefined && { agent }),
+  state,
+})
+
+async function startSkillCall($: EngineInterface, given: string, agentId: string | undefined): Promise<SkillCall> {
+  // Refused, the load moves its mark, but the list does not keep it.
+  const session = await $.session.id().catch(() => undefined)
+  const at = await $.clock.now().catch(() => 0)
+  // Refused, or for an agent that the list lacks, the row names no agent type.
+  const agents = agentId === undefined ? [] : await $.agent.list().catch(() => [])
+  const agent = agentId && (agents.find(({ id }) => id === agentId)?.type ?? 'subagent')
+  const call: SkillCall = { name: fullName(given, catalog ?? NO_CATALOG), at, state: 'loading', hints: {}, ...(session && { session }), ...(agent && { agent }) }
+  skillCalls = [...skillCalls, call]
+  $.ui.invalidate('ui.render')
+  return call
+}
+
+// The mark stops at once. The call stands for its load until the kept skills have it.
+async function endSkillCall($: EngineInterface, call: SkillCall, state: SkillUse['state']) {
+  call.state = state
+  $.ui.invalidate('ui.render')
+  try {
+    await keepLoad($, call.session, loadOf(call, state))
+  } finally {
+    skillCalls = skillCalls.filter((held) => held !== call)
+    $.ui.invalidate('ui.render')
+  }
+}
+
+// A skill's text reached the model: for a call of the Skill tool it names the
+// skill and its source, else it is the load itself.
+async function noteSkillPrompt($: EngineInterface, name: string, hints: SkillHints) {
+  const call = skillCalls.find((held) => held.state === 'loading' && (held.name === name || held.name === skillName(name)))
+  if (call) {
+    call.name = name
+    call.hints = hints
+    $.ui.invalidate('ui.render')
+    return
+  }
+  const [session, at] = await Promise.all([$.session.id(), $.clock.now()])
+  if (!catalog) await loadCatalog($)
+  await keepLoad($, session, loadOf({ name, at, state: 'used', hints }, 'used'))
 }
 
 // MEMORY.md "The line under the prompt: `model · effort` is a `SessionMode`
@@ -1181,7 +1254,7 @@ async function load($: EngineInterface) {
   $.ui.invalidate('tool.describe')
   void refreshModel($).catch(() => undefined)
   if (needs.has('todo')) void loadTodo($).catch(() => undefined)
-  if (needs.has('skills')) void refillSkills($).catch(() => undefined)
+  if (needs.has('skills')) void refreshSkills($).catch(() => undefined)
   if (needs.has('git')) void refreshGit($).catch(() => undefined)
   if (needs.has('mcp')) void readMcpFiles($).catch(() => undefined)
   if (needs.has('versions')) void loadVersions($, config.theme).catch(() => undefined)
@@ -1270,7 +1343,7 @@ export const register: Register = (on, given) => {
       if (needs.has('versions')) void refillVersions($, config.theme).catch(() => undefined)
       if (needs.has('mcp')) void refreshMcp($).catch(() => undefined)
       if (needs.has('todo')) void refreshTodo($).catch(() => undefined)
-      if (needs.has('skills')) void refillSkills($).catch(() => undefined)
+      if (needs.has('skills')) void refreshSkills($).catch(() => undefined)
       if (needs.has('now')) void setNow($).catch(() => undefined)
       if (inherit) void refreshGlass($).catch(() => undefined)
       if (tracking) void refreshAgentsAndTasks($, needs.has('now')).catch(() => undefined)
@@ -1516,10 +1589,25 @@ export const register: Register = (on, given) => {
     return next(e)
   })
 
+  // A skill loads from the start of its call to its end, the wait for an approval
+  // included. Each error and each refusal is a failed load. Observe only.
+  on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
+    const call = await startSkillCall($, e.skill, e.agentId)
+    let state: SkillUse['state'] = 'failed'
+    try {
+      const done = await next(e)
+      if (done.deny === undefined && !done.isError) state = 'used'
+      return done
+    } finally {
+      void endSkillCall($, call, state).catch(() => undefined)
+    }
+  })
+
   // Every invocation, whoever made it: typed, the Skill tool (a subagent's
   // too), a fork, a preload, a markdown command. Observe only.
   on('skill.prompt', ($, e, next) => {
-    if (needs.has('skills')) void addSkills($, e.skill, e.text, stated(e)).catch(() => undefined)
+    const hints = { source: e.source, pluginName: e.pluginName, dir: skillDirs([e.text]).get(skillName(e.skill)) }
+    void noteSkillPrompt($, e.skill, hints).catch(() => undefined)
     return next(e)
   })
 
@@ -1530,6 +1618,7 @@ export const register: Register = (on, given) => {
   on('session.end', async ($, e, next) => {
     stopEstimates()
     toasts = toasts.filter(isNotice)
+    if (e.reason === 'clear' || e.reason === 'resume') skillCalls = []
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
     if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
       const { value = {} } = await $.state.get(TASKS)
@@ -1614,9 +1703,9 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, expanded, scroll, git, usage, context, speed, speedLive, month, now, mcp, todo, skills, versions, tasks, glass, rowBackground] = await Promise.all([
+    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcp, todo, usedSkills, versions, tasks, glass, rowBackground] = await Promise.all([
       $.state.get(FOLDED),
-      $.state.get(EXPANDED),
+      $.state.get(OPEN),
       $.state.get(SCROLL),
       $.state.get(GIT),
       $.state.get(USAGE),
@@ -1627,7 +1716,7 @@ export const register: Register = (on, given) => {
       $.state.get(NOW),
       $.state.get(MCP),
       $.state.get(TODO),
-      $.state.get(SKILLS),
+      $.state.get(USED_SKILLS),
       $.state.get(VERSIONS),
       $.state.get(TASKS),
       $.state.get(GLASS),
@@ -1653,7 +1742,7 @@ export const register: Register = (on, given) => {
         now: now.value,
         mcp: mcp.value,
         todo: todo.value,
-        skills: skills.value,
+        skills: skillList(usedSkills.value ?? [], skillCalls.map((call) => loadOf(call, call.state)), catalog),
         versions: versions.value,
         tasks: tasks.value,
       },
@@ -1663,10 +1752,10 @@ export const register: Register = (on, given) => {
       // Under `inherit`, the active custom `/theme`'s glass, when it has no dock color.
       ...(inherit && glass.value && { background: glass.value }),
       folded: Object.fromEntries(sections.map(({ id }) => [id, isFolded(id, folded.value)])),
-      expanded: expanded.value ?? {},
+      open: open.value ?? {},
       scroll: scroll.value ?? 0,
       focused: e.props.isFocused,
-      onControl: (control) => void toggle($, control).catch(() => undefined),
+      onControl: (control) => toggle($, control).catch(() => undefined),
       onGear: () => startMenu($),
     })
     maxScroll = drawn.maxScroll
@@ -1678,7 +1767,8 @@ export const register: Register = (on, given) => {
       if (held.client === 'press') ready.set(held, <Client key={held.key} module="./press.tsx" props={held.props} />)
       else if (held.client === 'foldRow') {
         ready.set(held, <Client key={held.key} module="./foldrow.tsx" width={held.width} flexGrow={1} props={held.props} />)
-      } else if (held.client === 'sweep') ready.set(held, <Client key={held.key} module="./spinner.tsx" props={held.props} />)
+      } else if (held.client === 'row') ready.set(held, <Client key={held.key} module="./row.tsx" width={held.width} props={held.props} />)
+      else if (held.client === 'sweep') ready.set(held, <Client key={held.key} module="./spinner.tsx" props={held.props} />)
       else {
         // A new ClientPlaceholder variant fails `tsc` here until it gets its branch.
         const unbuilt: never = held
@@ -1688,17 +1778,11 @@ export const register: Register = (on, given) => {
     return withClients(drawn.tree, ready)
   })
 
-  // A fold arrow's or a list toggle's click (`press.tsx`), or a title row's
-  // (`foldrow.tsx`), by its key.
-  const controls = new Map<string, Control>(
-    sections.flatMap((plugin) => {
-      const fold: Control = { kind: 'fold', id: plugin.id }
-      const more: Control = { kind: 'more', id: plugin.id }
-      return [[controlKey(fold), fold], [controlKey(more), more], [foldRowKey(plugin.id), fold]] as const
-    }),
-  )
+  // A click on a fold arrow (`press.tsx`), a title row (`foldrow.tsx`) or a row
+  // of a list (`row.tsx`), by its key.
+  const ids = sections.map(({ id }) => id)
   on('ui.message', { component: 'Pane', requestId: SIDEBAR }, async ($, e) => {
-    const control = controls.get(e.element)
+    const control = controlOf(e.element, ids)
     if (control) await toggle($, control)
     return {}
   })
@@ -1793,6 +1877,8 @@ export const register: Register = (on, given) => {
   // A held agent's turn marks its row, for the end when the list drops the agent.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
+      // A skill that the person added in the session shows from the next turn.
+      if (needs.has('skills')) void loadCatalog($).catch(() => undefined)
       void endEstimates($).catch(() => undefined)
       const model = stepModel
       stepModel = undefined

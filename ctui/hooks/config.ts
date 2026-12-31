@@ -11,7 +11,7 @@ export type StartState = (typeof START_STATES)[number]
 
 // How many rows of a long list show while it is closed.
 export type RowLimit = number | 'all'
-const ROW_LIMIT = 4
+export const ROW_LIMIT = 4
 export const ROW_LIMIT_MAX = 20
 export const LIMITED: readonly SidebarId[] = ['skills', 'mcp', 'agents']
 

@@ -3,17 +3,19 @@ import type { RenderElement, RenderNode } from 'claude-code'
 import type { FoldRowProps } from '../hooks/foldrow'
 import type { MenuRowProps } from '../hooks/menurow'
 import type { PressProps } from '../hooks/press'
+import type { RowProps } from '../hooks/row'
 import type { SidebarClients } from './plugin'
 import type { SpinnerProps } from '../hooks/spinner'
 
 // A Client placeholder: where a Sidebar `Client` goes, as plain data: which of
-// the three, its key, its width and its props. A Sidebar plugin leaves one in
+// the four, its key, its width and its props. A Sidebar plugin leaves one in
 // its tree, and the Sidebar's render hook in register.tsx draws each as its
 // `Client`, the only place one is written (MEMORY.md "Sidebar plugins are
 // pure; only `register.tsx` touches `$`").
 export type ClientPlaceholder =
   | { client: 'press'; key: string; props: PressProps }
   | { client: 'foldRow'; key: string; width: number; props: FoldRowProps }
+  | { client: 'row'; key: string; width: number; props: RowProps }
   | { client: 'sweep'; key: string; props: SpinnerProps }
 
 // The two of the `/ctui` menu's tree: its `esc` sign and its rows.
@@ -31,10 +33,11 @@ const holderOf = (clientPlaceholder: AnyPlaceholder): RenderElement => {
   return holder
 }
 
-// The Sidebar's three Client draws, each returning its placeholder.
+// The Sidebar's four Client draws, each returning its placeholder.
 export const clientPlaceholders: SidebarClients = {
   press: (key, props) => holderOf({ client: 'press', key, props }),
   foldRow: (key, width, props) => holderOf({ client: 'foldRow', key, width, props }),
+  row: (key, width, props) => holderOf({ client: 'row', key, width, props }),
   sweep: (key, props) => holderOf({ client: 'sweep', key, props }),
 }
 

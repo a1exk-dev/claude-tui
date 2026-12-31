@@ -82,7 +82,7 @@ async function draw($: Engine, on: On, input: Partial<SidebarInput> = {}, column
       config: readConfig({}),
       colors: colors(),
       folded: {},
-      expanded: {},
+      open: {},
       scroll: 0,
       focused: false,
       rowBackground: 'userMessageBackgroundHover',
@@ -193,10 +193,10 @@ test('the scroll bar draws its thumb muted and its track faint', async ($, on) =
   expect(new Set(colorOf(all, '│'))).toEqual(new Set(['subtle']))
 })
 
-test('a capped list draws ▸ N more muted', async ($, on) => {
+test('a Long list draws ↓ more muted', async ($, on) => {
   const mcp = Array.from({ length: 6 }, (_, i) => ({ server: `s${i}`, label: `s${i}`, source: 'user', state: 'ok' as const, tools: 1 }))
   const { runs: all } = await draw($, on, { data: { ...DATA, mcp } })
-  expect(colorOf(all, '▸ 2 more')).toEqual(['inactive'])
+  expect(colorOf(all, '↓ more')).toEqual(['inactive'])
 })
 
 // The footer is one row where it fits the body width, else two; nothing truncates.

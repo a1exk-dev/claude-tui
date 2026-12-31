@@ -2,38 +2,66 @@ import type { RenderNode } from 'claude-code'
 
 import type { Colors } from '../plugins/colors'
 import type { SidebarUi } from '../plugins/plugin'
-import type { CtuiBlock, CtuiPercentage, CtuiSection, CtuiValue } from '../plugins/section'
+import type { CtuiBlock, CtuiPercentage, CtuiSection, CtuiTally, CtuiTallyItem, CtuiValue } from '../plugins/section'
 import { chartRows } from './chart'
 import type { FoldRowProps, TallyTerm } from './foldrow'
-import { barCells, level } from './format'
+import { barCells, level, wrapped } from './format'
+import { type BodyRow, closedList, entryOf, longList, markOf, runOf, type SectionDraw } from './list'
 
-// The right side of a section's title, and its body with one node for each row.
-export type DrawnSection = { right: FoldRowProps['right']; body: readonly RenderNode[] }
+// The right side of a section's title, and the rows of its body.
+export type DrawnSection = Pick<FoldRowProps, 'right' | 'short'> & { body: readonly BodyRow[] }
 
 // The columns of a labelled bar: `spend` and a space, and ` 100%`.
 const LABEL = 6
 const PERCENT = 5
 const EMPTY = '░'
 
-// The one renderer of a section's data. `width` is a body row's width in cells.
-export function drawSection(section: CtuiSection, folded: boolean, ui: SidebarUi, width: number, c: Colors): DrawnSection {
-  const right = folded ? section.summary : section.count
-  const values = right === undefined ? [] : Array.isArray(right) ? right : [right]
+// The one renderer of a section's data.
+export function drawSection(section: CtuiSection, folded: boolean, draw: SectionDraw): DrawnSection {
   return {
-    right: values.length ? values.map((value) => termOf(value, c)) : null,
-    body: folded ? [] : section.body.flatMap((block) => rowsOf(block, ui, width, c)),
+    ...titleOf(folded ? section.summary : section.count, draw.colors),
+    body: folded ? [] : section.body.flatMap((block, index) => rowsOf(block, `${index}`, draw)),
   }
 }
+
+function titleOf(right: CtuiSection['summary'], c: Colors): Pick<DrawnSection, 'right' | 'short'> {
+  if (right === undefined) return { right: null }
+  if (isTally(right)) {
+    const items = tallyTerms(right.items, c)
+    return { right: items.length ? items : null, ...(right.short && { short: tallyTerms(right.short, c) }) }
+  }
+  const values = Array.isArray(right) ? right : [right]
+  return { right: values.length ? values.map((value) => termOf(value, c)) : null }
+}
+
+const isTally = (right: NonNullable<CtuiSection['summary']>): right is CtuiTally =>
+  typeof right === 'object' && 'type' in right && right.type === 'tally'
+
+const tallyTerms = (items: readonly CtuiTallyItem[], c: Colors): TallyTerm[] =>
+  items.flatMap((item): TallyTerm[] => {
+    if (typeof item === 'string' || 'text' in item) return [termOf(item, c)]
+    const { mark, count } = item
+    return count === 0 ? [] : [{ ...markOf(mark, c), ...(count !== undefined && { count }) }]
+  })
 
 const percentText = ({ value, prefix = '' }: CtuiPercentage) => `${prefix}${value}%`
 
 function termOf(value: CtuiValue, c: Colors): TallyTerm {
-  if (typeof value === 'string') return { text: value, color: c.muted }
-  if ('type' in value) return { text: percentText(value), color: c[level(value.value)] }
-  return { text: value.text, color: c[value.color] }
+  if (typeof value === 'object' && 'type' in value) return { text: percentText(value), color: c[level(value.value)] }
+  return runOf(value, 'muted', c)
 }
 
-function rowsOf(block: CtuiBlock, ui: SidebarUi, width: number, c: Colors): RenderNode[] {
+// `position` is the block's place in the body: the id of a list that names none.
+function rowsOf(block: CtuiBlock, position: string, draw: SectionDraw): BodyRow[] {
+  if (block.type === 'list' || block.type === 'closed-list') {
+    const list = block.id ?? position
+    const entries = block.rows.map((row) => entryOf(draw, list, row))
+    return block.type === 'list' ? longList(draw, list, entries, block.limit) : closedList(draw, list, block.text, entries, block.limit)
+  }
+  return nodesOf(block, draw).map((node) => ({ node }))
+}
+
+function nodesOf(block: Exclude<CtuiBlock, { type: 'list' | 'closed-list' }>, { ui, width, colors: c }: SectionDraw): RenderNode[] {
   const { Box, Text } = ui
   switch (block.type) {
     case 'text':
@@ -113,8 +141,3 @@ function barRows(block: Extract<CtuiBlock, { type: 'bar' }>, { Text }: SidebarUi
       : []),
   ]
 }
-
-// `text` on one line, broken into rows of `width` between words, or inside a
-// word longer than a row.
-export const wrapped = (text: string, width: number): string[] =>
-  text.replace(/\s+/g, ' ').trim().match(new RegExp(`\\S.{0,${width - 1}}(?=\\s|$)|\\S{1,${width}}`, 'gu')) ?? []

@@ -54,6 +54,8 @@ const OFF = '\u{f0377}' // nf-md-minus_circle_outline
 // busy term sweeps too; before a tick each draws the first frame.
 const SWEEP_1 = '\u{f0a9e}' // nf-md-circle_slice_1
 const SWEEP_FRAMES = Array.from({ length: 8 }, (_, index) => String.fromCodePoint(0xf0a9e + index))
+// The row that opens and closes the rest of the list.
+const MORE = 'row-mcp/more:0'
 const CIRCLES = new RegExp(`^[${OK}${AUTH}${CONNECTING}${DOWN}${OFF}${SWEEP_1}]`, 'u')
 
 // The text of each MCP row: a Box spreading the label and the state. The two
@@ -372,7 +374,7 @@ test('each row reads its source · status, from the config files in Claude Code�
   await $.session.start({ cwd: '/srv/x/app', surface: 'terminal', isInteractive: true })
   await clock.advance(1000)
   const pane = await $.ui.mount({ ...PANE, plugin: 'ctui', requestId: 'sidebar' })
-  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'more-mcp' })
+  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: MORE })
   expect(await rowsOf(pane)).toEqual([
     `${OK}  clidynamic · 1 tool`,
     `${OK}  linearlocal · 1 tool`,
@@ -451,7 +453,7 @@ test('with CLAUDE_CONFIG_DIR set, the disabled list comes from the .claude.json 
   expect(await rowsOf(pane)).toEqual([`${OFF}  githubdynamic · off`])
 })
 
-test('a click on ▸ N more lists every server, and ▾ show less caps them again', async ($, on) => {
+test('a click on ↓ more lists every server, and ↑ less caps them again', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   mock.env(on, { HOME })
   host(on, { tools: ['a', 'b', 'c', 'd', 'e', 'f'].flatMap((server) => tools(server, 1)), json: '{}', mtimeMs: 1 })
@@ -459,25 +461,12 @@ test('a click on ▸ N more lists every server, and ▾ show less caps them agai
   await clock.advance(1000)
   const pane = await $.ui.mount({ ...PANE, plugin: 'ctui', requestId: 'sidebar' })
   expect(await rowsOf(pane)).toHaveLength(4)
-  expect((await pane.find({ in: 'more-mcp' }))?.text).toBe('▸ 2 more')
-  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'more-mcp' })
+  expect((await pane.find({ in: MORE }))?.text).toBe('↓ more')
+  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: MORE })
   expect(await rowsOf(pane)).toHaveLength(6)
-  expect((await pane.find({ in: 'more-mcp' }))?.text).toBe('▾ show less')
-  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'more-mcp' })
+  expect((await pane.find({ in: MORE }))?.text).toBe('↑ less')
+  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: MORE })
   expect(await rowsOf(pane)).toHaveLength(4)
-})
-
-test('▸ N more lights main under the pointer, not accent', async ($, on) => {
-  const clock = mock.clock(on, { now: 0 })
-  mock.env(on, { HOME })
-  host(on, { tools: ['a', 'b', 'c', 'd', 'e', 'f'].flatMap((server) => tools(server, 1)), json: '{}', mtimeMs: 1 })
-  await $.session.start({ cwd: '/srv/x/app', surface: 'terminal', isInteractive: true })
-  await clock.advance(1000)
-  const pane = await $.ui.mount({ ...PANE, plugin: 'ctui', requestId: 'sidebar' })
-  const color = async () => (await pane.find({ in: 'more-mcp' }))?.props.color
-  expect(await color()).toBe('inactive')
-  await pane.pointer({ type: 'enter', x: 0, y: 0, in: 'more-mcp' })
-  expect(await color()).toBe('text')
 })
 
 // Busy through register.tsx's hooks: a `tool.call` to a server is bracketed,
