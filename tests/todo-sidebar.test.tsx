@@ -78,6 +78,16 @@ const PLAN = listOf(
 for (const { name, todo: list, open, expected } of [
   { name: 'a long name in progress', todo: PLAN, expected: [`${DONE}  task 4`, `${MOVING}  ${LONG_ROWS[0]}`, LONG_ROWS[1], `${WAITING}  Check the full flow`, `${WAITING}  Write the docs`, '↓ more'] },
   {
+    name: 'a name in progress of 80 columns in 40 wide characters',
+    todo: listOf(['in_progress', '漢字'.repeat(20)]),
+    expected: [`${MOVING}  ${'漢字'.repeat(8)}`, `   ${'漢字'.repeat(8)}`, `   ${'漢字'.repeat(4)}`],
+  },
+  {
+    name: 'wide words in progress break between words, and an emoji stays whole',
+    todo: listOf(['in_progress', `${'修復'.repeat(4)} ${'確認'.repeat(3)} 👩‍💻👩‍💻 ok`]),
+    expected: [`${MOVING}  ${'修復'.repeat(4)} ${'確認'.repeat(3)}`, '   👩‍💻👩‍💻 ok'],
+  },
+  {
     name: '2 items in progress',
     todo: listOf(['completed', 'a'], ['in_progress', 'b'], ['in_progress', 'c'], ['pending', 'd'], ['pending', 'e'], ['pending', 'f']),
     expected: [`${DONE}  a`, `${MOVING}  b`, `${MOVING}  c`, `${WAITING}  d`, `${WAITING}  e`, '↓ more'],

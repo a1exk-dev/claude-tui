@@ -2,7 +2,7 @@ import type { ElementTable, RenderElement, RenderNode } from 'claude-code'
 
 import type { Colors } from '../plugins/colors'
 import type { View } from '../types'
-import { wrapped } from './format'
+import { wrapped } from './cells'
 import { endText, shellEnd, type ShellOutput } from './shell-output'
 import { toolRow } from './skin/tool'
 import type { Transcript, TranscriptPart } from './transcript'

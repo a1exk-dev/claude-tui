@@ -147,6 +147,8 @@ for (const { name, tasks, event, text } of [
   { name: 'a line break in a name', tasks: [task({ label: 'two\nlines' })], event: 'started', text: 'Explore started: two lines' },
   { name: 'a name of 60 columns', tasks: [shellTask({ label: WIDE })], event: 'started', text: `Shell started: ${WIDE}` },
   { name: 'a longer name keeps its detail', tasks: [shellTask({ label: `${WIDE}x`, reason: 'exit code 3' })], event: 'failed', text: `Shell failed: ${'x'.repeat(59)}… · exit code 3` },
+  { name: 'a name of 60 columns in wide characters', tasks: [shellTask({ label: '漢'.repeat(30) })], event: 'started', text: `Shell started: ${'漢'.repeat(30)}` },
+  { name: 'a longer name in wide characters', tasks: [shellTask({ label: '漢'.repeat(31), reason: 'exit code 3' })], event: 'failed', text: `Shell failed: ${'漢'.repeat(29)}… · exit code 3` },
   { name: 'merged subagents', tasks: [task({ label: 'Review the tests' }), task({ id: 'a2' }), task({ id: 'a3' }), task({ id: 'a4' })], event: 'started', text: '4 subagents started: Review the tests, …' },
   { name: 'merged shells', tasks: [shellTask({ reason: 'exit code 3' }), shellTask({ id: 'b2' })], event: 'failed', text: '2 shells failed: npm test, …' },
   { name: 'merged Workflow runs', tasks: [runTask({ endedAt: 4000 }), runTask({ id: 'w2' })], event: 'done', text: '2 workflow runs done: review, …' },

@@ -4,7 +4,7 @@ import type { Colors } from '../plugins/colors'
 import type { DrawnPlugin, SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
 import { drawView } from './adapter'
 import type { Config } from './config'
-import { wrapped } from './format'
+import { wrapped } from './cells'
 import { type BodyRow, itemOfKey, type OpenItems, type SectionDraw } from './list'
 import { type DrawnSection, drawSection } from './section'
 

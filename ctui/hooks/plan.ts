@@ -1,6 +1,6 @@
 import type { Role } from '../plugins/colors'
 import type { CtuiBlock, PlanPart, PlanRow } from '../plugins/section'
-import { wrapped } from './format'
+import { wrapped } from './cells'
 import { type BodyRow, itemKey, MARK_COLUMNS, markOf, moreRow, runOf, type SectionDraw } from './list'
 import type { RowProps } from './row'
 

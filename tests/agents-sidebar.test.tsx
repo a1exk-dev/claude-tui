@@ -98,13 +98,15 @@ test('each kind of running work has a group with its icon and count, the oldest 
       shell({ id: 'b1', owner: 'general-purpose', startedAt: 5000 }),
       shell({ id: 'b2', label: 'sleep 40\n&& true', startedAt: 2000 }),
       task({ id: 'a2', type: 'general-purpose', label: 'audit', startedAt: 25_000 }),
+      task({ id: 'a3', type: '漢字'.repeat(3), label: 'wide', startedAt: 30_000 }),
       task({ id: 'a1' }),
     ),
   })
   expect(texts).toEqual([
-    `${SUBAGENTS}  subagents | 2`,
+    `${SUBAGENTS}  subagents | 3`,
     `${SWEEP}  list work dir | Explore | 1m 40s`,
     `${SWEEP}  audit | general-p… | 1m 15s`,
+    `${SWEEP}  wide | 漢字漢字… | 1m 10s`,
     '',
     `${SHELLS}  shells | 2`,
     `${SWEEP}  sleep 40 && true | 1m 38s`,
