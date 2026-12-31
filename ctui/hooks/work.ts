@@ -1,4 +1,4 @@
-import type { SessionMessage } from 'claude-code'
+import type { ApiMessage, SessionMessage } from 'claude-code'
 
 import type { Task, Work, WorkEnd } from '../types'
 import type { Replayed } from './replay'
@@ -58,6 +58,8 @@ const textIn = (record: unknown, key: string): string | undefined => {
  * The work that the messages of a session show, with each end that they tell:
  * the result of a foreground subagent, a notification, or a TaskStop. Claude
  * Code writes false `stopped` notifications on /resume, so those tell nothing.
+ * It stores no agent id for a foreground subagent that an API error ended, so
+ * the id of the call stands in. A call that started no subagent has no such error.
  */
 export function workFrom(replayed: readonly Replayed[]): Work[] {
   let work: Work[] = []
@@ -70,13 +72,14 @@ export function workFrom(replayed: readonly Replayed[]): Work[] {
     if (held) put({ ...held, end: { ...ended, at: 0 } })
   }
   for (const { message } of replayed) {
-    for (const { tool, agentId, input, result, text = '', isError, durationMs } of message.toolUses) {
-      if (agentId !== undefined && textIn(result, 'status') !== 'teammate_spawned') {
+    for (const { tool_use_id: callId, tool, agentId, input, result, text = '', isError, durationMs } of message.toolUses) {
+      const reason = tool === 'Agent' && isError ? notificationReason({ summary: text }) : undefined
+      const id = agentId ?? (reason && callId)
+      if (id && textIn(result, 'status') !== 'teammate_spawned') {
         const type = textIn(input, 'subagent_type') ?? 'general-purpose'
-        put({ id: agentId, kind: 'agent', type, label: textIn(input, 'description') ?? type })
-        const reason = isError && notificationReason({ summary: text })
-        if (reason) end(agentId, { status: 'failed', reason })
-        else if (!isError && durationMs !== undefined) end(agentId, { status: 'completed', ms: durationMs })
+        put({ id, kind: 'agent', type, label: textIn(input, 'description') ?? type })
+        if (reason) end(id, { status: 'failed', reason })
+        else if (!isError && durationMs !== undefined) end(id, { status: 'completed', ms: durationMs })
       }
       const taskId = tool === 'Workflow' && !isError ? textIn(result, 'taskId') : undefined
       if (taskId) put({ id: taskId, kind: 'workflow', type: 'workflow', label: textIn(result, 'workflowName') ?? 'workflow' })
@@ -97,9 +100,13 @@ export function workFrom(replayed: readonly Replayed[]): Work[] {
 /**
  * The end of a subagent that does not run and whose end nothing tells: it
  * completed when its last message is an answer, else something stopped it.
+ * An API error also reads as an answer in `messages`. Claude Code leaves it out
+ * of `sent`, the form for the Messages API, which then ends with the user.
  */
-export function endFrom(messages: readonly SessionMessage[]): WorkEnd {
+export function endFrom(messages: readonly SessionMessage[], sent: readonly ApiMessage[]): WorkEnd {
   const last = messages.at(-1)
-  const isAnswer = last?.role === 'assistant' && last.text !== '' && !last.toolUses.length
-  return { status: isAnswer ? 'completed' : 'stopped', at: 0 }
+  if (last?.role !== 'assistant' || last.text === '' || last.toolUses.length) return { status: 'stopped', at: 0 }
+  if (sent.at(-1)?.role !== 'user') return { status: 'completed', at: 0 }
+  const reason = notificationReason({ summary: `API error: ${last.text}` })
+  return { status: 'failed', at: 0, ...(reason && { reason }) }
 }

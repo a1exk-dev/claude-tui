@@ -832,9 +832,12 @@ async function refreshWork($: EngineInterface, session: string | undefined, task
     const { value: work = [] } = await $.state.get(WORK)
     for (const { id, kind, end } of work) {
       if (kind !== 'agent' || end || tasks[id] || carry?.[id] || listed.has(id) || lostEnds.has(id)) continue
-      const messages = await $.session.messages({ agentId: id }).catch(() => undefined)
-      if (!messages || 'deny' in messages) lostEnds.add(id)
-      else await keep(workKey($), session, (held) => held?.map((entry) => (entry.id === id && !entry.end ? { ...entry, end: endFrom(messages) } : entry)))
+      const [messages, sent] = await Promise.all([
+        $.session.messages({ agentId: id }).catch(() => undefined),
+        $.session.messages({ agentId: id, as: 'api', last: 1 }).catch(() => undefined),
+      ])
+      if (!messages || 'deny' in messages || !sent || 'deny' in sent) lostEnds.add(id)
+      else await keep(workKey($), session, (held) => held?.map((entry) => (entry.id === id && !entry.end ? { ...entry, end: endFrom(messages, sent) } : entry)))
     }
   } finally {
     endsRunning = false
