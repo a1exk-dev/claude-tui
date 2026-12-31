@@ -27,7 +27,7 @@ import {
 } from './month'
 import { grey, inheritGlass, rowBackgroundOf, themeFile } from './glass'
 import { addSkill, dirSource, type SkillHints, skillDirs, skillName, skillsFromMessages, sourceOf, stated } from './skills'
-import { ESC_KEY, keyOfItem, menuView, type MenuWindow } from './menu'
+import { ESC_KEY, keyOfItem, menuView, type MenuWindow, partOfAction } from './menu'
 import { type Change, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, type MenuFacts, monthlyKey, NO_CONFIG, PARENT, type Part, rowKey, selectedOf, settingKey, stopsOf, takenBy, type ThemeName, topKey, windowFrom, withSelected } from './menu-rows'
 import type { MenuRowPost } from './menurow'
 import { inTurn, type Saved, savedOf, saveEntry, saveRecord, type StoreKey } from './settings'
@@ -931,6 +931,16 @@ async function act($: EngineInterface, key: string, part: Part) {
   if (isMonthlyKey(key) && isSaved) await renewMonthly($)
 }
 
+// Ends the question of `Reset all`, or goes a level up with the row just left
+// selected. False at the top, where the menu closes.
+async function goBack($: EngineInterface, { asking, from: _, ...menu }: Menu) {
+  const up = PARENT[menu.level]
+  if (!up && !asking) return false
+  const ring = !up ? topKey('reset') : up === 'top' ? menu.picks.top : menu.focus && rowKey(menu.focus)
+  await setMenu($, { ...menu, level: up ?? menu.level, filter: '', ring })
+  return true
+}
+
 // Draws a new Monthly cost field with the value in force. The ring leaves for
 // Cost and comes back after it, at #240's probe timing, so the engine puts the
 // cursor after the value, not where the old text ended.
@@ -1762,11 +1772,7 @@ export const register: Register = (on, given) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
-    if (e.surface !== 'terminal' && e.surface !== 'desktop') {
-      const { Box } = $.ui.resolve(e)
-      return <Box />
-    }
-    const { Box, Text, Button, Input, Client } = $.ui.resolve(e)
+    const { Box, Text, Button, Input } = $.ui.resolve(e)
     const [{ value: glass }, { value: rowBackground }] = await Promise.all([$.state.get(GLASS), $.state.get(ROW_BACKGROUND)])
     isMenuDocked = e.props.placement !== 'inline'
     const drawn = menuView({
@@ -1780,8 +1786,11 @@ export const register: Register = (on, given) => {
       bodyColumns: e.props.bodyColumns,
       menu: await menuOf($),
       facts: await menuFacts($),
+      hasClient: e.surface === 'terminal' || e.surface === 'desktop',
     })
     menuWindow = drawn.window
+    if (e.surface !== 'terminal' && e.surface !== 'desktop') return drawn.tree
+    const { Client } = $.ui.resolve(e)
     // As in the Sidebar's hook: each Client is built in this hook's own body.
     const ready = new Map<MenuPlaceholder, RenderElement>()
     for (const held of placeholdersIn<MenuPlaceholder>(drawn.tree)) {
@@ -1803,10 +1812,18 @@ export const register: Register = (on, given) => {
     return result
   })
 
-  // Enter on the ring, or a click on a row's `›`.
+  // Enter on the ring, or a click on a row's `›`. The surfaces with no Client
+  // have a Button for each row, for Esc and for the keys.
   on('ui.press', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
     const result = await next(e)
-    await act($, e.element, 'enter')
+    if (e.element === ESC_KEY) {
+      const menu = await menuOf($)
+      if (!(await goBack($, menu))) await $.ui.close({ id: MENU_PANE })
+      return result
+    }
+    const part = partOfAction(e.element)
+    const key = part ? menuWindow.selected : e.element
+    if (key) await act($, key, part ?? 'enter')
     return result
   })
 
@@ -1906,16 +1923,13 @@ export const register: Register = (on, given) => {
     // person loses the step back to the screen above; refusing instead would
     // trap them in a pane whose state can't be read, and whose reopen would
     // fail too.
-    const { asking, from: _, ...menu } = await menuOf($).catch(() => MENU_START)
-    const up = PARENT[menu.level]
-    if (e.origin.kind !== 'person' || (!up && !asking)) return next(e)
-    // The ring goes back to the row just left.
-    const ring = !up ? topKey('reset') : up === 'top' ? menu.picks.top : menu.focus && rowKey(menu.focus)
-    await setMenu($, { ...menu, level: up ?? menu.level, filter: '', ring })
+    const menu = await menuOf($).catch(() => MENU_START)
+    if (e.origin.kind !== 'person' || !(await goBack($, menu))) return next(e)
     // Take the keys back. The ring keeps its index through the redraw and the
     // open, so move it too.
     $.clock.after(0, async () => {
       await $.ui.open(menuPane())
+      const { ring } = await menuOf($)
       if (ring) focusLater($, ring)
     })
     return { deny: 'Back one level in the ctui menu' }
