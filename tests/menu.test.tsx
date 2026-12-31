@@ -519,7 +519,7 @@ const EYE = '\u{f06e}'
 const EYE_SLASH = '\u{f070}'
 const titlesOf = async (pane: Pane) => (await rowsOf(pane, 'plugin-')).map((row) => /^. (?<title>.*?)( ▲ ▼)?( •)? \w+ ›$/u.exec(row)?.groups?.title)
 
-test('Plugins lists each section in the saved order: an eye, its title, its start state, and the move signs on the selected row', { options: { order: 'mcp,context,agents', todo_enable: false, limits_folded: true } }, async ($, on) => {
+test('Plugins lists each section in the saved order: an eye, its title, its start state, and the move signs on the selected row', { options: { order: 'mcp', todo_enable: false, limits_folded: true } }, async ($, on) => {
   host(on)
   const pane = await openTop($, 'plugins')
   expect(await pane.find({ type: 'Text', text: /^Settings/ })).toMatchObject({ text: 'Settings › Plugins' })

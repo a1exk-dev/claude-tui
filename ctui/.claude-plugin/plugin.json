@@ -128,7 +128,7 @@
     "order": {
       "type": "string",
       "title": "Sidebar order",
-      "description": "Sidebar sections in order, as comma-separated ids: context, speed, limits, todo, skills, mcp, agents. Unknown ids are ignored; a missing one goes directly after the one before it in this list, and a missing context to the start",
+      "description": "Sidebar sections in order, as comma-separated ids: context, speed, limits, todo, skills, mcp, agents. Unknown ids are ignored; missing ones follow in this order, but a missing speed goes directly after context",
       "default": ""
     },
     "theme": {
