@@ -5,7 +5,7 @@ import type { SpinnerProps } from './spinner'
 
 export type TextRun = { text: string; color: string }
 
-// `background` is that of the row below the pointer: only a row with a click has one.
+/** `background` is that of the row below the pointer: only a row with a click has one. */
 export type RowProps = {
   lead?: TextRun // before the mark, in front of a nested row
   mark?: { glyph: string; color: string } | SpinnerProps

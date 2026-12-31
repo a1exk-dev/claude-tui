@@ -12,45 +12,51 @@ export type { CtuiColor, CtuiPercentage, CtuiRowLimit, CtuiText }
 
 export type CtuiValue = CtuiText | CtuiPercentage
 
-// Internal. One part of a bar, in the unit of the bar's `limit`.
+/** Internal. One part of a bar, in the unit of the bar's `limit`. */
 export type BarPart = { glyph: string; color: CtuiColor; value: number }
 
-// Internal.
+/** Internal. */
 export type CtuiColumn = { value: string; label: string }
 
-// Internal: `moves` is `in-progress` in another color.
+/** Internal: `moves` is `in-progress` in another color. */
 export type CtuiMark = contract.CtuiMark | { moves: true; color: CtuiColor }
 
-// One row of a list. The name is in main, and the details at the right are muted.
+/** One row of a list. The name is in main, and the details at the right are muted. */
 export type CtuiRow = Omit<contract.CtuiRow, 'mark'> & {
   mark?: CtuiMark
-  // Internal. How deep the row stands below an earlier one, which `└` shows; none or 0 is the top.
+  /** Internal. How deep the row stands below an earlier one, which `└` shows; none or 0 is the top. */
   level?: number
-  // Internal. A row below this one, under its name. The limit of the list does not count it.
+  /** Internal. A row below this one, under its name. The limit of the list does not count it. */
   under?: CtuiText
-  // Internal. A click on the row, or on the one under it, opens a view with the row's `id`.
+  /** Internal. A click on the row, or on the one under it, opens a view with the row's `id`. */
   opens?: true
-  // Internal. A click shows this text below the row. One is open in a section
-  // at a time, so rows of 2 lists with one id open together.
+  /**
+   * Internal. A click shows this text below the row. One is open in a section
+   * at a time, so rows of 2 lists with one id open together.
+   */
   text?: string
-  // Internal. A click shows these rows below the row, as a Long list with the
-  // limit of the row's own list. More than one row can be open. `+` or `−` ends
-  // the row; with no rows it ends with a blank and has no click.
+  /**
+   * Internal. A click shows these rows below the row, as a Long list with the
+   * limit of the row's own list. More than one row can be open. `+` or `−` ends
+   * the row; with no rows it ends with a blank and has no click.
+   */
   rows?: CtuiRow[]
   detailGap?: number // Internal. The columns between two details, 2 by default.
 }
 
-// One item of a folded title. A mark with a count of 0 does not show.
+/** One item of a folded title. A mark with a count of 0 does not show. */
 export type CtuiTallyItem = CtuiText | { mark: CtuiMark; count?: number }
 
-// `short` takes the place of `items` in a title too narrow for them.
+/** `short` takes the place of `items` in a title too narrow for them. */
 export type CtuiTally = { type: 'tally'; items: CtuiTallyItem[]; short?: CtuiTallyItem[] }
 
-// Internal. One part of the strip of a plan.
+/** Internal. One part of the strip of a plan. */
 export type PlanPart = 'done' | 'in-progress' | 'waiting'
 
-// Internal. One row of a plan. With `wraps`, the name has as many rows as it
-// needs; else it gets shorter.
+/**
+ * Internal. One row of a plan. With `wraps`, the name has as many rows as it
+ * needs; else it gets shorter.
+ */
 export type PlanRow = { mark: CtuiMark; name: CtuiText; wraps?: true }
 
 export type CtuiBlock =
@@ -77,8 +83,10 @@ export type CtuiBlock =
 
 export type CtuiSection = {
   body: CtuiBlock[]
-  // At the right of the title, expanded and folded: muted unless a text names
-  // its color. More than one value, 2 spaces apart, is internal.
+  /**
+   * At the right of the title, expanded and folded: muted unless a text names
+   * its color. More than one value, 2 spaces apart, is internal.
+   */
   count?: CtuiValue | CtuiValue[]
   summary?: CtuiValue | CtuiValue[] | CtuiTally
   error?: string // takes the place of the body, the count and the summary

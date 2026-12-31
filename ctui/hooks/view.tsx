@@ -11,7 +11,7 @@ import type { Transcript, TranscriptPart } from './transcript'
 // subagent. It only reads. Its keys are those of Claude Code: the arrows and
 // the page keys scroll, and `esc` closes the pane.
 
-// What ctui read for the open view. Without `output` and `transcript`, the first read did not end.
+/** What ctui read for the open view. Without `output` and `transcript`, the first read did not end. */
 export type Viewed = {
   id: string
   output?: ShellOutput

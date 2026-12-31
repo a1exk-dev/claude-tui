@@ -3,7 +3,7 @@ import type { ClientModule } from 'claude-code'
 import { cellsOf } from './cells'
 import type { Part } from './menu-rows'
 
-// `right` runs to the row's right edge; each piece has its own click.
+/** `right` runs to the row's right edge; each piece has its own click. */
 export type MenuRowProps = {
   width: number
   label: string
@@ -14,7 +14,7 @@ export type MenuRowProps = {
   right: { part: Part; text: string; color: string }[]
 }
 
-// What a row posts: a click on one of its parts, or the pointer that came onto it.
+/** What a row posts: a click on one of its parts, or the pointer that came onto it. */
 export type MenuRowPost = { click: Part } | { select: true }
 
 const partAt = (x: number, { width, eye, right }: MenuRowProps): Part => {

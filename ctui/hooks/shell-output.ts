@@ -6,12 +6,14 @@ import { reachedTimeLimit, type TaskNotification } from './tasks'
 const KEPT_BYTES = 64 * 1024
 // The longest escape sequence that ctui finds. A link can have a long URL.
 const SEQUENCE_LENGTH = 4096
-// A read also takes the text before the kept text, which tells whether the limit cuts an escape sequence.
+/** A read also takes the text before the kept text, which tells whether the limit cuts an escape sequence. */
 export const READ_BYTES = KEPT_BYTES + SEQUENCE_LENGTH
 
-// `ending` is the line that Claude Code adds at the end of a shell, and what it
-// says. A command can print the same line, so it is the end only of a file that
-// does not grow.
+/**
+ * `ending` is the line that Claude Code adds at the end of a shell, and what it
+ * says. A command can print the same line, so it is the end only of a file that
+ * does not grow.
+ */
 export type ShellOutput = { text: string; isCut: boolean; ending?: { line: string; end: ShellEnd } }
 
 // A sequence with a text, as a link, then one with numbers, as a color, then the short ones.
@@ -53,7 +55,7 @@ function afterCutSequence(text: string, index: number): number {
 
 const ENDING = /(?:^|\n)\[(?:exited with code (\d+|unknown)|(killed))\]\n*$/
 
-// `raw` is the end of the output file, or all of it. `isTail`: the file has text before it.
+/** `raw` is the end of the output file, or all of it. `isTail`: the file has text before it. */
 export function outputOf(raw: string, isTail: boolean): ShellOutput {
   const start = keptStart(raw)
   const text = plainText(start > 0 ? raw.slice(afterCutSequence(raw, start)) : raw)
@@ -65,14 +67,14 @@ export function outputOf(raw: string, isTail: boolean): ShellOutput {
   return { text: text.slice(0, match.index), isCut, ending: { line, end } }
 }
 
-// The end that a notification tells. For a time limit, Claude Code also says `killed`: only the summary has the cause.
+/** The end that a notification tells. For a time limit, Claude Code also says `killed`: only the summary has the cause. */
 export function endOfNote(note: TaskNotification): ShellEnd {
   const { status, exitCode } = note
   if (status === 'completed' || status === 'failed') return { state: 'exited', ...(exitCode !== undefined && { code: exitCode }) }
   return { state: reachedTimeLimit(note) ? 'timeout' : 'killed' }
 }
 
-// The end of a shell from its notification and from its file. The notification wins, but it can lack the exit code.
+/** The end of a shell from its notification and from its file. The notification wins, but it can lack the exit code. */
 export const shellEnd = (told: ShellEnd | undefined, inFile: ShellEnd | undefined): ShellEnd | undefined =>
   told?.state === 'exited' && told.code === undefined && inFile?.state === 'exited' ? inFile : (told ?? inFile)
 

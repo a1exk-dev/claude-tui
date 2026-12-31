@@ -16,7 +16,7 @@ const KEPT_MAX = 300
 
 const workOf = ({ id, type, label }: Task, kind: Work['kind']): Work => ({ id, kind, type, label })
 
-// `held` with the work among `tasks` that started, each as one that runs.
+/** `held` with the work among `tasks` that started, each as one that runs. */
 export function addWork(held: readonly Work[], tasks: readonly Task[]): Work[] {
   const started = tasks.flatMap((task) => (task.kind === 'shell' ? [] : [workOf(task, task.kind)]))
   const ids = new Set(started.map(({ id }) => id))
@@ -33,7 +33,7 @@ function endOf({ status, startedAt, endedAt = startedAt, reason }: Task): WorkEn
   }
 }
 
-// `held` with the ends that `tasks` knows. Work that runs again has none.
+/** `held` with the ends that `tasks` knows. Work that runs again has none. */
 export const withEnds = (held: readonly Work[], tasks: Readonly<Record<string, Task>>): Work[] =>
   held.map((work) => {
     const task = tasks[work.id]
@@ -42,7 +42,7 @@ export const withEnds = (held: readonly Work[], tasks: Readonly<Record<string, T
     return task.status === 'running' ? rest : { ...rest, end: endOf(task) }
   })
 
-// The newest end first. The ends with no time are last, the last one read first.
+/** The newest end first. The ends with no time are last, the last one read first. */
 export const endedWork = (work: readonly Work[]): EndedWork[] =>
   work
     .filter((held): held is EndedWork => held.end !== undefined)
@@ -54,9 +54,11 @@ const textIn = (record: unknown, key: string): string | undefined => {
   return typeof value === 'string' && value ? value : undefined
 }
 
-// The work that the messages of a session show, with each end that they tell:
-// the result of a foreground subagent, a notification, or a TaskStop. Claude
-// Code writes false `stopped` notifications on /resume, so those tell nothing.
+/**
+ * The work that the messages of a session show, with each end that they tell:
+ * the result of a foreground subagent, a notification, or a TaskStop. Claude
+ * Code writes false `stopped` notifications on /resume, so those tell nothing.
+ */
 export function workFrom(replayed: readonly Replayed[]): Work[] {
   let work: Work[] = []
   // The entry moves to the end, so that the list has the sequence of the ends.
@@ -92,8 +94,10 @@ export function workFrom(replayed: readonly Replayed[]): Work[] {
   return work.slice(-KEPT_MAX)
 }
 
-// The end of a subagent that does not run and whose end nothing tells: it
-// completed when its last message is an answer, else something stopped it.
+/**
+ * The end of a subagent that does not run and whose end nothing tells: it
+ * completed when its last message is an answer, else something stopped it.
+ */
 export function endFrom(messages: readonly SessionMessage[]): WorkEnd {
   const last = messages.at(-1)
   const isAnswer = last?.role === 'assistant' && last.text !== '' && !last.toolUses.length

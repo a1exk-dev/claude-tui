@@ -4,19 +4,23 @@
 
 export type Saved = Record<string, unknown>
 
-// One `$.store` key, read with its version and written only while it still
-// stands at that version.
+/**
+ * One `$.store` key, read with its version and written only while it still
+ * stands at that version.
+ */
 export type StoreKey = {
   read: () => Promise<{ value: unknown; version: number }>
   write: (value: Saved, ifVersion: number) => Promise<{ isSet: boolean }>
 }
 
-// A store value as a record: an unset or incorrect one is empty.
+/** A store value as a record: an unset or incorrect one is empty. */
 export const savedOf = (value: unknown): Saved =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {}
 
-// Writes what `change` makes of the key's record. Another session can write
-// between the read and the write: the save then reads again and repeats one time.
+/**
+ * Writes what `change` makes of the key's record. Another session can write
+ * between the read and the write: the save then reads again and repeats one time.
+ */
 export async function saveRecord(key: StoreKey, change: (held: Saved) => Saved): Promise<{ saved: Saved } | { failure: string }> {
   let failure = ''
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -33,13 +37,15 @@ export async function saveRecord(key: StoreKey, change: (held: Saved) => Saved):
   return { failure }
 }
 
-// Sets one entry of the key's record.
+/** Sets one entry of the key's record. */
 export const saveEntry = (key: StoreKey, entry: string, value: unknown) => saveRecord(key, (held) => ({ ...held, [entry]: value }))
 
 let turns: Promise<unknown> = Promise.resolve()
 
-// Runs `use` after every earlier use of the store: two quick changes of one
-// session never race, and a read never puts back what a save just replaced.
+/**
+ * Runs `use` after every earlier use of the store: two quick changes of one
+ * session never race, and a read never puts back what a save just replaced.
+ */
 export function inTurn<T>(use: () => Promise<T>): Promise<T> {
   const run = turns.then(use)
   turns = run.catch(() => undefined)

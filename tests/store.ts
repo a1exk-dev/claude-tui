@@ -1,7 +1,9 @@
 import type { On } from 'claude-code'
 
-// The engine's `$.store` for the plugin's calls: versioned reads and
-// compare-and-set writes over `entries`, as its types state them.
+/**
+ * The engine's `$.store` for the plugin's calls: versioned reads and
+ * compare-and-set writes over `entries`, as its types state them.
+ */
 export type StoreWorld = {
   entries: Record<string, unknown>
   deny?: string // refuses each write, as another mod does

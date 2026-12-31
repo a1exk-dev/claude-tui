@@ -11,7 +11,7 @@ export type TranscriptPart =
   // `code` stands below the row: the first lines of a Bash output, or the diff of an edit.
   | { type: 'tool'; line: ToolLine; code?: { source: string; format?: 'diff'; path?: string } }
 
-// The newest parts, and whether older ones stay out.
+/** The newest parts, and whether older ones stay out. */
 export type Transcript = { parts: TranscriptPart[]; isCut: boolean }
 
 // Claude Code draws at most 100,000 characters in one drawing. Each part counts
