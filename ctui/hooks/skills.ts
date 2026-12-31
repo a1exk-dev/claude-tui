@@ -18,11 +18,11 @@ const labelOf = (name: string, source: string, pluginName?: string) =>
   source === 'plugin' ? (pluginName ?? prefixOf(name) ?? 'plugin') : (LABELS[source] ?? source)
 
 // What else tells a skill's source: the `skill.prompt` that ran it states
-// `source` and `pluginName` (2.1.300 on), and `place` is what `dirSource` reads
+// `source` and `pluginName`, and `place` is what `dirSource` reads
 // off the folder the skill's text says it was loaded from.
 export type SkillHints = { source?: string; pluginName?: string; place?: string }
 
-// The source and plugin a `skill.prompt` states; the floor's event has neither.
+// The source and plugin a `skill.prompt` states.
 export const stated = (e: object): SkillHints => ({
   source: 'source' in e && typeof e.source === 'string' ? e.source : undefined,
   pluginName: 'pluginName' in e && typeof e.pluginName === 'string' ? e.pluginName : undefined,

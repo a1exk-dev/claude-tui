@@ -741,7 +741,7 @@ async function registerMenu($: EngineInterface) {
 }
 
 // CONTEXT.md "Support floor": one toast per session on an older engine. On
-// 2.1.284 and older the hooks module never loads, so this reaches 2.1.285 to 2.1.291.
+// 2.1.284 and older the hooks module never loads, so this reaches 2.1.285 to 2.1.345.
 async function checkFloor($: EngineInterface) {
   const { version } = await $.session.version()
   if (!belowFloor(version) || (await $.state.get(FLOOR_TOASTED)).value) return

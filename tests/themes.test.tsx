@@ -152,7 +152,7 @@ const OFF = Object.fromEntries(
 // The always-on git header and versions footer: outside a repo, with a version.
 function headerFooter(on: On) {
   on('session.cwd', () => ({ value: '/srv/x' }))
-  on('session.version', () => ({ value: { version: '2.1.292' } }))
+  on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('process.run', () => ({
     value: { exitCode: 128, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
