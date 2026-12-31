@@ -206,19 +206,22 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   if (previous === 'expanded') sections.push({ nodes: [spacer(GAP)], height: GAP })
 
   const header = rowsOf('header', width).map((node) => row(node))
-  // The versions leave the gear's cell and a column before it on each row.
+  // The versions leave 2 columns on each row for the gear: a space and the icon.
+  // The space after the icon stands in the right padding, so the icon keeps the
+  // right edge and the row below the pointer covers a wide icon of a Nerd Font.
   const versions = rowsOf('footer', width - 2)
   const footer = (versions.length ? versions : ['']).map((node, index, { length }) =>
     index < length - 1 ? (
       row(node)
     ) : (
-      <Box height={1} width={width} flexShrink={0} columnGap={1}>
+      <Box height={1} width={width + 1} flexShrink={0}>
         <Box flexGrow={1}>{typeof node === 'string' ? <Text color={c.main}>{node}</Text> : node}</Box>
-        <Box width={1} flexShrink={0} hover={{ scope: GEAR_KEY, backgroundColor: input.rowBackground }}>
-          {/* A Button that returns its promise: below 144 columns, the menu docks only for that. */}
-          <Button key={GEAR_KEY} plain onPress={() => input.onGear()}>
+        <Box width={3} flexShrink={0} hover={{ scope: GEAR_KEY, backgroundColor: input.rowBackground }}>
+          {/* A Button that returns its promise: below 144 columns, the menu docks only for that.
+              `inverse` is off, because Claude Code inverts a Button below the pointer. */}
+          <Button key={GEAR_KEY} plain hover={{ scope: GEAR_KEY, inverse: false }} onPress={() => input.onGear()}>
             <Text color={c.muted} hover={{ scope: GEAR_KEY, color: c.main }}>
-              {GEAR}
+              {` ${GEAR} `}
             </Text>
           </Button>
         </Box>

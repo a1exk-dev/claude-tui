@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Live checks
 
-46 **checks** over 8 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
+48 **checks** over 8 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
 costs — so every resize, `/theme`, `setopt` and fold happens inside its session. You are the **lead**: run the
 gate, spawn one subagent per scenario, merge the rows they return into one report, print its path.
 
@@ -78,7 +78,7 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 | Prefix | Section | Checks |
 |---|---|---|
 | `docking/` | Sidebar docking | 6 |
-| `layout/` | Sidebar layout and scroll | 4 |
+| `layout/` | Sidebar layout and scroll | 5 |
 | `mcp/` | MCP | 3 |
 | `rewrites/` | Render-site rewrites | 2 |
 | `toasts/` | Toasts | 1 |
@@ -86,7 +86,7 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 | `menu/` | The `/ctui` menu | 5 |
 | `skills/` | Skills | 1 |
 | `todo/` | Todo | 6 |
-| `agents/` | Agents & shells | 3 |
+| `agents/` | Agents & shells | 4 |
 | `cost/` | Cost | 2 |
 | `views/` | Views of shells and subagents | 3 |
 | `external/` | External Sidebar plugins | 1 |
@@ -94,7 +94,7 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 Write `$RUN/report.md` in this shape and print its path as the last thing you say:
 
 ```markdown
-## ctui live checks — PASS (46/46)
+## ctui live checks — PASS (48/48)
 
 plugin ctui v0.6.0-12-gda270ab
 engine @anthropic-ai/claude-code 2.1.300
@@ -121,7 +121,7 @@ session's. The block carries no turn count: `num_turns` counts only your own tur
 the pass's, so write none.
 
 The heading counts the passes. Under the sections, list each kept config dir as `scenario <name>: <path>` so a
-FAIL's config, transcript and settings are still readable at a named path. All 46 rows appear in every report,
+FAIL's config, transcript and settings are still readable at a named path. All 48 rows appear in every report,
 whatever the run found: one shape, always complete, is what makes it attachable.
 
 ## Driving a scenario
@@ -160,7 +160,7 @@ below the window, send `wheel 120 20 down` until `grep` finds the row. One notch
 the title row again after any fold: a fold lifts the rows below it, so the cell that folded a section is not the cell
 that unfolds it.
 
-## Scenario 1: `default-150` — 18 checks, 6 model turns
+## Scenario 1: `default-150` — 20 checks, 6 model turns
 
 Seed a scratch repo in `$S/repo` first — `git init`, a bare repo as `origin` with an upstream branch, one staged,
 one modified and one untracked file, one stash, and a project skill at `$S/repo/.claude/skills/ctuicheck/SKILL.md`
@@ -188,7 +188,9 @@ reads either section. Unfold Context, Speed and Limits again for `layout/scroll-
 | `agents/glyph-columns` | one prompt asking Claude to start a background Explore agent that lists the folder; `watch 30 Agents`, `grep subagents` for the group's row and `grep` the agent's own row in the same send, then `cells <row> 112 118` over each | on the group's row the icon U+F06A9 at content column 0, its `fg` in `inactive`, and `subagents` at content column 3; on the agent's row the `circle_slice` codepoint at content column 0, its `fg` in `warning`, the two gap cells, and the agent's name at content column 3. If the agent ended first, click the `1 ended` row and read its row there, with `checkbox_marked_circle` in `success` |
 | `agents/foreground-end` | one prompt asking Claude to start one `general-purpose` agent in the foreground, described as `foreground probe`, that runs `timeout 10 tail -f /dev/null` with Bash and then replies ok; `watch 30 general-p…` for its row, `grep general-p…` and `cells <row> 112 118` over it; then `watch 60 General-purpose done` for the toast, `grep ended`, `click 113 <that row>` when the row ends with `+`, and `grep general-p…` | the row's glyph while the agent runs, one of `circle_slice_1..8`; then the count of the `ended` row one higher than before, and `checkbox_marked_circle` on the agent's row below it, with `general-p… · <time>` at the right. Why the row ends: MEMORY.md, "Task ends come from notifications and the agent list; running tasks carry across `/clear` and `/resume`". The ended row stays. A row still running once the Agent call has returned is a FAIL |
 | `agents/fold-line-animates` | one prompt asking Claude to run `sleep 600` with Bash in the background and not wait; `watch 60 1 running`, `grep shells:` for the title row and `grep sleep 600` for the row itself, then `anim 2 0.3 sleep 600`, `click 113 <the title row>` to fold, `anim 2 0.3 shells:`, then `grep shells:` again and click that row to unfold | the folded `Agents & shells:` row's in-progress term in each of its two samples, which **differ**, as the shell row's own glyph does in its two. A background shell, not the Explore agent above: that agent ends in about 3 s and moves to the ended list, with a still mark, while a shell holds the section in progress for as long as its command runs. The shell is the same state, not a stand-in for one: a running row moves whatever its kind (MEMORY.md, "Agent and shell events go to toasts, the live list goes to the sidebar"). A row that ended before the second folded sample is a FAIL naming what the row showed |
+| `agents/row-hover` | after the check above, with `sleep 600` still running: `grep ended` and `click 113 <that row>`, because the fold closed that list; then `move` onto the middle of the `sleep 600` row, `wait 0.6`, `cells <row> 112 147`; the same on the `foreground probe` row; `move 20 20` | one background, `#3d3d3d`, and `i=0` on each cell of cols 112–147 of the two rows, with the mark in `warning` on the first and in `success` on the second, and the time in `inactive` |
 | `layout/frame-and-footer` | `grep claude cli:`, `runs` the footer rows and the `│` column, at 53 and again at 42 | one footer row at 53 and two at 42, the gear U+F013 at the right edge of the last one (col 167 at 53, col 147 at 42) in `inactive`, the `│` on every body row at the dock's left edge with the colours its cells carry, no update icon |
+| `layout/gear-hover` | at 150×45, `grep ctui: ` for the footer's last row; `move 147 <that row>`, `wait 0.6`, `cells <row> 145 149`; `move 20 20`, `wait 0.6`, the same cells; then `click 148 <that row>`, `wait 2`, `grep Settings`, `key \e` | the background `#3d3d3d` on cols 146–148 alone, with the gear at col 147 in `text` and `i=0` on each cell; then the dock color, with the gear in `inactive`; then the menu after a click beside the icon |
 | `layout/scroll-bar` | at 150×45 with each section unfolded, `wheel 120 20 up` until the window is at the top; `cells <row> 147 149` on the window's first and last rows; three `wheel 120 20 down`, the same cells again; `wheel` to the end; then fold every section, `dump` | the bar at col 149 only, `┃` in `inactive` and `│` in `subtle`, its thumb at the top, then lower, then at the last row; the path on its own row at each step; no `↑ more` or `↓ more`; no bar once the rows fit |
 | `menu/gear-opens-at-120` | `resize 120 45`, `grep claude cli:`; `click` the gear at col 117 on the footer's last row, `wait 2`, `dump`, `key \e`; then `key \x18\t`, `key \t` until `runs` shows the gear with `i=1`, `key \r`, `wait 2`, `dump`, `key \e`; `resize 150 45` | the menu's `Settings` tab with its first row after the click and after Enter, each time without a prompt first |
 | `menu/key-opens-at-120` | `resize 120 45`, `grep claude cli:`; the menu key, `wait 2`, `dump`; `key \x1b[B`, `runs` the `Sequence` row; `move` onto the `Themes` row, `runs` it; the menu key, `wait 2`, `dump`; then `key \x18\t` to give the Sidebar the keyboard, the menu key, `wait 2`, `dump`, the menu key; `resize 150 45` | the menu with `Sidebar plugins` as its first row after the key; the row background on `Sequence` after the arrow, then on `Themes` after the move; the Sidebar's footer after the second key; the menu, not the Sidebar, in front after the key with the Sidebar in focus |

@@ -11,8 +11,8 @@ import { clientsAsTrees } from './clients'
 
 // The branch row's Devicons glyph, `dev-git_branch` (#136).
 const BRANCH = '\ue725'
-// The gear at the end of the last row.
-const GEAR = '\uf013'
+// The gear at the end of the last row, with the space on its two sides.
+const GEAR = ' \uf013 '
 const header: SidebarPlugin = {
   id: 'git',
   title: 'Git',
@@ -154,6 +154,17 @@ test('header, sections and the footer on the last row', async ($, on) => {
   // The flexible space before the footer pushes it to the last row.
   expect(rows(tree)[11]?.props).toEqual({ flexGrow: 1 })
   expect(maxScroll).toBe(0)
+})
+
+// Claude Code inverts a Button below the pointer.
+test('the gear keeps its colors below the pointer', async ($, on) => {
+  const { tree } = await draw($, on, {})
+  const gear = rowsAndBar(tree).all.at(-1)!.children!.at(-1) as Drawn
+  expect(gear).toMatchObject({
+    props: { width: 3 },
+    hover: { scope: 'gear', backgroundColor: 'userMessageBackgroundHover' },
+    children: [{ type: 'Button', hover: { scope: 'gear', inverse: false }, children: [{ hover: { scope: 'gear', color: 'text' } }] }],
+  })
 })
 
 test('a folded section shows its summary; folded sections sit together', async ($, on) => {
