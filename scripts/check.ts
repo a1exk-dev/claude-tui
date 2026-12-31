@@ -196,6 +196,9 @@ run('node', ['--test', 'scripts/plugin-version.test.ts'])
 // The back-merge from main into develop after a release.
 run('node', ['--test', 'scripts/back-merge.test.ts'])
 
+// The author guide's code examples and the sample plugin, against the types that ctui/package.json exports.
+run('node', ['--test', 'scripts/author-kit.test.ts'])
+
 // Themes and the docs/configuration.md table: regenerating must change nothing.
 run('node', ['--test', 'scripts/themes.test.ts'])
 const generated = outputs()

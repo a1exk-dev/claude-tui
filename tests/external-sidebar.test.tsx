@@ -1,6 +1,7 @@
 import type { On } from 'claude-code'
 import { type Engine, expect, mock, type Plugin, test } from 'claude-code/testing'
 
+import { register } from '../examples/acme-weather/hooks/register'
 import type { CtuiSection } from '../types/contract'
 import { answerStore, type StoreWorld } from './store'
 
@@ -310,4 +311,26 @@ test('a move of a section passes the sections of other plugins, and saves their 
   await tick()
   expect(world.entries.settings).toEqual({ order: ['gone.section', 'context', 'speed', 'limits', 'todo', 'skills', 'mcp', 'acme.weather', 'agents'] })
   expect(await titlesOf(pane)).toEqual([...OWN.slice(0, -1), 'Weather', 'Agents & shells'])
+})
+
+test('the sample plugin of the author guide draws its section, follows its settings and answers a click', { plugins: [{ name: 'acme-weather', register }] }, async ($, on) => {
+  const world = worldOf()
+  const { pane, tick } = await session($, on, world)
+  expect(await titlesOf(pane)).toEqual([...OWN, 'Weather'])
+  expect(await titleOf(pane, 'acme.weather')).toBe('5')
+  const city = (...rows: string[]) => rows.map((row) => `\u{f0133}  ${row}`)
+  expect(await rowsOf(pane, 'acme.weather')).toEqual([...city('Oslo3°C', 'Lima19°C', 'Rome14°C', 'Bonn8°C'), '↓ more'])
+
+  await pane.press({ key: 'view-acme.weather/links/map' })
+  expect(world.toasts).toEqual(['Clicked open-map'])
+
+  world.entries.settings = { 'acme.weather.unit': 'F', 'acme.weather.cities': 'all' }
+  await tick()
+  await tick()
+  expect(await rowsOf(pane, 'acme.weather')).toEqual(city('Oslo37°F', 'Lima66°F', 'Rome57°F', 'Bonn46°F', 'Kyiv28°F'))
+
+  world.entries.folded = { 'acme.weather': true }
+  await tick()
+  await pane.redraw()
+  expect(await titleOf(pane, 'acme.weather')).toBe('\u{f0133}  5')
 })

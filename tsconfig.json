@@ -13,7 +13,8 @@
     "jsxFragmentFactory": "Fragment",
     "typeRoots": ["vendor/claude-code-types"],
     "types": ["claude-code", "claude-code-tools"],
-    "rootDirs": ["ctui", "."]
+    "rootDirs": ["ctui", "."],
+    "paths": { "@a1exk-dev/ctui/types/contract": ["./ctui/types/contract.d.ts"] }
   },
   "include": ["ctui/hooks", "ctui/plugins", "ctui/types", "tests"]
 }

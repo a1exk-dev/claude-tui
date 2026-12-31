@@ -23,7 +23,7 @@ The Sidebar shows the `git` header at the top, the `versions` footer at the bott
 
 `Row limit` and the row `Sidebar`, which turns the whole Sidebar off, are only in `/ctui`. In the menu, `•` marks a setting that you changed there. `r` deletes that value, and the value of `/config` or the default applies again. `Reset all` deletes all of them, but not the fold state that `last` keeps.
 
-A section from another plugin, such as `acme.weather`, is in the same list in `/ctui`. New ones stand below the sections of ctui, in the order of their ids. You turn them on and off, move and fold them in the same way, and Enter opens `Start state` and the settings that the plugin declares: an on/off value, a choice or a `Row limit`. They are only in `/ctui`, not in `/config`. When the plugin is off or absent, ctui keeps the section's position, fold and settings.
+A section from another plugin, such as `acme.weather`, is in the same list in `/ctui`. The [author guide](author-guide.md) tells how to write such a plugin. New ones stand below the sections of ctui, in the order of their ids. You turn them on and off, move and fold them in the same way, and Enter opens `Start state` and the settings that the plugin declares: an on/off value, a choice or a `Row limit`. They are only in `/ctui`, not in `/config`. When the plugin is off or absent, ctui keeps the section's position, fold and settings.
 
 In `/config`, `<id>_folded` is the same setting as `Start state`: `true` is `folded`, `false` is `expanded`, and no value is `last`.
 

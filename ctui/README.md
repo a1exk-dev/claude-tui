@@ -82,7 +82,7 @@ Claude Code deletes ctui's store after 30 days without a session. Your `/config`
 
 ## Sections from other plugins
 
-Another plugin can add its own section to the sidebar. It hooks `$.ctui.sections` to give the section as plain data, and `$.ctui.action` to receive the clicks on its own rows. ctui checks the data, then draws the lists, marks and counts. The types are in [`types/contract.d.ts`](https://github.com/a1exk-dev/claude-tui/blob/main/ctui/types/contract.d.ts), and each 2.x release of ctui supports them.
+Another plugin can add its own section to the sidebar. It hooks `$.ctui.sections` to give the section as plain data, and `$.ctui.action` to receive the clicks on its own rows. ctui checks the data, then draws the lists, marks and counts. To write such a plugin, read [the author guide](https://github.com/a1exk-dev/claude-tui/blob/main/docs/author-guide.md), which starts from a sample plugin that works. The npm package `@a1exk-dev/ctui` gives the types, and each 2.x release of ctui supports them.
 
 A new section is on, expanded and below ctui's own sections. You fold it, move it, turn it off and change its settings as you do for the other sections. When its plugin is off or absent, the section goes away, but its position, its fold and its settings stay for its return.
 
