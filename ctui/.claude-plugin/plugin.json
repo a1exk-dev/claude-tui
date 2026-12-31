@@ -27,8 +27,7 @@
     "context_folded": {
       "type": "boolean",
       "title": "Context folded",
-      "description": "Start each session with the Context section folded",
-      "default": false
+      "description": "true starts each session with the Context section folded, false starts it expanded; with no value it stays as you left it. A start state set in /ctui wins"
     },
     "limits_enable": {
       "type": "boolean",
@@ -39,8 +38,7 @@
     "limits_folded": {
       "type": "boolean",
       "title": "Limits folded",
-      "description": "Start each session with the Limits section folded",
-      "default": false
+      "description": "true starts each session with the Limits section folded, false starts it expanded; with no value it stays as you left it. A start state set in /ctui wins"
     },
     "limits_cost": {
       "type": "string",
@@ -69,8 +67,7 @@
     "todo_folded": {
       "type": "boolean",
       "title": "Todo folded",
-      "description": "Start each session with the Todo section folded",
-      "default": false
+      "description": "true starts each session with the Todo section folded, false starts it expanded; with no value it stays as you left it. A start state set in /ctui wins"
     },
     "todo_tools": {
       "type": "boolean",
@@ -87,8 +84,7 @@
     "skills_folded": {
       "type": "boolean",
       "title": "Skills folded",
-      "description": "Start each session with the Skills section folded",
-      "default": false
+      "description": "true starts each session with the Skills section folded, false starts it expanded; with no value it stays as you left it. A start state set in /ctui wins"
     },
     "mcp_enable": {
       "type": "boolean",
@@ -99,8 +95,7 @@
     "mcp_folded": {
       "type": "boolean",
       "title": "MCP folded",
-      "description": "Start each session with the MCP section folded",
-      "default": false
+      "description": "true starts each session with the MCP section folded, false starts it expanded; with no value it stays as you left it. A start state set in /ctui wins"
     },
     "agents_enable": {
       "type": "boolean",
@@ -111,8 +106,7 @@
     "agents_folded": {
       "type": "boolean",
       "title": "Agents & shells folded",
-      "description": "Start each session with the Agents & shells section folded",
-      "default": false
+      "description": "true starts each session with the Agents & shells section folded, false starts it expanded; with no value it stays as you left it. A start state set in /ctui wins"
     },
     "agents_toasts": {
       "type": "boolean",

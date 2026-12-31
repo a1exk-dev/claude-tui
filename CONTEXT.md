@@ -12,6 +12,10 @@ A pure module in `ctui/plugins/<id>/` that draws one foldable block of the **Sid
 
 A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. The code does not have this design yet: each section of ctui still draws itself.
 
+## Start state
+
+The fold from which a section of the **Sidebar** starts: `last`, `folded` or `expanded`. `last` is the default and means the **saved fold state**, one per section, which all sessions share and which each click then changes. With `folded` or `expanded`, a click holds only until Claude Code stops and changes no saved fold state. The start state is a setting; the saved fold state is not, so a reset of the settings keeps it.
+
 ## In progress
 
 The one state that the **Sidebar** draws motion for. A row is in progress in 4 cases:

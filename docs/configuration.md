@@ -1,12 +1,25 @@
 # Configuring ctui
 
-ctui's settings are rows under ctui in `/config`. `/plugin install` also lists them on its "Configure ctui" screen. Claude Code saves them in your user `settings.json`, under `pluginConfigs["ctui@claude-tui"].options`, so a change applies to every session. Each change reloads ctui, and the Sidebar redraws.
+You change ctui's settings in two places. For each setting, the first correct value of this list wins:
+
+1. The value from `/ctui`. ctui saves it in its own store, a JSON file under Claude Code's configuration directory. A change applies at once, and other open sessions follow within a second.
+2. The value in `/config`, under ctui. `/plugin install` also lists these settings on its "Configure ctui" screen. Claude Code saves them in your user `settings.json`, under `pluginConfigs["ctui@claude-tui"].options`, and reloads ctui at each change.
+3. The default.
+
+So a change in `/config` has no effect on a setting that you changed in `/ctui`. Claude Code deletes ctui's store after 30 days without a session, and your `/config` values then apply again.
 
 The Sidebar docks only in fullscreen (the `"tui": "fullscreen"` setting or `CLAUDE_CODE_NO_FLICKER=1`) in a terminal 110 or more columns wide. Otherwise ctui draws no Sidebar. The toasts, the transcript rows and the line under the prompt work on the main screen too.
 
 ## Sidebar plugins
 
-The Sidebar shows the `git` header at the top, the `versions` footer at the bottom, and the sections between them, in this order unless `order` sets another. The header and footer are always on. Each section has an `<id>_enable` setting, on by default. In `/ctui` › Plugins, `x` turns the focused section on or off and `k`/`j` move it, and Enter opens the section's own settings (`Start folded` and the options below), writing the same settings. The sections, between the header and the footer, fold and unfold when you click anywhere on their title row: the `▼` or `▶`, the title and its `:`, the space between, or the count or folded summary at the right. Their `<id>_folded` setting picks the fold each new session (and each `/clear`) starts from.
+The Sidebar shows the `git` header at the top, the `versions` footer at the bottom, and the sections between them, in this order unless `order` sets another. The header and footer are always on. Each section has an `<id>_enable` setting, on by default. In `/ctui` › Plugins, `x` turns the focused section on or off and `k`/`j` move it, and Enter opens the section's own settings (`Start state` and the options below). The sections, between the header and the footer, fold and unfold when you click anywhere on their title row: the `▼` or `▶`, the title and its `:`, the space between, or the count or folded summary at the right.
+
+`Start state` sets the fold a section starts from:
+
+- `last`, the default: the fold you left it in, also after a restart. All sessions share this one fold state. A section you never folded is expanded.
+- `folded` or `expanded`: a click then holds only until Claude Code stops.
+
+In `/config`, `<id>_folded` is the same setting: `true` is `folded`, `false` is `expanded`, and no value is `last`.
 
 | Id | Shows | Settings (`/config` title) |
 |---|---|---|
@@ -23,7 +36,7 @@ The Sidebar shows the `git` header at the top, the `versions` footer at the bott
 
 | Setting (`/config` title) | Default | What it does |
 |---|---|---|
-| `order` (Sidebar order) | empty | The sections' order, as comma-separated ids, such as `mcp, todo, context`. Ids it leaves out follow in the default order above; unknown and repeated ids are ignored, and so are `git` and `versions`, which never move. Empty means the default order. |
+| `order` (Sidebar order) | empty | The sections' order, as comma-separated ids, such as `mcp, todo, context`. Ids it leaves out follow in the default order above. Repeated ids are ignored, and so are `git` and `versions`, which never move. An id ctui doesn't know shows nothing and keeps its place. Empty means the default order. |
 | `limits_cost` (Limits cost) | `off` | Opens the Limits section with a `cost` row: this month's cost (see [The month's cost](#the-months-cost)) against `limits_cost_monthly`. Showing it reads this month's transcripts, so it is off until you turn it on. `auto` hides it on a Claude plan (when Claude Code reports a 5-hour or weekly limit) and shows it everywhere else, behind a gateway too; `on` always shows it, `off` never does. When Claude Code reports no cost, there is no cost row. |
 | `limits_cost_monthly` (Limits monthly cost) | 100 | The limit, in USD, the cost row measures against. Over it, the bar fills in the error color and the percent passes 100: `134%`, `134.00$ of 100$`. `0` means no limit: the bar stays empty, there is no percent, and the line under it reads the cost alone, `62.00$`. |
 | `todo_tools` (Task tools) | on | Claude Code gives Claude the Task tools (TaskCreate, TaskList, TaskUpdate) by default only on some models; Opus 5.x and Sonnet 5.x don't get them. With this on, ctui sets `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` for each session, and subagents and anything the session starts inherit it. ctui leaves the variable alone when you set it yourself, for example in the `env` block of `settings.json`. With it off, the Todo section reads `no task tools on this model` on such models. It is independent of `todo_enable`. |

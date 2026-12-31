@@ -1,12 +1,12 @@
-import type { EngineInterface, Register, RenderElement } from 'claude-code'
+import type { EngineInterface, PluginOptions, Register, RenderElement } from 'claude-code'
 
 import { plugins, sections } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
-import type { SidebarUi } from '../plugins/plugin'
+import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
 import type { GitSnapshot, McpRow, Menu, SkillRow, Task, Todo, TodoItem, Turn, Usage } from '../types'
 import { build } from './build'
-import { type Config, isSettingKey, readConfig, type SettingKey } from './config'
+import { type Config, isMonthly, readConfig } from './config'
 import { belowFloor, floorToast } from './floor'
 import { fitsPromptLine, formatReset, modelEffort, promptLabel, savedEffort } from './format'
 import { parseGit, tildify } from './git'
@@ -25,7 +25,8 @@ import {
 } from './month'
 import { grey, inheritGlass, themeFile } from './glass'
 import { addSkill, dirSource, type SkillHints, skillDirs, skillName, skillsFromMessages, sourceOf, stated } from './skills'
-import { deniedText, HOTKEYS, isMonthlyKey, KEYS, MENU_START, monthlyKey, type Setting, settingKey, settingRows, menuView, moveId, NO_CONFIG, PARENT, rowId, rowKey, takenBy, themeSlug, type ThemeName, topKey, type TopPick, topPick } from './menu'
+import { failedText, HOTKEYS, isMonthlyKey, KEYS, MENU_START, monthlyKey, type Setting, settingKey, settingRows, menuView, moveId, NO_CONFIG, PARENT, rowId, rowKey, takenBy, themeSlug, type ThemeName, topKey, type TopPick, topPick } from './menu'
+import { inTurn, type Saved, savedOf, saveEntry, type StoreKey } from './settings'
 import { type Control, controlKey, foldRowKey, sidebar, type SidebarInput } from './sidebar'
 import { assistantMessage } from './skin/assistant'
 import { promptLabelRow } from './skin/prompt'
@@ -100,6 +101,15 @@ const TOAST_GAP_MS = 2100
 const START_MERGE_MS = 500
 
 // Module state: a reload starts a fresh environment.
+// The settings in force, and what follows from them: only `use` writes them.
+let options: PluginOptions = {} // `/config`'s values
+let saved: Saved = {} // the store's
+let config = readConfig(options)
+let enabled: readonly SidebarPlugin[] = [] // in the saved order; the Sidebar places the header and footer by slot
+let needs = new Set<keyof SidebarData>()
+let tracking = false // tasks feed the Sidebar section and the toasts
+let inherit = true
+let look: ReturnType<typeof themeLook> | undefined // read once per Theme
 let tick: { cancel: () => void } | undefined
 let gitRunning = false
 let gitAgain = false // a refresh came while git ran: run once more after it
@@ -120,7 +130,7 @@ let mcpFiles: Pick<McpSources, 'project' | 'managed' | 'enterprise'> = { project
 // resets this, `/clear` and `/resume` empty that, and the servers outlive both.
 let mcpObserved: Record<string, string> = {}
 // Calls in flight per server segment, and every write of the MCP rows queued
-// behind the one before it (`writeMcpRows`). Module state, never `$.state`: a settings change reloads the mod
+// behind the one before it (`writeMcpRows`). Module state, never `$.state`: a `/config` change reloads the mod
 // mid-session, so a call can start under one module and end under its
 // replacement, whose `finally` never runs. Here that reload drops the count
 // and the row settles at once — busy reads stale-cold for the rest of the
@@ -138,12 +148,13 @@ let tasksChain: Promise<unknown> = Promise.resolve() // task updates, one at a t
 let carry: Record<string, Task> | undefined // running tasks across /clear and /resume
 let toasts: Toast[] = []
 let toasting = false
-let toastsOn = true // `agents_toasts`
 let lastToast = -Infinity
 let agentsRunning = false
 let themes: readonly string[] | undefined // the `theme` setting's options, read once
 let hint = '' // PromptHint's text, as the engine last drew it
 let dockColumns = 0 // the docked Sidebar's columns, its rule included; 0 while it isn't docked
+let savedFolds: Saved = {} // the fold state all sessions share, as last read or saved
+let clicks: Record<string, boolean> = {} // `$.state`'s `folded`, which `/clear` and `/resume` empty
 let savedLevel: { model: string; level: unknown } | undefined // modelSettings[model].effortLevel at the last poll
 let effortCarry: string | null | undefined // the session's effort across /clear and /resume
 let mode: string | undefined // the latest main-loop permission_mode
@@ -502,11 +513,12 @@ function writeMcpRows($: EngineInterface, derive?: (rows: readonly McpRow[]) => 
 async function setTodoEnv($: EngineInterface, tools: boolean) {
   const { value: ours } = await $.state.get(TODO_ENV_SET)
   if (tools && (await $.env.get('CLAUDE_CODE_ENABLE_TODO_TOOLS')) === undefined) {
-    await $.env.set('CLAUDE_CODE_ENABLE_TODO_TOOLS', '1')
-    await $.state.set(TODO_ENV_SET, true)
+    // An organization's settings can hold the write: the variable isn't ctui's then.
+    const { deny } = await $.env.set('CLAUDE_CODE_ENABLE_TODO_TOOLS', '1')
+    if (deny === undefined) await $.state.set(TODO_ENV_SET, true)
   } else if (!tools && ours) {
-    await $.env.set('CLAUDE_CODE_ENABLE_TODO_TOOLS', undefined)
-    await $.state.set(TODO_ENV_SET, false)
+    const { deny } = await $.env.set('CLAUDE_CODE_ENABLE_TODO_TOOLS', undefined)
+    if (deny === undefined) await $.state.set(TODO_ENV_SET, false)
   }
 }
 
@@ -616,7 +628,7 @@ function updateTasks(
 // One toast at most every TOAST_GAP_MS, in the order of `takeNext`.
 // `agents_toasts` gates the tasks' toasts, never a notice.
 function showToast($: EngineInterface, toast: Toast) {
-  if (!toastsOn && !isNotice(toast)) return
+  if (!config.agents.toasts && !isNotice(toast)) return
   toasts = enqueue(toasts, toast)
   // A reload unloads the environment under a waiting toast: the new module starts its own queue.
   if (!toasting) void drainToasts($).catch(() => undefined)
@@ -691,15 +703,50 @@ async function onNotification($: EngineInterface, text: string, { completedOnly 
 const textOf = (content: readonly { type: string; text?: string }[]) =>
   content.map((block) => (block.type === 'text' ? (block.text ?? '') : '')).join('\n')
 
-// Folds or unfolds a section, or expands or caps its list.
-async function toggle($: EngineInterface, config: Config, { kind, id }: Control) {
+// The two `$.store` keys (`settings.ts`): the settings changed in `/ctui`, by
+// key, and the fold state all sessions share, by section id.
+function settingsKey($: EngineInterface): StoreKey {
+  return {
+    read: () => $.store.get('settings', { isVersioned: true }),
+    write: (value, ifVersion) => $.store.set('settings', value, { ifVersion }),
+  }
+}
+function foldsKey($: EngineInterface): StoreKey {
+  return {
+    read: () => $.store.get('folded', { isVersioned: true }),
+    write: (value, ifVersion) => $.store.set('folded', value, { ifVersion }),
+  }
+}
+
+// Whether a section is folded: the person's click in this session, else its start state.
+function isFolded(id: SidebarId, clicked: Record<string, boolean> = {}) {
+  const { startState } = config[id]
+  return clicked[id] ?? clicks[id] ?? (startState === 'last' ? savedFolds[id] === true : startState === 'folded')
+}
+
+// Folds or unfolds a section, or expands or caps its list. From the start
+// state `last`, a fold is saved for every session; else it holds until Claude Code stops.
+async function toggle($: EngineInterface, { kind, id }: Control) {
   if (kind === 'fold') {
     const { value = {} } = await $.state.get(FOLDED)
-    await $.state.set(FOLDED, { ...value, [id]: !(value[id] ?? config[id].folded ?? false) })
+    const folded = !isFolded(id, value)
+    clicks = { ...clicks, ...value, [id]: folded }
+    await $.state.set(FOLDED, clicks)
+    if (config[id].startState !== 'last') return
+    savedFolds = { ...savedFolds, [id]: folded }
+    const result = await inTurn(() => saveEntry(foldsKey($), id, folded))
+    if ('failure' in result) showToast($, { notice: `Can't save the fold of ${id}: ${result.failure}` })
   } else {
     const { value = {} } = await $.state.get(EXPANDED)
     await $.state.set(EXPANDED, { ...value, [id]: !value[id] })
   }
+}
+
+// Drops a section's click, so it shows its start state.
+async function dropClick($: EngineInterface, id: string) {
+  const { [id]: _, ...rest } = { ...clicks, ...(await $.state.get(FOLDED)).value }
+  clicks = rest
+  await $.state.set(FOLDED, rest)
 }
 
 // The Sidebar's role colors and background: under `inherit` each role's theme
@@ -718,7 +765,7 @@ async function themesOf($: EngineInterface) {
   return themes
 }
 
-// `claude -p` and the SDK list no `ctui.theme` row, and `$.config.set` throws there.
+// `claude -p` and the SDK list no `ctui.theme` row, and draw no pane.
 async function hasConfig($: EngineInterface) {
   // A refused list reads as no settings: the person loses the menu for this
   // `/ctui` and gets the fixed line that sends them to `/config`, not silence.
@@ -726,14 +773,14 @@ async function hasConfig($: EngineInterface) {
   return rows.some((row) => row.key === 'ctui.theme')
 }
 
-// MEMORY.md "`/ctui` is one instant menu; it survives each settings reload".
+// MEMORY.md "`/ctui` is one instant menu; it saves in `$.store`".
 // The name is global: a person's own `/ctui` or an earlier plugin's makes `register` throw.
 async function registerMenu($: EngineInterface) {
   try {
     await $.command.register({ name: 'ctui', description: 'ctui: Sidebar plugins and themes', immediate: true })
   } catch (error) {
     // Taken, or refused by another mod, the session has no `/ctui` until a
-    // settings reload registers it again: one toast sends the person to `/config`.
+    // reload registers it again: one toast sends the person to `/config`.
     const refusal = error instanceof Error ? error.message : String(error)
     if ((await $.state.get(MENU_REFUSED)).value) return
     await $.state.set(MENU_REFUSED, true)
@@ -769,32 +816,11 @@ async function setMenu($: EngineInterface, menu: Menu) {
   await $.state.set(MENU, menu)
 }
 
-// The order the Plugins screen moved and hasn't saved, as the `order` setting's text.
-// Each hook that saves it repeats its own `$.config.set({ key: 'ctui.order', … })`
-// on purpose: the directory reads a write only on the hook's own `$`, call by call.
-async function pendingOrder($: EngineInterface) {
-  return (await menuOf($)).pending?.join(',')
-}
-
-// After one menu write: a deny toasts its line (a menu pick has no command
-// row), through the queue even with `agents_toasts` off. A written or denied
-// order stops waiting; the rows keep it until the write lands, and the
-// reload's `session.start` then drops it.
-async function settleWrite($: EngineInterface, set: Setting, deny: string | undefined) {
-  if (deny !== undefined) showToast($, { notice: deniedText(set, deny) })
-  if (set.key === 'ctui.order') {
-    const { pending: _, ...menu } = await menuOf($)
-    await setMenu($, menu)
-  }
-  return deny === undefined
-}
-
 // Puts the menu's ring on `key` once the redraw has drawn it, as #160's spike
 // did: 50 ms on, or `ms` to follow another move.
 function focusLater($: EngineInterface, key: string, ms = 50) {
   $.clock.after(ms, () => $.ui.focus({ requestId: MENU_PANE, key }).catch(() => undefined))
 }
-
 
 async function themeNamesOf($: EngineInterface) {
   const slugs = await themesOf($)
@@ -919,43 +945,100 @@ async function openSidebar($: EngineInterface, columns: number) {
   if (waiting) setDock($, 0)
 }
 
-export const register: Register = (on, options) => {
-  const config = readConfig(options)
-  // The sections in the `order` setting's order; the Sidebar places the header and footer by slot.
-  const enabled = plugins
+// Puts `values`, what the store holds, in force over `/config`'s, with no reload.
+function use(values: Saved, themes?: readonly string[]) {
+  saved = values
+  config = readConfig(options, saved, themes)
+  enabled = plugins
     .filter((plugin) => config[plugin.id].enable)
     .sort((a, b) => config.order.indexOf(a.id) - config.order.indexOf(b.id))
-  const needs = new Set(enabled.flatMap((plugin) => plugin.needs))
-  // Tasks feed the Sidebar section and the toasts.
-  const tracking = needs.has('tasks') || config.agents.toasts
-  toastsOn = config.agents.toasts
-  const inherit = config.theme === 'inherit'
-  let look: ReturnType<typeof themeLook> | undefined // read once per load: a `theme` change reloads
+  needs = new Set(enabled.flatMap((plugin) => plugin.needs))
+  tracking = needs.has('tasks') || config.agents.toasts
+  // Turned off, the tasks' toasts that wait go too.
+  if (!config.agents.toasts) toasts = toasts.filter(isNotice)
+  inherit = config.theme === 'inherit'
+  look = undefined
+}
+
+async function useSaved($: EngineInterface, values: Saved) {
+  use(values, await themesOf($).catch(() => []))
+}
+
+// At the session's start and after each change of the settings: loads the data
+// they need and draws again.
+async function load($: EngineInterface) {
+  // A refusal costs Claude the Task tools, not the session its Sidebar.
+  await setTodoEnv($, config.todo.tools).catch(() => undefined)
+  // `tool.describe` answers are cached for the session: re-ask them, so the pin follows `todo_tools`.
+  $.ui.invalidate('tool.describe')
+  void refreshModel($).catch(() => undefined)
+  if (needs.has('todo')) void loadTodo($).catch(() => undefined)
+  if (needs.has('skills')) void refillSkills($).catch(() => undefined)
+  if (needs.has('git')) void refreshGit($).catch(() => undefined)
+  if (needs.has('mcp')) void readMcpFiles($).catch(() => undefined)
+  if (needs.has('versions')) void loadVersions($, config.theme).catch(() => undefined)
+  if (needs.has('usage')) void loadUsageAndMonth($, needs.has('now'), needs.has('monthCost'), config.limits.cost).catch(() => undefined)
+  if (inherit) void refreshGlass($).catch(() => undefined)
+  $.ui.invalidate('ui.render')
+}
+
+const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)
+
+// Reads the store and says whether the settings changed: at the session's
+// start, and on each tick for what another session saved. A failed read keeps
+// the values in force, `/config`'s at the start.
+function readStore($: EngineInterface) {
+  return inTurn(async () => {
+    const [settings, folds] = await Promise.all([$.store.get('settings'), $.store.get('folded')])
+    if (differs(savedOf(folds), savedFolds)) {
+      savedFolds = savedOf(folds)
+      $.ui.invalidate('ui.render')
+    }
+    if (!differs(savedOf(settings), saved)) return false
+    await useSaved($, savedOf(settings))
+    return true
+  })
+}
+
+async function followStore($: EngineInterface) {
+  if (await readStore($)) await load($)
+}
+
+// Saves the setting `pick` names from the settings in force, and applies it.
+// A failed save toasts, even with `agents_toasts` off, and changes nothing.
+function save($: EngineInterface, pick: () => Setting | undefined) {
+  return inTurn(async () => {
+    const set = pick()
+    if (!set) return true
+    const result = await saveEntry(settingsKey($), set.key, set.value)
+    if ('failure' in result) {
+      showToast($, { notice: failedText(set, result.failure) })
+      return false
+    }
+    const section = /^(.+)_start_state$/.exec(set.key)?.[1]
+    if (section) await dropClick($, section)
+    await useSaved($, result.saved)
+    await load($)
+    return true
+  })
+}
+
+export const register: Register = (on, given) => {
+  options = given
+  use({})
 
   on('session.start', async ($, e, next) => {
     void checkFloor($).catch(() => undefined)
     void registerMenu($).catch(() => undefined)
-    // A written order stops waiting; one a reload from elsewhere (`/config`)
-    // left still waits for the menu's next write, Esc or close. A refused read
-    // reads as an empty menu, so the session still starts and ticks: a moved
-    // order never saved stays waiting, as that reload already leaves it.
-    const { pending, ...menu } = await menuOf($).catch(() => MENU_START)
-    if (pending?.join(',') === config.order.join(',')) await setMenu($, menu)
-    await setTodoEnv($, config.todo.tools)
-    // `tool.describe` answers are cached for the session: re-ask them, so the pin follows `todo_tools`.
-    $.ui.invalidate('tool.describe')
-    void refreshModel($).catch(() => undefined)
-    if (needs.has('todo')) void loadTodo($).catch(() => undefined)
-    if (needs.has('skills')) void refillSkills($).catch(() => undefined)
-    if (needs.has('git')) void refreshGit($).catch(() => undefined)
-    if (needs.has('mcp')) void readMcpFiles($).catch(() => undefined)
-    if (needs.has('versions')) void loadVersions($, config.theme).catch(() => undefined)
-    if (needs.has('usage')) void loadUsageAndMonth($, needs.has('now'), needs.has('monthCost'), config.limits.cost).catch(() => undefined)
-    if (inherit) void refreshGlass($).catch(() => undefined)
+    // A reload keeps `$.state`'s clicks and resets this module's copy.
+    clicks = { ...clicks, ...(await $.state.get(FOLDED).catch(() => undefined))?.value }
+    await readStore($).catch(() => undefined)
+    await load($)
     let ticks = 0
     tick?.cancel()
     tick = $.clock.every(1000, () => {
       ticks++
+      void followStore($).catch(() => undefined)
       void refreshModel($).catch(() => undefined)
       if (ticks % 5 === 0 && needs.has('git')) void refreshGit($).catch(() => undefined)
       if (needs.has('usage')) void refillUsageAndMonth($, needs.has('monthCost'), config.limits.cost).catch(() => undefined)
@@ -1218,14 +1301,9 @@ export const register: Register = (on, options) => {
   // /clear and /resume empty `$.state` while running work goes on: the tick
   // merges it into the new session, less the agents its first list read
   // doesn't name and their shells.
-  // An order the menu moved and never saved is written as the session ends,
-  // but not on /clear or /resume: the write's reload would lose `carry` and
-  // `effortCarry`, and the menu's next write, Esc or close still saves it.
   // The tasks' toasts that wait belong to the session that ends.
   on('session.end', async ($, e, next) => {
     toasts = toasts.filter(isNotice)
-    const order = e.reason === 'clear' || e.reason === 'resume' ? undefined : await pendingOrder($)
-    if (order !== undefined) await settleWrite($, { key: 'ctui.order', value: order }, (await $.config.set({ key: 'ctui.order', value: order })).deny)
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
     if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
       const { value = {} } = await $.state.get(TASKS)
@@ -1346,11 +1424,11 @@ export const register: Register = (on, options) => {
       ...(await (look ??= themeLook($, config.theme))),
       // Under `inherit`, the active custom `/theme`'s glass, when it has no dock color.
       ...(inherit && glass.value && { background: glass.value }),
-      folded: folded.value ?? {},
+      folded: Object.fromEntries(sections.map(({ id }) => [id, isFolded(id, folded.value)])),
       expanded: expanded.value ?? {},
       scroll: scroll.value ?? 0,
       focused: e.props.isFocused,
-      onControl: (control) => void toggle($, config, control).catch(() => undefined),
+      onControl: (control) => void toggle($, control).catch(() => undefined),
     })
     maxScroll = drawn.maxScroll
     // Each Client placeholder the Sidebar left is built as its Client here, in
@@ -1374,17 +1452,15 @@ export const register: Register = (on, options) => {
   // A fold arrow's or a list toggle's click (`press.tsx`), or a title row's
   // (`foldrow.tsx`), by its key.
   const controls = new Map<string, Control>(
-    enabled
-      .filter((plugin) => plugin.slot === 'section')
-      .flatMap((plugin) => {
-        const fold: Control = { kind: 'fold', id: plugin.id }
-        const more: Control = { kind: 'more', id: plugin.id }
-        return [[controlKey(fold), fold], [controlKey(more), more], [foldRowKey(plugin.id), fold]] as const
-      }),
+    sections.flatMap((plugin) => {
+      const fold: Control = { kind: 'fold', id: plugin.id }
+      const more: Control = { kind: 'more', id: plugin.id }
+      return [[controlKey(fold), fold], [controlKey(more), more], [foldRowKey(plugin.id), fold]] as const
+    }),
   )
   on('ui.message', { component: 'Pane', requestId: SIDEBAR }, async ($, e) => {
     const control = controls.get(e.element)
-    if (control) await toggle($, config, control)
+    if (control) await toggle($, control)
     return {}
   })
 
@@ -1485,13 +1561,10 @@ export const register: Register = (on, options) => {
     return next(turn ? { ...e, props: { ...e.props, word: turnWord(e.props.word, turn) } } : e)
   })
 
-  // MEMORY.md "`/ctui` is one instant menu; it survives each settings reload".
+  // MEMORY.md "`/ctui` is one instant menu; it saves in `$.store`".
   // Text after `/ctui` is ignored: `/config` is the way to type a value.
   on('command.run', { command: 'ctui' }, async ($) => {
     if (!(await hasConfig($))) return { text: NO_CONFIG }
-    // The menu starts over: an order still waiting is saved first.
-    const order = await pendingOrder($)
-    if (order !== undefined) await settleWrite($, { key: 'ctui.order', value: order }, (await $.config.set({ key: 'ctui.order', value: order })).deny)
     await setMenu($, MENU_START)
     await openMenu($)
     return {}
@@ -1503,9 +1576,9 @@ export const register: Register = (on, options) => {
     const { Box } = ui
     if (!('Input' in ui)) return <Box />
     const menu = await menuOf($)
-    const plugins = (menu.pending ?? config.order).flatMap((id) => {
+    const plugins = config.order.flatMap((id) => {
       const plugin = sections.find((section) => section.id === id)
-      return plugin ? [{ id: plugin.id, title: plugin.title, enable: config[plugin.id].enable, folded: config[plugin.id].folded ?? false }] : []
+      return plugin ? [{ id: plugin.id, title: plugin.title, enable: config[plugin.id].enable, startState: config[plugin.id].startState ?? 'last' }] : []
     })
     const open = sections.find((section) => section.id === menu.focus)
     const { value: glass } = await $.state.get(GLASS)
@@ -1536,154 +1609,71 @@ export const register: Register = (on, options) => {
     const id = rowId(e.element)
     const menu = await menuOf($)
     if (menu.ring !== e.element || (id && menu.focus !== id)) await setMenu($, { ...menu, ring: e.element, ...(id && { focus: id }) })
-    // Off the Plugins screen, a moved order is saved once the ring lands: Esc
-    // back to the top re-opens the menu and moves the ring before this write
-    // reloads the mod, so the keys stay with the menu.
-    const order = menu.level === 'plugins' ? undefined : await pendingOrder($)
-    if (order !== undefined) await settleWrite($, { key: 'ctui.order', value: order }, (await $.config.set({ key: 'ctui.order', value: order })).deny)
     return result
   })
 
-  // Enter on a top row opens its screen. Enter on a Theme row writes it at
-  // once; the reload keeps the menu, its level and filter in `$.state`.
+  // Enter on a top row opens its screen. Enter on a Theme row saves it.
   // Enter on a Plugins row opens its plugin's screen, even when it's off; `x`
-  // flips it, saving at once; `k`/`j` move it and keep the ring on it, the
-  // order waiting for the next write, Esc or close, so a burst of moves
-  // reloads once. On a plugin's screen, Enter on a setting writes its next value.
+  // flips it; `k`/`j` move it and keep the ring on it. On a plugin's screen,
+  // Enter on a setting saves its next value. Each save applies at once.
   on('ui.press', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
     const result = await next(e)
     const menu = await menuOf($)
-    const order = menu.pending ?? config.order
-    const id = menu.focus ?? order[0]
-    const row = rowId(e.element)
+    const shown = sections.map((section): string => section.id)
+    const section = sections.find(({ id }) => id === (menu.focus ?? config.order.find((held) => shown.includes(held))))
+    const opened = sections.find(({ id }) => id === rowId(e.element))
     const top = topPick(e.element)
     const slug = themeSlug(e.element)
-    let write: { key: SettingKey; value: Setting['value'] } | undefined
     if (top) {
       const { ring: _, ...rest } = menu
       await setMenu($, { ...rest, level: top, filter: '', picks: { ...menu.picks, top } })
       // The ring keeps its index from the top level: start it on the filter.
       if (top === 'themes') focusLater($, KEYS.filter)
     } else if (slug) {
-      if (slug !== config.theme) write = { key: 'theme', value: slug }
-    } else if (row) {
+      await save($, () => (slug === config.theme ? undefined : { key: 'theme', value: slug }))
+    } else if (opened) {
       const { ring: _, ...rest } = menu
-      await setMenu($, { ...rest, level: 'plugin', focus: row })
+      await setMenu($, { ...rest, level: 'plugin', focus: opened.id })
       // The ring keeps its place from the list: start it on the first setting.
-      const opened = sections.find((plugin) => plugin.id === row)
-      const [setting] = opened ? settingRows(opened.id, config) : []
+      const [setting] = settingRows(opened.id, config)
       if (setting) focusLater($, settingKey(setting.option))
-    } else if (e.element === KEYS.toggle && id) {
-      const section = sections.find((plugin) => plugin.id === id)
-      const key = `${id}_enable`
-      if (section && isSettingKey(key)) write = { key, value: !config[section.id].enable }
-    } else if (menu.level === 'plugin' && id) {
-      // A setting row. `Start folded` sets where a new session starts: pin
-      // the section's fold now, so the reload doesn't change it.
-      const section = sections.find((plugin) => plugin.id === id)
-      const setting = section && settingRows(section.id, config).find(({ option }) => settingKey(option) === e.element)
-      if (section && setting && isSettingKey(setting.option)) {
-        if (setting.option === `${section.id}_folded`) {
-          const { value = {} } = await $.state.get(FOLDED)
-          if (value[section.id] === undefined) await $.state.set(FOLDED, { ...value, [section.id]: config[section.id].folded ?? false })
-        }
-        write = { key: setting.option, value: setting.next }
-      }
-    } else if ((e.element === KEYS.up || e.element === KEYS.down) && id) {
-      const moved = moveId(order, id, e.element === KEYS.up ? -1 : 1)
-      if (moved.join(',') === order.join(',')) return result // at an end
-      await setMenu($, { ...menu, focus: id, pending: moved })
-      focusLater($, rowKey(id))
-    }
-    if (!write) return result
-    // A waiting order is written first; each write is written out here, its
-    // key fixed text, as the directory reads one. A setting with no case fails `tsc`.
-    const unsaved = await pendingOrder($)
-    for (const set of unsaved === undefined ? [write] : [{ key: 'order' as const, value: unsaved }, write]) {
-      let deny: string | undefined
-      switch (set.key) {
-        case 'context_enable':
-          ;({ deny } = await $.config.set({ key: 'ctui.context_enable', value: set.value }))
-          break
-        case 'context_folded':
-          ;({ deny } = await $.config.set({ key: 'ctui.context_folded', value: set.value }))
-          break
-        case 'limits_enable':
-          ;({ deny } = await $.config.set({ key: 'ctui.limits_enable', value: set.value }))
-          break
-        case 'limits_folded':
-          ;({ deny } = await $.config.set({ key: 'ctui.limits_folded', value: set.value }))
-          break
-        case 'limits_cost':
-          ;({ deny } = await $.config.set({ key: 'ctui.limits_cost', value: set.value }))
-          break
-        case 'limits_cost_monthly':
-          ;({ deny } = await $.config.set({ key: 'ctui.limits_cost_monthly', value: set.value }))
-          break
-        case 'todo_enable':
-          ;({ deny } = await $.config.set({ key: 'ctui.todo_enable', value: set.value }))
-          break
-        case 'todo_folded':
-          ;({ deny } = await $.config.set({ key: 'ctui.todo_folded', value: set.value }))
-          break
-        case 'todo_tools':
-          ;({ deny } = await $.config.set({ key: 'ctui.todo_tools', value: set.value }))
-          break
-        case 'skills_enable':
-          ;({ deny } = await $.config.set({ key: 'ctui.skills_enable', value: set.value }))
-          break
-        case 'skills_folded':
-          ;({ deny } = await $.config.set({ key: 'ctui.skills_folded', value: set.value }))
-          break
-        case 'mcp_enable':
-          ;({ deny } = await $.config.set({ key: 'ctui.mcp_enable', value: set.value }))
-          break
-        case 'mcp_folded':
-          ;({ deny } = await $.config.set({ key: 'ctui.mcp_folded', value: set.value }))
-          break
-        case 'agents_enable':
-          ;({ deny } = await $.config.set({ key: 'ctui.agents_enable', value: set.value }))
-          break
-        case 'agents_folded':
-          ;({ deny } = await $.config.set({ key: 'ctui.agents_folded', value: set.value }))
-          break
-        case 'agents_toasts':
-          ;({ deny } = await $.config.set({ key: 'ctui.agents_toasts', value: set.value }))
-          break
-        case 'order':
-          ;({ deny } = await $.config.set({ key: 'ctui.order', value: set.value }))
-          break
-        case 'theme':
-          ;({ deny } = await $.config.set({ key: 'ctui.theme', value: set.value }))
-          break
-        default:
-          throw new Error(`no case for the setting ${set.key satisfies never}`)
-      }
-      await settleWrite($, { key: `ctui.${set.key}`, value: set.value }, deny)
+    } else if (section && e.element === KEYS.toggle) {
+      await save($, () => ({ key: `${section.id}_enable`, value: !config[section.id].enable }))
+    } else if (section && (e.element === KEYS.up || e.element === KEYS.down)) {
+      const by = e.element === KEYS.up ? -1 : 1
+      await setMenu($, { ...menu, focus: section.id })
+      await save($, () => {
+        const moved = moveId(config.order, section.id, by, shown)
+        return moved.join() === config.order.join() ? undefined : { key: 'order', value: moved } // at an end
+      })
+      focusLater($, rowKey(section.id))
+    } else if (section && menu.level === 'plugin') {
+      await save($, () => {
+        const setting = settingRows(section.id, config).find(({ option }) => settingKey(option) === e.element)
+        return setting && { key: setting.option, value: setting.next }
+      })
     }
     return result
   })
 
-  // Limits' Monthly cost saves a number on Enter. Text that isn't one, or a
-  // value the engine denies, toasts; the redraw shows the saved value again.
+  // Limits' Monthly cost saves a number on Enter. Text that isn't one toasts;
+  // the redraw shows the saved value again.
   on('ui.input', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
     const result = await next(e)
     if (!isMonthlyKey(e.element) || e.kind !== 'submit') return result
     const text = e.value.trim()
     const value = Number(text)
-    const set = { key: 'ctui.limits_cost_monthly', value }
-    let saved = false
-    if (text === '' || !Number.isFinite(value)) {
-      showToast($, { notice: deniedText(set, `"${e.value}" isn't a number`) })
+    const set = { key: 'limits_cost_monthly', value }
+    let isSaved = false
+    if (text === '' || !isMonthly(value)) {
+      showToast($, { notice: failedText(set, `"${e.value}" isn't a number of 0 or more`) })
     } else if (value !== config.limits.monthly) {
-      const order = await pendingOrder($)
-      if (order !== undefined) await settleWrite($, { key: 'ctui.order', value: order }, (await $.config.set({ key: 'ctui.order', value: order })).deny)
-      saved = await settleWrite($, set, (await $.config.set({ key: 'ctui.limits_cost_monthly', value: value })).deny)
+      isSaved = await save($, () => set)
     }
-    // A save reloads and draws the new value; otherwise a new field shows the saved one.
+    // A save draws the new value; otherwise a new field shows the saved one.
     // The ring leaves for Cost and comes back after it, at #240's probe timing,
     // so the engine puts the cursor after the value, not where the text ended.
-    if (!saved) {
+    if (!isSaved) {
       const menu = await menuOf($)
       const entry = (menu.entry ?? 0) + 1
       await setMenu($, { ...menu, entry })
@@ -1700,9 +1690,8 @@ export const register: Register = (on, options) => {
   })
 
   // Esc in a submenu goes back a level: the deny keeps the pane but hands the
-  // keys to the prompt, so the menu opens again to take them; the ring's
-  // landing then saves an order still waiting (`ui.focus`). At the top it
-  // closes, saving that order here.
+  // keys to the prompt, so the menu opens again to take them. At the top it
+  // closes.
   on('ui.close', { id: MENU_PANE }, async ($, e, next) => {
     // A refused read reads as the start, whose level has no parent, so Esc
     // closes the menu: what a skipped hook did, now ctui's stated choice. The
@@ -1711,18 +1700,12 @@ export const register: Register = (on, options) => {
     // fail too.
     const menu = await menuOf($).catch(() => MENU_START)
     const up = PARENT[menu.level]
-    if (e.origin.kind !== 'person' || !up) {
-      const result = await next(e)
-      const order = await pendingOrder($)
-      if (order !== undefined) await settleWrite($, { key: 'ctui.order', value: order }, (await $.config.set({ key: 'ctui.order', value: order })).deny)
-      return result
-    }
+    if (e.origin.kind !== 'person' || !up) return next(e)
     // The ring goes back to the row just left.
     const ring = up === 'top' ? topKey(menu.level as TopPick) : menu.focus && rowKey(menu.focus)
     await setMenu($, { ...menu, level: up, filter: '', ring })
-    // Take the keys back before any write: a write reloads the mod, and an
-    // open from the old module after that is lost (live, 2.1.292). The ring
-    // keeps its index through the redraw and the open, so move it too.
+    // Take the keys back. The ring keeps its index through the redraw and the
+    // open, so move it too.
     $.clock.after(0, async () => {
       await openMenu($)
       if (ring) focusLater($, ring)
