@@ -29,6 +29,7 @@ The sidebar docks only in fullscreen, in a terminal 110 or more columns wide. Te
 
 - [`ctui/README.md`](ctui/README.md): what ctui does and how to set it up.
 - [`docs/configuration.md`](docs/configuration.md): every setting, and the known differences from the renders.
+- [`docs/author-guide.md`](docs/author-guide.md): how to add a section to the sidebar from your own plugin.
 - [`ctui/CHANGELOG.md`](ctui/CHANGELOG.md): what each release changed.
 
 ## Developing

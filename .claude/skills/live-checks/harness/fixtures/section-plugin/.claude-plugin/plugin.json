@@ -1,6 +1,0 @@
-{
-  "name": "ctui-stub-section",
-  "version": "1.0.0",
-  "description": "A stub for the live checks: gives ctui one External Sidebar plugin, stub.weather.",
-  "author": { "name": "Aliaksandr Katkou" }
-}

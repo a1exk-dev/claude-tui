@@ -244,16 +244,18 @@ Reason: The human chose this in #16 after a live spike (`prototypes/research-16/
 
 ## The contract for External Sidebar plugins is fixed for all of 2.x
 
-Applies when: changing `ctui/types/contract.d.ts`, `ctui/hooks/external.ts`, a part of `ctui/plugins/section.ts`, or how ctui calls `$.ctui`.
+Applies when: changing `ctui/types/contract.d.ts`, `ctui/hooks/external.ts`, a part of `ctui/plugins/section.ts`, how ctui calls `$.ctui`, the `exports` of `ctui/package.json`, `docs/author-guide.md` or `examples/acme-weather/`.
 
 Guidance:
 - `ctui/types/contract.d.ts` holds the public types and imports nothing. A 2.x release can add an optional field or make an internal part public. It can remove or change nothing: only a major release can. The version goes up only when an old section or an old ctui can fail, and each 2.x release draws each version that an earlier 2.x release drew.
-- Keep an internal part out of two places: the types of `contract.d.ts`, and what `checkSections` in `ctui/hooks/external.ts` copies. The check builds a new section from the fields of the contract. An unknown field has no effect, and an unknown block, mark or color makes its field incorrect. To make a part public, add it to both places, to the tests and to the documents.
+- Keep an internal part out of two places: the types of `contract.d.ts`, and what `checkSections` in `ctui/hooks/external.ts` copies. The check builds a new section from the fields of the contract. An unknown field has no effect, and an unknown block, mark or color makes its field incorrect. To make a part public, add it to both places, to the tests, to `docs/author-guide.md` and to the other documents.
 - ctui calls `$.ctui.sections({ settings })` only from the 1 s tick (`refreshExternal` in `register.tsx`), never from a render. While a call has no answer, no second call starts. A click calls `$.ctui.action`.
 - The innermost answer is the end marker `END`, in the form of a section with the id `ctui`. An answer without it shows that an author's hook dropped the sections below it, and its first section names that hook's plugin.
 - `external` in `register.tsx` holds the last answer, and `config.external` the settings of its sections. Get the settings of a section with `sectionConfig(config, id)`, which takes both kinds of id. An id of ctui has no dot, and an id of an author has one or more.
 - Control characters in an author's text become spaces in the check. Do not draw a text of an author that did not pass the check.
 - Tests load an author's plugin inline: `test(name, { plugins: [...] }, body)`. Its `register` closes over nothing of the test file, so `tests/external-sidebar.test.tsx` gives it data through `$.env`.
+- Authors import the types from `@a1exk-dev/ctui/types/contract`. Keep that specifier equal to the path of the file in the package: `claude plugin validate` checks an author's types too, but reads no `exports` and follows no link out of the plugin's folder (2.1.358). So `@a1exk-dev/ctui/types` gives it the internal `index.d.ts`, and the package's root gives it nothing.
+- Each `ts` block of `docs/author-guide.md` is a whole module with its own imports: `scripts/author-kit.test.ts` compiles each one. The sample plugin keeps all its values and functions inside `register`, because a scenario test loads that function as an inline plugin. The live check `external/section-docks` reads its rows and its toast.
 
 Reason: The human set two rules in #519: simple for authors, and few ways for an author to break something. #534 (part 9) set the field names, and 2.0.0 made them public (#551). Claude Code copies an answer as plain data and skips a hook whose answer holds a function (2.1.358), so an author cannot send an element or a handler. In a hook on `ctui.sections`, TypeScript narrows on `below.deny !== undefined`, not on `'value' in below`, because both forms of the result declare `value`.
 

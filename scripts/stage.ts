@@ -11,7 +11,7 @@ export const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** The pinned Claude Code, which runs each staged copy. */
 export const claude = join(root, 'node_modules', '.bin', 'claude')
 
-/** Runs `use` on a scratch copy of ctui/ holding `suite`, then removes the copy. */
+/** Runs `use` on a scratch copy of ctui/ holding `suite`, and for the tests also the sample plugin, then removes the copy. */
 export function staged<T>(suite: 'tests' | 'evals', use: (plugin: string) => T): T {
   const scratch = mkdtempSync(join(tmpdir(), 'ctui-stage-'))
   try {
@@ -23,6 +23,7 @@ export function staged<T>(suite: 'tests' | 'evals', use: (plugin: string) => T):
       recursive: true,
       filter: (path) => path !== join(root, suite, 'results'),
     })
+    if (suite === 'tests') cpSync(join(root, 'examples'), join(plugin, 'examples'), { recursive: true })
     return use(plugin)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
