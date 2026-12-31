@@ -190,7 +190,7 @@ Claude Code draws these, or the mods API can't reach them.
 |---|---|---|
 | Borderless Sidebar, full height | Claude Code's `│` rule, the `✕` row above the body and the row below it. The dock stops above the prompt. | #8 |
 | Sidebar panel `#141414` | The dock's color is the `/theme` theme's `composerSidebarBackground` (`#262626` on the built-in dark). A ctui Theme paints the body, but Claude Code's frame keeps the `/theme` color until you pick the same theme there. | #8, #12, #77 |
-| Sidebar always shown | Shown only in fullscreen at 110+ columns. Below 144 columns, a first session docks it only at the first prompt. | #9 |
+| Sidebar always shown | Shown only in fullscreen at 110+ columns. Below 144 columns, a first session docks it only at the first prompt, or when the `/ctui` menu opens. | #9 |
 | Round prompt box with "Ask anything" | Claude Code's `─` rules and `❯`. | #20 |
 | Main background `#0a0a0a` | The terminal's background. [Main background](#main-background) shows how to set it. | #20 |
 | `claude-opus-5-5 · high effort` on the left, `⏵⏵ accept edits` on the right | Claude Code's mode pill and hint on the left, and ctui's `model · effort` on the right (or on its own row when it doesn't fit). With a status line, the label sits on the status-line row. Effort is stale after a session-only `/effort` pick or `--effort` until the next request. | #35 |

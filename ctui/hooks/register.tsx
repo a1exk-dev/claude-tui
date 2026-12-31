@@ -1168,6 +1168,11 @@ async function endViewed($: EngineInterface, id: string, end: ShellEnd) {
 // `/ctui`, its key, and the gear in the Sidebar's footer.
 async function startMenu($: EngineInterface) {
   await setMenu($, MENU_START)
+  // The person asks for the menu, but Claude Code does not count a click on its
+  // row `Sidebar`. This open counts for the Sidebar: such a click can then dock
+  // it below 144 columns. While the Sidebar has the keyboard, `openInFront` opens it.
+  const panes = await $.ui.panes().catch(() => [])
+  if (panes.some(({ id, isFocused }) => id === SIDEBAR && !isFocused)) await openSidebar($, requested ?? widthFor(DOCK_COLUMNS))
   await openInFront($, menuPane())
 }
 

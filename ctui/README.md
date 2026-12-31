@@ -165,7 +165,7 @@ These hooks read their event and pass it on unchanged:
 
 ## Troubleshooting
 
-**No sidebar.** The sidebar docks only in fullscreen (`"tui": "fullscreen"` in `settings.json`, or `CLAUDE_CODE_NO_FLICKER=1`) and in a terminal at least 110 columns wide; narrower, or on the main screen, ctui draws none. Claude Code docks a pane ctui opens on its own only from 144 columns: between 110 and 143, the sidebar opens with your first prompt, and from then on it docks from 110.
+**No sidebar.** The sidebar docks only in fullscreen (`"tui": "fullscreen"` in `settings.json`, or `CLAUDE_CODE_NO_FLICKER=1`) and in a terminal at least 110 columns wide; narrower, or on the main screen, ctui draws none. Claude Code docks a pane ctui opens on its own only from 144 columns: between 110 and 143, the sidebar opens with your first prompt or when you open the `/ctui` menu, and from then on it docks from 110.
 
 **`/ctui` opens something else.** Another plugin's command already holds `/ctui`, and ctui says so in a toast once per session. Change ctui's settings under ctui in `/config` instead.
 

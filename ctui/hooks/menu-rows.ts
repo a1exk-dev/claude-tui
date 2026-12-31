@@ -94,7 +94,7 @@ function specsOf(id: SidebarId): Spec[] {
   return [
     { key: `${id}_start_state`, label: 'Start state', help: 'last keeps your last click.', values: START_STATES, of: (c) => c[id].startState ?? 'last' },
     ...(LIMITED.includes(id)
-      ? [{ key: `${id}_row_limit`, label: 'Row limit', help: 'The items that a closed list shows.', values: ROW_LIMITS, of: (c: Config) => c[id].rowLimit ?? 'all' }]
+      ? [{ key: `${id}_row_limit`, label: 'Row limit', help: 'The rows that show before ↓ more.', values: ROW_LIMITS, of: (c: Config) => c[id].rowLimit ?? 'all' }]
       : []),
     ...(id === 'limits' ? [COST, MONTHLY_COST] : id === 'todo' ? [TASK_TOOLS] : id === 'agents' ? [TOASTS] : []),
   ]
