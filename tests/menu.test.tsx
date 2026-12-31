@@ -564,6 +564,36 @@ test('a click on ▼ moves the row, saving each move, and keeps the ring on it',
   expect(seen.store.settings).toEqual({ order: ['speed', 'limits', 'context', 'todo', 'skills', 'mcp', 'agents'] })
 })
 
+const CLICKS = [
+  { name: 'the first cell of the drawn eye', x: 1, crumbs: 'Settings › Plugins', settings: { todo_enable: false } },
+  { name: 'the second cell of the drawn eye', x: 2, crumbs: 'Settings › Plugins', settings: { todo_enable: false } },
+  { name: 'the space between the eye and the title', x: 3, crumbs: 'Settings › Plugins › Todo', settings: undefined },
+]
+for (const { name, x, crumbs, settings } of CLICKS) {
+  test(`a click on a section row: ${name}`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = host(on)
+    const pane = await openTop($, 'plugins')
+    await pane.pointer({ ...CLICK, x, in: 'item-plugin-todo' })
+    await clock.settle()
+    await pane.redraw()
+    expect((await pane.find({ type: 'Text', text: /^Settings/ }))?.text).toBe(crumbs)
+    expect(seen.store.settings).toEqual(settings)
+  })
+}
+
+test('the widest section row has two spaces after its eye and fits at 42 columns', async ($, on) => {
+  host(on, { saved: { agents_start_state: 'expanded' } })
+  await start($)
+  const pane = await openTop($, 'plugins')
+  await focus($, 'plugin-agents')
+  await pane.redraw()
+  const text = (await pane.findAll({ type: 'Text', in: 'item-plugin-agents' })).map((piece) => piece.text).join('')
+  expect(text).toBe(` ${EYE}  Agents & shells▲ ▼  • expanded ›`)
+  // One more cell always parts the title from the signs.
+  expect(text.length + 1).toBeLessThanOrEqual(42 - 4 - 1)
+})
+
 test('a move keeps the saved ids ctui does not know, which have no row', async ($, on) => {
   const clock = mock.clock(on)
   const seen = host(on, { saved: { order: ['context', 'acme.weather', 'speed', 'limits', 'todo', 'skills', 'mcp', 'agents'] } })
