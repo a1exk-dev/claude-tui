@@ -260,6 +260,7 @@ type World = {
   outputPath?: string
   refusesId?: boolean // another mod refuses `$.session.id()`
 }
+const API_ERRORS = ['API Error: 400 bad request. Try again', 'Prompt is too long']
 function host(on: On, world: World) {
   let version = 1
   world.work ??= {}
@@ -267,7 +268,10 @@ function host(on: On, world: World) {
   on('session.id', () => (world.refusesId ? { deny: 'refused by acme' } : { value: sessionOf() }))
   on('session.messages', (_, e) => {
     const messages = e.agentId === undefined ? (world.messages ?? []) : world.agentMessages?.[e.agentId]
-    return messages ? { value: messages } : { value: { deny: 'no agent under that id' } as never }
+    if (!messages) return { value: { deny: 'no agent under that id' } as never }
+    // The form for the Messages API leaves out the row of an API error, as measured on 2.1.346 and 2.1.358 (#558).
+    if (e.as === 'api') return { value: messages.filter(({ text }) => !API_ERRORS.includes(text)).map(({ role }) => ({ role, content: [] })) as never }
+    return { value: messages }
   })
   on('state.get', (_, e, next) => {
     if (e.key === 'work') return { value: (world.work![sessionOf()] ?? { version: 0 }) as never }
@@ -1418,3 +1422,33 @@ test('a session from before ctui kept the work takes it from its messages, each 
   await clock.advance(1000)
   expect(world.work!.s1!.value?.find(({ id }) => id === 'r1')?.end?.status).toBe('completed')
 })
+
+// The messages after a resume, as a fake API that refuses the requests of the
+// subagents gave them on 2.1.346 and 2.1.358 (#558).
+const refused = (text: string) => ({ agentId: undefined, isError: true as const, text, result: `Error: ${text}` })
+for (const { name, call, last, expected } of [
+  { name: 'a background subagent that an API error ended', call: {}, last: API_ERRORS[0], expected: [`${GONE}  fails · API Error: 400 bad request`] },
+  { name: 'an API error that does not name itself', call: {}, last: API_ERRORS[1], expected: [`${GONE}  fails · Prompt is too long`] },
+  { name: 'an answer about an API error', call: {}, last: 'API Error: 400 is the cause', expected: [`${DONE}  fails`] },
+  {
+    name: 'a foreground subagent that an API error ended',
+    call: refused('Agent terminated early due to an API error: API Error: 400 bad request. Try again (error type unknown, HTTP 400)'),
+    last: undefined,
+    expected: [`${GONE}  fails · API Error: 400 bad request`],
+  },
+  { name: 'a call that started no subagent', call: refused("Agent type 'nope' not found. Available agents: Explore"), last: undefined, expected: [] },
+]) {
+  test(`the list from the messages: ${name}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 0 })
+    host(on, {
+      agents: [],
+      toasts: [],
+      messages: [agentCall('a1', 'Explore', 'fails', call)],
+      agentMessages: last === undefined ? {} : { a1: [said('user', 'go'), said('assistant', last)] },
+    })
+    await start($)
+    await clock.advance(3000)
+    const { rows } = await sidebarOf($)
+    expect(await rows()).toEqual(expected)
+  })
+}
