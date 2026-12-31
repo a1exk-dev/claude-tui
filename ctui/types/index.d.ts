@@ -180,6 +180,7 @@ declare module 'claude-code' {
       menu?: Menu // the open `/ctui` menu: it outlives a reload
       menuRefused?: boolean // this session toasted that `/ctui` couldn't register
       floorToasted?: boolean // this session toasted an engine below the support floor
+      sectionToasts?: string[] // the toasts about External Sidebar plugins that this session showed, by key
     }
   }
 }

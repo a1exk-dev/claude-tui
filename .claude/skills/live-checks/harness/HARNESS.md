@@ -13,6 +13,7 @@ The files, all under `.claude/skills/live-checks/harness/`:
 | `steps.ts` | the step vocabulary below |
 | `config.ts` | seeds a signed-in `CLAUDE_CONFIG_DIR` under `$TMPDIR` |
 | `fixtures/mcp-server.ts` | a stdio MCP server with a named tool count, a startup delay and a per-call delay |
+| `fixtures/section-plugin/` | a stub plugin of another author, which gives ctui the section `stub.weather` |
 | `fixtures/theme.json` | the custom `/theme` every seeded dir gets, for the inherit-glass check |
 | `tsconfig.json` | this folder's own `tsc` project, the one with the Node types |
 

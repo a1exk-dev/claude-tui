@@ -54,7 +54,11 @@ export type SectionDraw = {
   rowBackground: string
   open: readonly string[]
   onOpen: (row: string) => Promise<unknown> // opens the view of the row with this id
+  onAction: (action: string) => Promise<unknown> // tells the author of the section about a click
 }
+
+// The id of a list in a key, before a `/`. An author can put a `/` in the id.
+export const partOf = (list: string) => list.replace(/[%/]/g, encodeURIComponent)
 
 // The columns that a mark and its gap take: a text below a row starts under its name.
 export const MARK_COLUMNS = 3
@@ -131,8 +135,10 @@ export function closedList(
 export function entryOf(draw: SectionDraw, list: string, row: CtuiRow, limit?: CtuiRowLimit): BodyRow[] {
   const { ui, section, width, colors: c } = draw
   const lead = row.level ? { text: `${'  '.repeat(row.level - 1)}└ `, color: c.faint } : undefined
-  if (row.opens) {
+  const { action } = row
+  if (row.opens || action !== undefined) {
     return openRows(draw, list, row.id, {
+      onPress: () => (action === undefined ? draw.onOpen(row.id) : draw.onAction(action)),
       ...(lead && { lead }),
       ...(row.mark && { mark: markOf(row.mark, c) }),
       name: runOf(row.name, 'main', c),
@@ -151,7 +157,7 @@ export function entryOf(draw: SectionDraw, list: string, row: CtuiRow, limit?: C
     ...(row.detailGap !== undefined && { detailGap: row.detailGap }),
   }
   const under: BodyRow[] = row.under === undefined ? [] : [{ node: underRow(ui, runOf(row.under, 'muted', c)) }]
-  if (item === undefined) return [{ node: ui.row(itemKey(section, `at:${list}/${row.id}`), width, props) }, ...under]
+  if (item === undefined) return [{ node: ui.row(itemKey(section, `at:${partOf(list)}/${row.id}`), width, props) }, ...under]
   return [clickRow(draw, item, props), ...under, ...(isOpen ? belowRow(draw, item, row, limit) : [])]
 }
 

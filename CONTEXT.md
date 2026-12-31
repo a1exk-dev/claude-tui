@@ -10,7 +10,7 @@ A pure module in `ctui/plugins/<id>/` for one block of the **Sidebar**: `git` (h
 
 ## External Sidebar plugin
 
-A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. The code does not have this design yet. Each section of ctui already gives plain data in the internal form of this contract.
+A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. `ctui/types/contract.d.ts` holds the contract. The sections of ctui also use **internal parts**, such as bars, strips, charts and nested rows, that the contract does not have.
 
 ## Start state
 

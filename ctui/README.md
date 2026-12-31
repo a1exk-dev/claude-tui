@@ -59,6 +59,7 @@ Every setting, the sidebar sections and their options, an example Claude Code th
 - **Sequence** opens the same list, to move the sections.
 - **Themes** lists `inherit` (the default, which follows your Claude Code theme) and every bundled theme by name, with a filter field: type to narrow the list, pick to switch.
 - **Sidebar** off closes the sidebar, so the transcript gets the full width. The menu and the toasts continue to work, and Claude Code shows its own task list again.
+- **Settings of other plugins.** A section that [another plugin adds](#sections-from-other-plugins) is in the same list, with its own settings below **Start state**.
 - **Reset all** deletes all settings you changed in the menu. It asks first, and you can't undo it. The folds you left stay.
 
 | Key | What it does |
@@ -79,6 +80,14 @@ Each change applies at once, and other open sessions follow within a second. `/c
 
 Claude Code deletes ctui's store after 30 days without a session. Your `/config` values then apply again.
 
+## Sections from other plugins
+
+Another plugin can add its own section to the sidebar. It hooks `$.ctui.sections` to give the section as plain data, and `$.ctui.action` to receive the clicks on its own rows. ctui checks the data, then draws the lists, marks and counts. The types are in [`types/contract.d.ts`](https://github.com/a1exk-dev/claude-tui/blob/main/ctui/types/contract.d.ts), and each 2.x release of ctui supports them.
+
+A new section is on, expanded and below ctui's own sections. You fold it, move it, turn it off and change its settings as you do for the other sections. When its plugin is off or absent, the section goes away, but its position, its fold and its settings stay for its return.
+
+A section that ctui cannot draw shows nothing, and the other sections stay. One toast per session tells the cause, such as `"acme.weather" has an incorrect "body".`, also with **Toasts** off.
+
 ## Task tools
 
 The todo section shows Claude's task list. Claude Code gives Claude the Task tools (TaskCreate, TaskList, TaskUpdate) by default only on some models; Opus 5.x and Sonnet 5.x don't get them. So ctui turns them on for each session by setting `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, and subagents and anything the session starts inherit it. To turn this off, set **Task tools** to off in `/ctui` › **Sidebar plugins** › **Todo**. ctui leaves the variable alone when you set it yourself, for example in the `env` block of `settings.json`.
@@ -94,8 +103,8 @@ ctui makes no network calls, and nothing it reads leaves your machine. [What ctu
 What ctui stores, and for how long:
 
 - **Cost totals**, only while **Limits cost** is on: for each session that ended this month, its dollar total and its transcript's size and modification time, in ctui's own store, a JSON file under Claude Code's configuration directory. The first scan in a new month deletes the earlier months' totals.
-- **Settings** you change in `/ctui` and the **fold state** of the sections: in the same store, under the keys `settings` and `folded`, until you change or reset them. Claude Code deletes the store after 30 days without a session.
-- **Sidebar and menu state**: the folds and lists you click in a session, scroll, what each other section lists, the turn footers' mode and model, where you are in the `/ctui` menu, whether a turn of the main conversation runs, and which shell or subagent you opened last, with its command or description and the path of the shell's output file. Claude Code holds these for the session only, ctui writes none of them to disk, and `/clear` empties them.
+- **Settings** you change in `/ctui` and the **fold state** of the sections: in the same store, under the keys `settings` and `folded`, those of sections from other plugins included, until you change or reset them. Claude Code deletes the store after 30 days without a session.
+- **Sidebar and menu state**: the folds and lists you click in a session, scroll, what each other section lists, the turn footers' mode and model, where you are in the `/ctui` menu, which toasts about sections from other plugins you saw, whether a turn of the main conversation runs, and which shell or subagent you opened last, with its command or description and the path of the shell's output file. Claude Code holds these for the session only, ctui writes none of them to disk, and `/clear` empties them.
 - **The last reply's token counts**, for the context section: how many tokens came from the cache, how many were new and how many the reply had, or that a compaction came after it. ctui keeps them with the conversation, also while the section is off, so that `/resume`, `/branch` and a rewind bring them back. Claude Code writes them into the session's transcript file under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`), where Claude can read them with its tools, and deletes them with that file. A session after `/clear` starts without them.
 - **The skills the session loaded**, for the skills section: each skill's name and source, the time of its first load, whether it failed, and the type of the subagent that loaded it. ctui keeps them with the conversation in the same way, in the session's transcript file, also while the section is off. A session after `/clear` starts without them.
 - **The subagents and Workflow runs the session started**, for the agents-and-shells section: each one's id, type and description, how and when it ended, how long it ran, and the short reason of a failure. ctui keeps the last 300 with the conversation in the same way, in the session's transcript file, while the section or its toasts are on. A session after `/clear` starts with only those that still run.
@@ -114,6 +123,7 @@ What ctui reads:
 - The output file of a background shell, only while you have its output open: the last 68 KiB, each second that the file changed. ctui shows the last 64 KiB, holds them in memory only, and drops them when you close the view.
 - The messages of a subagent, while you have it open: each second until it ends. ctui holds them in memory only. For each subagent with a visible row, ctui also asks for the last message, and keeps only whether Claude Code gives it, because a row without messages has no click.
 - Claude Code's list of skills and commands, with their sources and descriptions, for the skills section, again after each turn. ctui holds it in memory only.
+- The sections that other plugins give to ctui, each second. ctui holds the last answer in memory only, and gives each of these plugins the settings that you chose for all such sections.
 - This month's transcripts' cost lines, only while **Limits cost** is on, through the `grep` under [What ctui watches](#what-ctui-watches).
 
 ## What ctui watches
@@ -136,6 +146,8 @@ ctui calls Claude Code's tools itself in two cases only: `TaskList`, to read the
 ctui never writes a settings file. It changes one variable, `CLAUDE_CODE_ENABLE_TODO_TOOLS`, which it sets for the session while **Task tools** is on. Every second it reads its own store, for a setting or a fold that another session saved.
 
 With **Task tools** on, ctui's `tool.describe` hook changes what Claude reads about its tools in two ways: it keeps the tools that start and update a task list (`TaskCreate` and `TaskUpdate`, or `TodoWrite`) in the prompt rather than deferred, and adds one line to `TaskCreate`'s or `TodoWrite`'s description asking Claude to make a list for a request with two or more outcomes. Its `prompt.compose` hook then also adds a short section to Claude's prompt asking for one task per outcome a request names.
+
+ctui adds `$.ctui` for other plugins (`engine.create`), with two calls. Every second it calls `$.ctui.sections` to ask them for their sections, and a click on a row of such a section calls `$.ctui.action` with the section's id and the row's action. Any plugin that hooks these calls sees them. ctui does not control what the other plugin does with a click.
 
 These hooks change what Claude Code draws or does:
 
@@ -172,6 +184,8 @@ These hooks read their event and pass it on unchanged:
 **The todo section says `no task tools on this model`.** **Task tools** is off: turn it on in `/ctui` › **Sidebar plugins** › **Todo**.
 
 **Some parts don't work under an organization's management.** Where an organization manages Claude Code, Claude Code skips some of ctui's hooks; see **Managed Claude Code** below for what that turns off.
+
+**A section from another plugin does not show.** A toast names the section and the cause: update that plugin, or ctui, as the toast says. With no toast, look in `/ctui` › **Sidebar plugins** for its eye, and check that its plugin is on. A plugin whose hook throws an error loses its section with no toast.
 
 ## Known differences
 

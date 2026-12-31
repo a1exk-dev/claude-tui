@@ -17,7 +17,7 @@ function graphemeCells(grapheme: string): number {
   return cells
 }
 
-const graphemesOf = (text: string) => Array.from(GRAPHEMES.segment(text), ({ segment }) => segment)
+export const graphemesOf = (text: string) => Array.from(GRAPHEMES.segment(text), ({ segment }) => segment)
 
 export const cellsOf = (text: string) => graphemesOf(text).reduce((sum, grapheme) => sum + graphemeCells(grapheme), 0)
 

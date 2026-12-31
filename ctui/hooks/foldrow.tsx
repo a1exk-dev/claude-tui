@@ -1,5 +1,6 @@
 import type { ClientModule } from 'claude-code'
 
+import { cellsOf } from './cells'
 import { frameOf, glyphOf, type Motion } from './motion'
 import type { SpinnerProps } from './spinner'
 
@@ -30,10 +31,10 @@ const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, short, main
   })
   // ` <title>:`, a column, then the terms with gaps of `gap` cells.
   const widthOf = (terms: readonly TallyTerm[], gap: number) =>
-    title.length +
+    cellsOf(title) +
     3 +
     terms.reduce((sum, term, index) => {
-      const own = 'text' in term ? term.text.length : 1 + (term.count === undefined ? 0 : gap + `${term.count}`.length)
+      const own = 'text' in term ? cellsOf(term.text) : ('frames' in term ? 1 : cellsOf(term.glyph)) + (term.count === undefined ? 0 : gap + `${term.count}`.length)
       return sum + own + (index ? gap : 0)
     }, 0)
   // `columns` is 0 before the first layout.

@@ -2,8 +2,10 @@ import type { PluginOptions } from 'claude-code'
 
 import { sections } from '../plugins'
 import type { SidebarId } from '../plugins/plugin'
+import type { CtuiSection, CtuiSetting } from '../types/contract'
 import type { Menu, MenuLevel } from '../types'
-import { type Config, COST_CHOICES, LIMITED, readConfig, ROW_LIMIT_MAX, START_STATES } from './config'
+import { cutTo } from './cells'
+import { authorKey, type Config, COST_CHOICES, LIMITED, readConfig, ROW_LIMIT_MAX, sectionConfig, START_STATES } from './config'
 import type { Saved } from './settings'
 
 // The rows of the `/ctui` menu as plain data, and what each part of a row does
@@ -51,8 +53,8 @@ export function themeRows(themes: readonly ThemeName[], filter: string): ThemeNa
   return [{ slug: 'inherit', name: 'inherit' }, ...named].filter(({ name }) => name.toLowerCase().includes(needle))
 }
 
-// The settings in force and where they come from.
-export type MenuFacts = { config: Config; options: PluginOptions; saved: Saved; themes: readonly ThemeName[] }
+// The settings in force and where they come from, and the sections of External Sidebar plugins.
+export type MenuFacts = { config: Config; options: PluginOptions; saved: Saved; themes: readonly ThemeName[]; external: readonly CtuiSection[] }
 
 type Value = string | number | boolean
 // One setting the menu saves.
@@ -83,23 +85,32 @@ type Spec = { key: string; label: string; help: string; values?: readonly Value[
 
 const FLAG = [true, false]
 const SIDEBAR: Spec = { key: 'sidebar', label: 'Sidebar', help: 'Off gives the transcript full width.', values: FLAG, of: (c) => c.sidebar }
-const enableOf = (id: SidebarId): Spec => ({ key: `${id}_enable`, label: 'On', help: '', values: FLAG, of: (c) => c[id].enable })
+const enableOf = (id: string): Spec => ({ key: `${id}_enable`, label: 'On', help: '', values: FLAG, of: (c) => sectionConfig(c, id).enable })
 const COST: Spec = { key: 'limits_cost', label: 'Cost', help: "Reads this month's transcripts.", values: COST_CHOICES, of: (c) => c.limits.cost }
 const MONTHLY_COST: Spec = { key: 'limits_cost_monthly', label: 'Monthly cost', help: 'USD, enter saves. 0 is no limit.', of: (c) => c.limits.monthly }
 const TASK_TOOLS: Spec = { key: 'todo_tools', label: 'Task tools', help: 'Gives Claude a task list tool.', values: FLAG, of: (c) => c.todo.tools }
 const TOASTS: Spec = { key: 'agents_toasts', label: 'Toasts', help: 'Starts, ends and failures.', values: FLAG, of: (c) => c.agents.toasts }
 
-// The settings of a section's own level.
-function specsOf(id: SidebarId): Spec[] {
+const ROW_LIMITS = [...Array.from({ length: ROW_LIMIT_MAX }, (_, index) => index + 1), 'all']
+const rowLimitOf = (key: string, of: Spec['of']): Spec => ({ key, label: 'Row limit', help: 'The rows that show before ↓ more.', values: ROW_LIMITS, of })
+
+// A setting that an author declares. `config` holds its value as long as the menu lists the section.
+function authorSpec(id: string, name: string, setting: CtuiSetting): Spec {
+  const key = authorKey(id, name)
+  const of = (config: Config) => config.external[id]!.settings[name]!
+  if (setting.type === 'row-limit') return rowLimitOf(key, of)
+  return { key, label: setting.label, help: setting.help, values: setting.type === 'toggle' ? FLAG : setting.values, of }
+}
+
+// The settings of a section's own level. `settings` are those of an author.
+function specsOf({ id, settings = {} }: Listed): Spec[] {
   return [
-    { key: `${id}_start_state`, label: 'Start state', help: 'last keeps your last click.', values: START_STATES, of: (c) => c[id].startState ?? 'last' },
-    ...(LIMITED.includes(id)
-      ? [{ key: `${id}_row_limit`, label: 'Row limit', help: 'The rows that show before ↓ more.', values: ROW_LIMITS, of: (c: Config) => c[id].rowLimit ?? 'all' }]
-      : []),
+    { key: `${id}_start_state`, label: 'Start state', help: 'last keeps your last click.', values: START_STATES, of: (c) => sectionConfig(c, id).startState ?? 'last' },
+    ...(LIMITED.some((limited) => limited === id) ? [rowLimitOf(`${id}_row_limit`, (c) => sectionConfig(c, id).rowLimit ?? 'all')] : []),
     ...(id === 'limits' ? [COST, MONTHLY_COST] : id === 'todo' ? [TASK_TOOLS] : id === 'agents' ? [TOASTS] : []),
+    ...Object.entries(settings).map(([name, setting]) => authorSpec(id, name, setting)),
   ]
 }
-const ROW_LIMITS = [...Array.from({ length: ROW_LIMIT_MAX }, (_, index) => index + 1), 'all']
 
 const DEFAULTS = readConfig({})
 const textOf = (value: Value) => (value === true ? 'on' : value === false ? 'off' : String(value))
@@ -109,10 +120,10 @@ const isSaved = (key: string, { saved }: MenuFacts) => key in saved
 
 // `/config` when its value is not the default: Claude Code fills the defaults
 // into the options, so an equal value names no place.
-function resetNote(spec: Spec, { options, saved }: MenuFacts, show: (value: Value) => string = textOf) {
+function resetNote(spec: Spec, { options, saved, external }: MenuFacts, show: (value: Value) => string = textOf) {
   const { [spec.key]: _, ...rest } = saved
-  const value = spec.of(readConfig(options, rest))
-  return `reset: ${show(value)} (${value === spec.of(DEFAULTS) ? 'default' : '/config'})`
+  const value = spec.of(readConfig(options, rest, [], external))
+  return `reset: ${show(value)} (${value === spec.of(readConfig({}, {}, [], external)) ? 'default' : '/config'})`
 }
 
 const changedBy = (spec: Spec, facts: MenuFacts) => (isSaved(spec.key, facts) ? { changed: resetNote(spec, facts) } : {})
@@ -125,8 +136,11 @@ function stepped({ key, values = [], of }: Spec, { config }: MenuFacts, by: 1 | 
 
 const reset = (key: string, facts: MenuFacts): Action | undefined => (isSaved(key, facts) ? { reset: [key] } : undefined)
 
+// An author's value can be longer than its row.
+const VALUE_COLUMNS = 16
+
 function settingRow(key: string, spec: Spec, facts: MenuFacts): Row {
-  const text = textOf(spec.of(facts.config))
+  const text = cutTo(textOf(spec.of(facts.config)), VALUE_COLUMNS)
   return {
     key,
     label: spec.label,
@@ -142,8 +156,15 @@ function settingRow(key: string, spec: Spec, facts: MenuFacts): Row {
   }
 }
 
+// A section as the menu lists it.
+type Listed = { id: string; title: string; settings?: Record<string, CtuiSetting> }
+const allSections = ({ external }: MenuFacts): Listed[] => [...sections.map(({ id, title }) => ({ id, title })), ...external]
+
 // The sections in the saved order, less the ids ctui doesn't know.
-const listed = ({ config }: MenuFacts) => config.order.flatMap((id) => sections.find((section) => section.id === id) ?? [])
+function listed(facts: MenuFacts): Listed[] {
+  const known = allSections(facts)
+  return facts.config.order.flatMap((id) => known.find((section) => section.id === id) ?? [])
+}
 
 const openRow = (key: string, label: string, help: string, text: string, open: Action): Row => ({
   key,
@@ -169,7 +190,7 @@ function topRows(menu: Menu, facts: MenuFacts): Row[] {
   const place = readConfig(options).order.join() === DEFAULTS.order.join() ? 'default' : '/config'
   const theme: Spec = { key: 'theme', label: 'Themes', help: '', of: (c) => c.theme }
   return [
-    openRow(topKey('plugins'), 'Sidebar plugins', 'On and off, and their settings.', `${plugins.filter(({ id }) => config[id].enable).length}/${plugins.length}`, { open: 'plugins' }),
+    openRow(topKey('plugins'), 'Sidebar plugins', 'On and off, and their settings.', `${plugins.filter(({ id }) => sectionConfig(config, id).enable).length}/${plugins.length}`, { open: 'plugins' }),
     withReset(
       openRow(topKey('sequence'), 'Sequence', 'k and j move a Sidebar plugin.', isSaved('order', facts) ? 'changed' : 'default', { open: 'plugins' }),
       'order',
@@ -188,17 +209,19 @@ function topRows(menu: Menu, facts: MenuFacts): Row[] {
   ]
 }
 
-function pluginRow(id: SidebarId, title: string, facts: MenuFacts): Row {
+function pluginRow(section: Listed, facts: MenuFacts): Row {
+  const { id, title } = section
   const { config } = facts
+  const { enable: isOn, startState = 'last' } = sectionConfig(config, id)
   const enable = enableOf(id)
   const changed = isSaved(enable.key, facts)
     ? resetNote(enable, facts)
-    : specsOf(id).some(({ key }) => isSaved(key, facts))
+    : specsOf(section).some(({ key }) => isSaved(key, facts))
       ? 'enter shows the settings'
       : undefined
   return {
-    ...openRow(rowKey(id), title, 'enter opens its settings.', config[id].startState ?? 'last', { open: 'plugin', plugin: id }),
-    eye: config[id].enable ? 'on' : 'off',
+    ...openRow(rowKey(id), title, 'enter opens its settings.', startState, { open: 'plugin', plugin: id }),
+    eye: isOn ? 'on' : 'off',
     moves: true,
     ...(changed && { changed }),
     act: (part) => {
@@ -206,7 +229,7 @@ function pluginRow(id: SidebarId, title: string, facts: MenuFacts): Row {
       if (part === 'toggle') return stepped(enable, facts, 1)
       if (part === 'reset') return reset(enable.key, facts)
       if (part !== 'up' && part !== 'down') return undefined
-      const moved = moveId(config.order, id, part === 'up' ? -1 : 1, sections.map((section) => section.id))
+      const moved = moveId(config.order, id, part === 'up' ? -1 : 1, listed(facts).map((held) => held.id))
       return moved.join() === config.order.join() ? undefined : { set: { key: 'order', value: moved } } // at an end
     },
   }
@@ -214,10 +237,10 @@ function pluginRow(id: SidebarId, title: string, facts: MenuFacts): Row {
 
 // The rows of the open level.
 export function levelRows(menu: Menu, facts: MenuFacts): Row[] {
-  if (menu.level === 'plugins') return listed(facts).map(({ id, title }) => pluginRow(id, title, facts))
+  if (menu.level === 'plugins') return listed(facts).map((section) => pluginRow(section, facts))
   if (menu.level === 'plugin') {
-    const open = sections.find(({ id }) => id === menu.focus)
-    return open ? specsOf(open.id).map((spec) => settingRow(spec.values ? settingKey(spec.key) : monthlyKey(menu.entry), spec, facts)) : []
+    const open = allSections(facts).find(({ id }) => id === menu.focus)
+    return open ? specsOf(open).map((spec) => settingRow(spec.values ? settingKey(spec.key) : monthlyKey(menu.entry), spec, facts)) : []
   }
   if (menu.level === 'themes') {
     return themeRows(facts.themes, menu.filter).map(({ slug, name }) => {
@@ -235,8 +258,8 @@ export function levelRows(menu: Menu, facts: MenuFacts): Row[] {
 }
 
 // The names of the open levels, below `Settings`.
-export const crumbsOf = (menu: Menu) =>
-  ({ top: [], plugins: ['Plugins'], plugin: ['Plugins', sections.find(({ id }) => id === menu.focus)?.title ?? ''], themes: ['Themes'] })[menu.level]
+export const crumbsOf = (menu: Menu, facts: MenuFacts) =>
+  ({ top: [], plugins: ['Plugins'], plugin: ['Plugins', allSections(facts).find(({ id }) => id === menu.focus)?.title ?? ''], themes: ['Themes'] })[menu.level]
 
 // What the arrows go through: the rows, and the Themes' filter above them.
 export const stopsOf = (menu: Menu, rows: readonly Row[]) => [...(menu.level === 'themes' ? [FILTER] : []), ...rows.map(({ key }) => key)]
@@ -267,7 +290,7 @@ const LABELS: Record<string, string> = Object.fromEntries([COST, TASK_TOOLS, TOA
 Object.assign(LABELS, { order: 'the sequence', theme: 'the Theme' })
 
 function labelOf(key: string) {
-  const [, id, option] = /^(\w+?)_(enable|start_state|row_limit)$/.exec(key) ?? []
+  const [, id, option] = /^(.+?)_(enable|start_state|row_limit)$/.exec(key) ?? []
   if (!id) return LABELS[key] ?? key
   return option === 'enable' ? id : `${option === 'start_state' ? 'Start state' : 'Row limit'} for ${id}`
 }
