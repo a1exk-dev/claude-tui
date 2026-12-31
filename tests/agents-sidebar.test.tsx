@@ -1209,7 +1209,9 @@ test('an ended subagent stays after Claude Code drops it, and leaves the list wh
   agent!.status = 'completed'
   await clock.advance(1000)
   world.agents = []
-  await clock.advance(600_000)
+  // Past the 1 minute after which ctui removes a row without proof. Each second
+  // runs a full tick, so a much longer time passes the limit of a test in CI.
+  await clock.advance(65_000)
   const { rows, details } = await sidebarOf($)
   expect(await rows()).toEqual([`${DONE}  list work dir`])
   expect(world.lasts).toEqual(new Set(['transcript']))
