@@ -13,6 +13,8 @@ const GAP = 1
 // presentation, so no font draws `▶` as an emoji.
 const EXPANDED = '▼'
 const FOLDED = '▶\uFE0E'
+const GEAR = '\uf013' // nf-fa-gear
+const GEAR_KEY = 'gear'
 
 export type SidebarInput = {
   ui: SidebarUi
@@ -23,11 +25,13 @@ export type SidebarInput = {
   config: Config
   colors: Colors
   background?: string // a selected Theme's glass; none under `inherit`
+  rowBackground: string // of a row with a click, below the pointer
   folded: Record<string, boolean> // per section; unset is expanded
   expanded: Record<string, boolean>
   scroll: number
   focused: boolean // the Pane's `isFocused`
   onControl: (control: Control) => void
+  onGear: () => Promise<unknown> // opens the `/ctui` menu
 }
 
 // A Sidebar control's key: `fold-<id>` or `more-<id>`. A section's title
@@ -38,7 +42,7 @@ export const foldRowKey = (id: SidebarId) => `foldrow-${id}`
 
 // The Sidebar body (MEMORY.md "The Sidebar adapts to the dock's engine
 // chrome"): git header, the sections window, flexible space, versions footer
-// on the last row. `maxScroll` is the window's last offset, 0 when it fits.
+// and gear on the last row. `maxScroll` is the window's last offset, 0 when it fits.
 export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: number } {
   const { ui, plugins, data, config, colors: c } = input
   // Padding takes 2 columns each side; section rows indent 2 more.
@@ -47,20 +51,24 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   // A fold arrow or a list toggle. At rest a muted `Client`, whose click
   // `register.tsx` answers at `ui.message`. A Client is outside the focus
   // ring, so while the Pane holds the focus it is a dim Button instead.
-  // A fold arrow lights in accent with its title row's hover `scope`; a list
-  // toggle lights main.
-  const control = (key: Control, label: string) =>
-    input.focused ? (
-      <Button key={controlKey(key)} plain dimColor label={label} onPress={() => input.onControl(key)} />
+  // Both light main; a fold arrow does so with its title row's hover `scope`.
+  const control = (key: Control, label: string) => {
+    const row = key.kind === 'fold' ? { scope: foldRowKey(key.id), background: input.rowBackground } : undefined
+    return input.focused ? (
+      <Button
+        key={controlKey(key)}
+        plain
+        dimColor
+        label={label}
+        {...(row && { hover: { scope: row.scope, color: c.main, backgroundColor: row.background, dimColor: false } })}
+        onPress={() => input.onControl(key)}
+      />
     ) : (
-      ui.press(controlKey(key), {
-        label,
-        color: c.muted,
-        ...(key.kind === 'fold' ? { hover: c.accent, scope: foldRowKey(key.id) } : { hover: c.main }),
-      })
+      ui.press(controlKey(key), { label, color: c.muted, hover: c.main, ...(row && { row }) })
     )
+  }
   const row = (node: RenderNode, indent = 0) => (
-    <Box height={1} flexShrink={0} paddingLeft={indent}>
+    <Box height={1} width={width} flexShrink={0} paddingLeft={indent}>
       {typeof node === 'string' ? (
         <Text color={c.main} wrap="truncate-end">
           {node}
@@ -73,8 +81,8 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   const line = (node: RenderNode, indent = 0): Stop<RenderElement> => ({ nodes: [row(node, indent)], height: 1 })
   // An empty Box: the root's paint covers it.
   const spacer = (height: number) => <Box height={height} flexShrink={0} />
-  const rowsOf = (slot: SidebarPlugin['slot']) =>
-    plugins.filter((p) => p.slot === slot).flatMap((p) => p.view(data, ui, config[p.id], width, c))
+  const rowsOf = (slot: SidebarPlugin['slot'], columns: number) =>
+    plugins.filter((p) => p.slot === slot).flatMap((p) => p.view(data, ui, config[p.id], columns, c))
 
   // A rule across the body: `─` between two sections, `═` under the header.
   const ruleOf = (glyph: string) => (
@@ -92,14 +100,24 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   for (const plugin of plugins.filter((p) => p.slot === 'section')) {
     const cfg = config[plugin.id]
     const folded = input.folded[plugin.id] ?? false
-    const right = (folded ? plugin.summary : plugin.count)?.(data, ui, cfg, width, c) ?? null
+    // The views draw here, so a section that throws stops only itself.
+    let right: ReturnType<NonNullable<SidebarPlugin['summary']>> | null = null
+    let body: readonly RenderNode[] = []
+    let failure: string | undefined
+    try {
+      right = (folded ? plugin.summary : plugin.count)?.(data, ui, cfg, width, c) ?? null
+      if (!folded) body = plugin.view(data, ui, cfg, width - 2, c)
+    } catch (error) {
+      failure = `Error: ${error instanceof Error ? error.message : String(error)}`
+      right = folded ? 'Error' : null
+    }
     // The title and the count or summary are one Client, under the same key
     // in both focus modes; a click anywhere on it folds the section. Its
     // `width` leaves the arrow's cell: `flexGrow` alone laid the region out a
     // cell too wide, into the right padding (checked on 2.1.292).
     const key = foldRowKey(plugin.id)
     const title = (
-      <Box height={1} flexShrink={0}>
+      <Box height={1} flexShrink={0} hover={{ scope: key, backgroundColor: input.rowBackground }}>
         {control({ kind: 'fold', id: plugin.id }, folded ? FOLDED : EXPANDED)}
         {ui.foldRow(key, width - 1, {
           title: plugin.title,
@@ -107,7 +125,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
           right: right as JsonValue,
           main: c.main,
           muted: c.muted,
-          accent: c.accent,
+          background: input.rowBackground,
           scope: key,
         })}
       </Box>
@@ -126,7 +144,19 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     })
     previous = folded ? 'folded' : 'expanded'
     if (folded) continue
-    const body = plugin.view(data, ui, cfg, width - 2, c)
+    if (failure !== undefined) {
+      sections.push(
+        ...wrapped(failure, width - 2).map((text) =>
+          line(
+            <Text color={c.muted} wrap="truncate-end">
+              {text}
+            </Text>,
+            2,
+          ),
+        ),
+      )
+      continue
+    }
     const expanded = input.expanded[plugin.id] ?? false
     const cap = plugin.cap ?? CAP
     const capped = plugin.list && body.length > cap
@@ -137,8 +167,28 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     }
   }
 
-  const header = rowsOf('header').map((node) => row(node))
-  const footer = rowsOf('footer').map((node) => row(node))
+  if (previous === 'expanded') sections.push({ nodes: [spacer(GAP)], height: GAP })
+
+  const header = rowsOf('header', width).map((node) => row(node))
+  // The versions leave the gear's cell and a column before it on each row.
+  const versions = rowsOf('footer', width - 2)
+  const footer = (versions.length ? versions : ['']).map((node, index, { length }) =>
+    index < length - 1 ? (
+      row(node)
+    ) : (
+      <Box height={1} width={width} flexShrink={0} columnGap={1}>
+        <Box flexGrow={1}>{typeof node === 'string' ? <Text color={c.main}>{node}</Text> : node}</Box>
+        <Box width={1} flexShrink={0} hover={{ scope: GEAR_KEY, backgroundColor: input.rowBackground }}>
+          {/* A Button that returns its promise: below 144 columns, the menu docks only for that. */}
+          <Button key={GEAR_KEY} plain onPress={() => input.onGear()}>
+            <Text color={c.muted} hover={{ scope: GEAR_KEY, color: c.main }}>
+              {GEAR}
+            </Text>
+          </Button>
+        </Box>
+      </Box>
+    ),
+  )
   // A blank row, the `═` rule and a blank row part the header from the
   // sections, fixed with the header outside the window (#130).
   const underHeader: [RenderElement, number][] =
@@ -150,25 +200,38 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     header.length -
     underHeader.reduce((sum, [, rows]) => sum + rows, 0) -
     footer.length -
-    (footer.length ? 1 : 0)
-  const { rows, maxScroll } = scrollWindow(sections, Math.max(free, 0), input.scroll, (text) => (
-    <Box height={1} flexShrink={0} justifyContent="flex-end">
-      <Text color={c.muted}>{text}</Text>
-    </Box>
-  ))
+    1
+  const { rows, maxScroll, bar } = scrollWindow(sections, Math.max(free, 0), input.scroll)
 
   const tree = (
     // One flat color on the root covers every body cell, padding included.
     <Box
       flexDirection="column"
       height={input.bodyRows}
-      paddingX={2}
+      paddingLeft={2}
       paddingY={1}
       {...(input.background && { backgroundColor: input.background })}
     >
       {header}
       {underHeader.map(([node]) => node)}
-      {rows}
+      <Box flexShrink={0} {...(bar && { height: bar.rows })}>
+        <Box flexDirection="column" width={width} flexShrink={0}>
+          {rows}
+        </Box>
+        {bar && (
+          // The last column of the body, in the right padding.
+          <Box flexDirection="column" width={2} flexShrink={0} paddingLeft={1}>
+            {Array.from({ length: bar.rows }, (_, index) => {
+              const isThumb = index >= bar.top && index < bar.top + bar.size
+              return (
+                <Box height={1} flexShrink={0}>
+                  <Text color={isThumb ? c.muted : c.faint}>{isThumb ? '┃' : '│'}</Text>
+                </Box>
+              )
+            })}
+          </Box>
+        )}
+      </Box>
       <Box flexGrow={1} />
       {footer}
     </Box>
@@ -176,46 +239,43 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   return { tree, maxScroll }
 }
 
-// A scroll stop of the sections window: its nodes and their height in rows,
-// a row's 1 plus any spacers' heights.
+// `text` on one line, broken into rows of `width` between words, or inside a
+// word longer than a row.
+const wrapped = (text: string, width: number): string[] =>
+  text.replace(/\s+/g, ' ').trim().match(new RegExp(`\\S.{0,${width - 1}}(?=\\s|$)|\\S{1,${width}}`, 'gu')) ?? []
+
+// A scroll stop of the sections window: its nodes, one for each row or spacer,
+// and their height in rows.
 export type Stop<T> = { nodes: readonly T[]; height: number }
 
-// Slices `stops` to `free` rows from stop `offset`, summing their heights,
-// with `↑ more` / `↓ more` rows (1 row each) where stops are hidden. At the
-// last offset only `↑ more` shows.
+// The scroll bar: its `rows`, and the first row and the size of its thumb.
+export type Bar = { rows: number; top: number; size: number }
+
+// Slices `stops` to `free` rows from stop `offset`, summing their heights.
+// `bar` is there only when the stops don't fit.
 export function scrollWindow<T>(
   stops: readonly Stop<T>[],
   free: number,
   offset: number,
-  more: (text: string) => T,
-): { rows: T[]; maxScroll: number } {
+): { rows: T[]; maxScroll: number; bar?: Bar } {
   const heightFrom = (start: number) => stops.slice(start).reduce((sum, stop) => sum + stop.height, 0)
-  const nodes = (from: readonly Stop<T>[]) => from.flatMap((stop) => stop.nodes)
-  if (heightFrom(0) <= free) return { rows: nodes(stops), maxScroll: 0 }
-  if (free < 2) return { rows: free ? [more('↓ more')] : [], maxScroll: 0 }
-  // The last offset: the first whose rest fits under `↑ more`.
-  let maxScroll = stops.length
-  while (maxScroll > 1 && heightFrom(maxScroll - 1) <= free - 1) maxScroll--
+  const total = heightFrom(0)
+  if (total <= free) return { rows: stops.flatMap((stop) => stop.nodes), maxScroll: 0 }
+  if (free === 0) return { rows: [], maxScroll: 0 }
+  // The last offset: the first whose rest fits.
+  let maxScroll = stops.length - 1
+  while (maxScroll > 1 && heightFrom(maxScroll - 1) <= free) maxScroll--
   const start = Math.min(Math.max(offset, 0), maxScroll)
-  // The index of the first stop past `room` rows from `start`.
-  const fitEnd = (room: number) => {
-    let index = start
-    let used = 0
-    for (const stop of stops.slice(start)) {
-      if (used + stop.height > room) break
-      used += stop.height
-      index++
-    }
-    return index
+  const rows: T[] = []
+  let used = 0
+  for (const stop of stops.slice(start)) {
+    if (used + stop.height > free) break
+    used += stop.height
+    rows.push(...stop.nodes)
   }
-  const room = free - (start > 0 ? 1 : 0)
-  const below = fitEnd(room) < stops.length
-  return {
-    rows: [
-      ...(start > 0 ? [more('↑ more')] : []),
-      ...nodes(stops.slice(start, fitEnd(below ? room - 1 : room))),
-      ...(below ? [more('↓ more')] : []),
-    ],
-    maxScroll,
-  }
+  // In a very low window a title's stop can be too high: it then loses its spacer and rule.
+  if (!rows.length) rows.push(...stops[start]!.nodes.slice(-free))
+  const size = Math.max(1, Math.round((free * free) / total))
+  const top = maxScroll ? Math.round(((free - size) * start) / maxScroll) : 0
+  return { rows, maxScroll, bar: { rows: free, top, size } }
 }

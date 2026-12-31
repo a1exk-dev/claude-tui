@@ -83,7 +83,9 @@ async function draw($: Engine, on: On, input: Partial<SidebarInput> = {}, column
       expanded: {},
       scroll: 0,
       focused: false,
+      rowBackground: 'userMessageBackgroundHover',
       onControl: () => {},
+      onGear: async () => {},
       ...input,
     }).tree
   })
@@ -170,10 +172,10 @@ test('a section header draws its count muted', async ($, on) => {
   expect(colorOf(all, '1/2')).toEqual(['inactive'])
 })
 
-test('scroll marks draw muted', async ($, on) => {
+test('the scroll bar draws its thumb muted and its track faint', async ($, on) => {
   const { runs: all } = await draw($, on, { bodyRows: 15, scroll: 2 })
-  expect(colorOf(all, '↑ more')).toEqual(['inactive'])
-  expect(colorOf(all, '↓ more')).toEqual(['inactive'])
+  expect(new Set(colorOf(all, '┃'))).toEqual(new Set(['inactive']))
+  expect(new Set(colorOf(all, '│'))).toEqual(new Set(['subtle']))
 })
 
 test('a capped list draws ▸ N more muted', async ($, on) => {
@@ -188,14 +190,16 @@ for (const [columns, ctui, theme, footer] of [
   [42, '1.0.1', 'Tokyo Night', ['claude cli: 2.1.292', 'ctui: 1.0.1, Tokyo Night']],
   [57, '1.0.1', 'Tokyo Night', ['claude cli: 2.1.292 │ ctui: 1.0.1, Tokyo Night']],
   [42, 'local', 'inherit', ['claude cli: 2.1.292', 'ctui: local, inherit']],
-  [46, 'local', 'inherit', ['claude cli: 2.1.292 │ ctui: local, inherit']],
+  // The gear and the column before it take 2 of the row's columns.
+  [47, 'local', 'inherit', ['claude cli: 2.1.292', 'ctui: local, inherit']],
+  [48, 'local', 'inherit', ['claude cli: 2.1.292 │ ctui: local, inherit']],
 ] as const) {
   test(`the versions footer at ${columns} columns with ctui ${ctui} under ${theme}: ${footer.length} row(s)`, async ($, on) => {
     const data = { ...DATA, versions: { ctui, claude: '2.1.292', theme } }
     const { pane, runs: all } = await draw($, on, { data }, columns)
     const rows = await pane.findAll({ type: 'Text', text: /^(claude cli|ctui): \S/ })
     expect(rows.map((row) => row.text)).toEqual([...footer])
-    for (const row of rows) expect(row.text.length).toBeLessThanOrEqual(columns - 4)
+    for (const row of rows) expect(row.text.length).toBeLessThanOrEqual(columns - 6)
     expect(['claude cli:', 'ctui:'].map((t) => colorOf(all, t)[0])).toEqual(['inactive', 'inactive'])
     expect(colorOf(all, '│')).toEqual(footer.length === 1 ? ['subtle'] : [])
   })

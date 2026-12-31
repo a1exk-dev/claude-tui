@@ -105,7 +105,7 @@ Measured on the pin at 45 rows, with no dragged or keyed `dockColumns`:
 | 150 cols | col 107 | cols 108–149 | 42 | cols 110–147 |
 | 170 cols | col 116 | cols 117–169 | 53 | cols 117–167 |
 
-Content sits 2 columns inside the body, so a count or a folded summary ends 2 columns before the frame. A
+Content sits 2 columns inside the body, except the scroll bar, which takes the body's last column. So a count or a folded summary ends 2 columns before the frame. A
 section's rows are indented 2 further than the git header's, so at 150 columns a header glyph sits at col 110
 and a section row's glyph at col 112 — the column each `glyph-columns` check reads as its content column 0. The
 Sidebar asks for 42 columns from 144 and 53 from 160; below 110 it does not dock. `dockColumns` in `.claude.json`
@@ -122,7 +122,8 @@ drive a fold `grep` the title for its row and click col 113 at 150 columns.
 - ctui Everforest paints the body one flat `#363d41`, Catppuccin Latte `#e5e7ed`. Under `inherit` the body takes
   the `/theme`'s dock color, so no frame shows. Under `inherit` on the seeded `custom:fixture` it is that
   theme's background `#2d353b` mixed 6% toward its foreground `#d3c6aa`, which is `#373e42`.
-- Flexoki Light draws fold arrows in `#706e69` and a hovered arrow in `#205ea6`.
+- Flexoki Light draws fold arrows in `#706e69`. Below the pointer, the arrow is `#100f0f` and the title row's
+  background `#d6d3ca`, on a glass of `#f1eee3`.
 
 ## Cost and care
 

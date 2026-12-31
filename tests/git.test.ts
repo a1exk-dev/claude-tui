@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { parseGit, tildify } from '../hooks/git'
+import { isWorktreeFile, parseGit, tildify } from '../hooks/git'
+import { breakName, breakPath } from '../plugins/git/break-text'
 
 // Captured from git 2.51 `status --porcelain=v2 --branch`, `stash list` and `diff --numstat HEAD`.
 const OID = '# branch.oid c1e879e48fada468970e942e80559adfe77c8713'
@@ -38,9 +39,9 @@ test('ahead and behind, staged, modified, untracked, stashed, lines changed', ()
   })
 })
 
-test('detached shows the short sha', () => {
+test('detached shows the short sha and says so', () => {
   const status = '# branch.oid 63568e2e396d887fc74b6f1d1f21f4c539c12044\n# branch.head (detached)\n? new\n'
-  expect(parseGit(status, '', '')).toEqual({ branch: '63568e2', ...ZERO, untracked: 1 })
+  expect(parseGit(status, '', '')).toEqual({ branch: '63568e2', detached: true, ...ZERO, untracked: 1 })
 })
 
 test('conflicts count as modified', () => {
@@ -72,3 +73,36 @@ test('the home directory reads as ~', () => {
   expect(tildify('/home/ab', '/home/a')).toBe('/home/ab')
   expect(tildify('/srv/x', undefined)).toBe('/srv/x')
 })
+
+for (const { name, file, expected } of [
+  { name: 'a linked worktree', file: 'gitdir: /home/a/x/.git/worktrees/y\n', expected: true },
+  { name: 'a linked worktree with a relative path', file: 'gitdir: ../x/.git/worktrees/y\n', expected: true },
+  { name: 'a submodule', file: 'gitdir: ../.git/modules/lib\n', expected: false },
+  { name: 'a submodule of a linked worktree', file: 'gitdir: /home/a/x/.git/worktrees/y/modules/lib\n', expected: false },
+]) {
+  test(`a .git file tells a linked worktree: ${name}`, () => {
+    expect(isWorktreeFile(file)).toBe(expected)
+  })
+}
+
+// cspell:ignore bcdefg defghi ijklm cdefghijk
+for (const { name, path, expected } of [
+  { name: 'fits', path: '~/a/bcdefg', expected: ['~/a/bcdefg'] },
+  { name: 'breaks after a slash', path: '~/abc/defghi', expected: ['~/abc/', 'defghi'] },
+  { name: 'the last folder alone is too long', path: '~/abcdefghijklm', expected: ['~/abcdefgh', 'ijklm'] },
+  { name: 'too long for 2 rows', path: '~/one/two/three/four/five', expected: ['…wo/three/', 'four/five'] },
+]) {
+  test(`a path in rows of 10 columns: ${name}`, () => {
+    expect(breakPath(path, 10)).toEqual(expected)
+  })
+}
+
+for (const { name, branch, expected } of [
+  { name: 'fits', branch: 'feature/ab', expected: ['feature/ab'] },
+  { name: 'breaks at the last column', branch: 'feature/abcd', expected: ['feature/ab', 'cd'] },
+  { name: 'too long for 2 rows', branch: 'feature/abcdefghijklmnop', expected: ['feature/ab', 'cdefghijk…'] },
+]) {
+  test(`a branch in rows of 10 columns: ${name}`, () => {
+    expect(breakName(branch, 10)).toEqual(expected)
+  })
+}

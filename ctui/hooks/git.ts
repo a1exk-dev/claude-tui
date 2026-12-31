@@ -20,7 +20,10 @@ export function parseGit(status: string, stash: string, numstat: string): GitRep
     } else if (kind === 'u') repo.modified++
     else if (kind === '?') repo.untracked++
   }
-  if (repo.branch === '(detached)') repo.branch = oid.slice(0, 7)
+  if (repo.branch === '(detached)') {
+    repo.branch = oid.slice(0, 7)
+    repo.detached = true
+  }
   repo.stashes = stash.split('\n').filter(Boolean).length
   for (const line of numstat.split('\n')) {
     const [added, removed] = line.split('\t')
@@ -30,6 +33,10 @@ export function parseGit(status: string, stash: string, numstat: string): GitRep
   }
   return repo
 }
+
+// Whether a `.git` file's text is a linked worktree's. A submodule has the file
+// too, but it names a folder under `modules/`.
+export const isWorktreeFile = (text: string) => /^gitdir: .*\/worktrees\/[^/]+\s*$/.test(text)
 
 // The cwd with the home directory shown as `~`.
 export function tildify(cwd: string, home: string | undefined): string {

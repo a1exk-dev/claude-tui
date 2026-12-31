@@ -13,7 +13,7 @@ export type FoldRowProps = {
   right: JsonValue
   main: string
   muted: string
-  accent: string
+  background: string // of the row below the pointer
   scope: string
 }
 
@@ -23,12 +23,12 @@ type Motion = { frame: number; stop?: () => void }
 // A section's title row right of its fold arrow: the bold `<title>:`, then the
 // count or folded summary at the right. A left click anywhere on it posts to
 // the hooks module, which folds the section at `ui.message`. The row joins the
-// arrow's hover `scope`, so the pointer anywhere on either draws both in
-// `accent`. It draws under one key at rest and under the focus: a key swapped
+// arrow's hover `scope`, so the pointer anywhere on either draws `background`
+// under both. It draws under one key at rest and under the focus: a key swapped
 // mid-click loses the click (#83). A module's tree holds no nested `Client`, so
 // the row turns a tally's moving mark on its own frame clock, and only while
 // it has one.
-const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, main, muted, accent, scope }, surface) => {
+const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, main, muted, background, scope }, surface) => {
   surface.onPointer((e) => {
     if (e.type === 'down' && e.button === 'left') surface.post(null)
   })
@@ -51,8 +51,8 @@ const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, main, muted
   const { Box, Text } = surface.elements
   return (
     // Fills the region, so the right side ends at the row's right edge.
-    <Box width="100%" hover={{ scope }}>
-      <Text bold color={main} wrap="truncate-end" hover={{ scope, color: accent }}>
+    <Box width="100%" hover={{ scope, backgroundColor: background }}>
+      <Text bold color={main} wrap="truncate-end">
         {' '}
         {title}:
       </Text>

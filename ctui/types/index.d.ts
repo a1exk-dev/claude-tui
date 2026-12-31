@@ -3,6 +3,8 @@
 // The git header's rows from a repo; `ahead` and `behind` only with an upstream.
 export type GitRepo = {
   branch: string // the branch, or the short sha when detached
+  detached?: true
+  worktree?: true // a linked worktree
   ahead?: number
   behind?: number
   staged: number
@@ -108,6 +110,7 @@ declare module 'claude-code' {
       effort?: string | null // the session's effort; null when the model takes none
       turns: Turn[] // every finished turn of the session: old footers redraw on scroll
       glass?: string | null // under `inherit`, the active custom /theme's glass; null or unset paints nothing
+      rowBackground?: string | null // under `inherit`, that theme's background for the row below the pointer; null or unset is the theme key
       menu?: Menu // the open `/ctui` menu: it outlives a reload
       menuRefused?: boolean // this session toasted that `/ctui` couldn't register
       floorToasted?: boolean // this session toasted an engine below the support floor

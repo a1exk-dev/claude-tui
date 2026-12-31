@@ -34,6 +34,6 @@ export function clientsAsTrees(table: ElementTable): SidebarInput['ui'] {
 // A folded section's title row with `right` at its right, as `sidebar.tsx`
 // draws a summary. Its second Text is the summary.
 export const titleRow = (ui: SidebarInput['ui'], right: unknown) => {
-  const props: FoldRowProps = { title: 'T', right: (right ?? null) as JsonValue, main: 'text', muted: 'inactive', accent: 'suggestion', scope: 't' }
+  const props: FoldRowProps = { title: 'T', right: (right ?? null) as JsonValue, main: 'text', muted: 'inactive', background: 'userMessageBackgroundHover', scope: 't' }
   return ui.foldRow('t', 36, props)
 }
