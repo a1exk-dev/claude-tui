@@ -11,16 +11,18 @@ import type { RowProps, TextRun } from './row'
 // The lists of a section: Long lists, Closed lists, and rows that a click opens.
 //
 // An item is what a click opens or closes in a section: `more:<list>` is the
-// rest of a Long list, `closed:<list>` a Closed list, and `text:<row>` the text
-// of a row. `$.state` holds the open items of each section.
+// rest of a Long list, `closed:<list>` a Closed list, `text:<row>` the text of a
+// row, and `rows:<row>` the rows below a row. `$.state` holds the open items of
+// each section.
 
 export type OpenItems = Record<string, readonly string[]>
 
-// The open items after a click on `item`. One text is open in a section at a time.
+// The open items after a click on `item`. One text is open in a section at a time,
+// and the rest of a Long list closes with the row that holds the list.
 export function toggleItem(open: OpenItems, section: string, item: string): OpenItems {
   const items = open[section] ?? []
   const isText = (held: string) => held.startsWith('text:')
-  const rest = items.filter((held) => held !== item && !(isText(held) && isText(item)))
+  const rest = items.filter((held) => held !== item && held !== `more:${item}` && !(isText(held) && isText(item)))
   return { ...open, [section]: items.includes(item) ? rest : [...rest, item] }
 }
 
@@ -65,6 +67,7 @@ const NAMED: Record<Exclude<CtuiMark, 'in-progress' | object>, Mark> = {
 // A mark as the surface modules draw it.
 export function markOf(mark: CtuiMark, c: Colors): NonNullable<RowProps['mark']> {
   if (mark === 'in-progress') return { ...SWEEP, color: c[SWEEP_ROLE] }
+  if (typeof mark === 'object' && 'moves' in mark) return { ...SWEEP, color: c[mark.color] }
   if (typeof mark === 'object') return { glyph: mark.glyph, color: c[mark.color] }
   const { glyph, role } = NAMED[mark]
   return { glyph, color: c[role] }
@@ -116,25 +119,29 @@ export function closedList(
   ]
 }
 
-// The entry of one row of a list: the row, and its text while that is open.
-export function entryOf(draw: SectionDraw, list: string, row: CtuiRow): BodyRow[] {
+// The entry of one row of a list: the row, and what a click shows below it while
+// that is open. `limit` is the one of the list, for the rows below the row.
+export function entryOf(draw: SectionDraw, list: string, row: CtuiRow, limit?: CtuiRowLimit): BodyRow[] {
   const { ui, section, width, colors: c } = draw
+  const item = row.rows?.length ? `rows:${row.id}` : row.text ? `text:${row.id}` : undefined
+  const isOpen = item !== undefined && draw.open.includes(item)
+  const sign = { text: item === undefined ? ' ' : isOpen ? '−' : '+', color: c.muted }
   const props = {
     ...(row.mark && { mark: markOf(row.mark, c) }),
     name: runsOf(row.name, 'main', c),
-    detail: runsOf(row.detail, 'muted', c),
+    detail: [...runsOf(row.detail, 'muted', c), ...(row.rows ? [sign] : [])],
+    ...(row.detailGap !== undefined && { detailGap: row.detailGap }),
   }
-  if (!row.text) return [{ node: ui.row(itemKey(section, `at:${list}/${row.id}`), width, props) }]
-  const item = `text:${row.id}`
-  const lines = draw.open.includes(item) ? wrapped(row.text, width - MARK_COLUMNS) : []
-  return [
-    clickRow(draw, item, props),
-    ...lines.map((line) => ({
-      node: (
-        <ui.Box paddingLeft={MARK_COLUMNS}>
-          <ui.Text color={c.muted}>{line}</ui.Text>
-        </ui.Box>
-      ),
-    })),
-  ]
+  if (item === undefined) return [{ node: ui.row(itemKey(section, `at:${list}/${row.id}`), width, props) }]
+  return [clickRow(draw, item, props), ...(isOpen ? belowRow(draw, item, row, limit) : [])]
+}
+
+// The rows or the text of an open row, below its name.
+function belowRow(draw: SectionDraw, item: string, { rows, text = '' }: CtuiRow, limit?: CtuiRowLimit): BodyRow[] {
+  const { ui, colors: c } = draw
+  const inner = { ...draw, width: draw.width - MARK_COLUMNS }
+  const below: BodyRow[] = rows?.length
+    ? longList(inner, item, rows.map((row) => entryOf(inner, item, row, limit)), limit)
+    : wrapped(text, inner.width).map((line) => ({ node: <ui.Text color={c.muted}>{line}</ui.Text> }))
+  return below.map((held) => ({ ...held, node: <ui.Box paddingLeft={MARK_COLUMNS}>{held.node}</ui.Box> }))
 }

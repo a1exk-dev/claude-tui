@@ -4,8 +4,9 @@ import type { SectionConfig } from '../hooks/config'
 import type { FoldRowProps, TallyTerm } from '../hooks/foldrow'
 import type { PressProps } from '../hooks/press'
 import type { RowProps } from '../hooks/row'
+import type { McpList } from '../hooks/mcp'
 import type { SkillList } from '../hooks/skills'
-import type { ContextFill, GitSnapshot, McpRow, Speed, SpeedStep, Task, Todo, Usage, Versions } from '../types'
+import type { ContextFill, GitSnapshot, Speed, SpeedStep, Task, Todo, Usage, Versions } from '../types'
 import type { Colors } from './colors'
 import type { CtuiSection } from './section'
 import type { SpinnerProps } from '../hooks/spinner'
@@ -21,7 +22,7 @@ export type SidebarData = {
   speedLive?: SpeedStep | null
   monthCost?: number // the ended sessions' cost this month, without the live session's
   now?: number
-  mcp?: McpRow[]
+  mcp?: McpList
   todo?: Todo
   skills?: SkillList
   tasks?: Record<string, Task>

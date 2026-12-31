@@ -2,6 +2,7 @@ import type { ElementTable, On } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
 
 import { readConfig } from '../hooks/config'
+import { mcpList } from '../hooks/mcp'
 import { sidebar, type SidebarInput } from '../hooks/sidebar'
 import { plugins } from '../plugins'
 import { type Colors, colors } from '../plugins/colors'
@@ -26,10 +27,14 @@ const DATA: SidebarData = {
   context: { state: 'current', cache: 62_000, input: 15_600, reply: 4400 },
   speed: { older: [44, 51, 39], last: { turn: 't4', at: 0, ttft: 1200, pp: 9400, tokens: 62, ms: 1000 } },
   now: NOW,
-  mcp: [
-    { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 22 },
-    { server: 'github', label: 'github', source: 'dynamic', state: 'off' },
-  ],
+  mcp: mcpList(
+    [
+      { name: 'playwright', source: 'dynamic', state: 'connected', toolCount: 22 },
+      { name: 'github', source: 'dynamic', state: 'disabled', toolCount: 0 },
+    ],
+    [{ tool: 'mcp__playwright__browser_click', count: 2, failed: 0 }],
+    [],
+  ),
   todo: {
     tools: 'task',
     items: [
@@ -75,7 +80,7 @@ async function draw($: Engine, on: On, input: Partial<SidebarInput> = {}, column
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     return sidebar({
       ui: clientsAsTrees($.ui.resolve(e)),
-      bodyRows: 60,
+      bodyRows: 70,
       bodyColumns: e.props.bodyColumns,
       plugins,
       data: DATA,
@@ -101,7 +106,7 @@ async function draw($: Engine, on: On, input: Partial<SidebarInput> = {}, column
       isFocused: false,
       bodyColumns: columns,
       placement: 'dock',
-      scroll: { offset: 0, bodyRows: 60 },
+      scroll: { offset: 0, bodyRows: 70 },
       view: {},
     },
   })
@@ -194,7 +199,8 @@ test('the scroll bar draws its thumb muted and its track faint', async ($, on) =
 })
 
 test('a Long list draws ↓ more muted', async ($, on) => {
-  const mcp = Array.from({ length: 6 }, (_, i) => ({ server: `s${i}`, label: `s${i}`, source: 'user', state: 'ok' as const, tools: 1 }))
+  const servers = Array.from({ length: 6 }, (_, i) => ({ name: `s${i}`, source: 'user', state: 'failed' as const, toolCount: 0 }))
+  const mcp = mcpList(servers, [], [])
   const { runs: all } = await draw($, on, { data: { ...DATA, mcp } })
   expect(colorOf(all, '↓ more')).toEqual(['inactive'])
 })
