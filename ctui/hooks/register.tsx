@@ -4,7 +4,7 @@ import { plugins, sections } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
 import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
-import type { ContextFill, GitSnapshot, McpRow, Menu, SkillUse, Speed, Task, Todo, TodoItem, Turn, Usage } from '../types'
+import type { ContextFill, GitSnapshot, McpRow, Menu, SkillUse, Speed, Task, Todo, TodoItem, Turn, Usage, Work } from '../types'
 import { build } from './build'
 import { type Config, isMonthly, readConfig } from './config'
 import { fillAfter, fillOf } from './context'
@@ -43,11 +43,9 @@ import { isOwnPrompt, userMessage } from './skin/user'
 import {
   applyAgentList,
   applyNotification,
-  dropEnded,
   endTask,
   enqueue,
   failureReason,
-  firstLine,
   isNotice,
   isStart,
   markTurn,
@@ -56,6 +54,7 @@ import {
   takeNext,
   type Toast,
 } from './tasks'
+import { addWork, endedWork, endFrom, withEnds, workFrom } from './work'
 
 const SIDEBAR = 'sidebar'
 const FOLDED = { plugin: 'ctui', key: 'folded' } as const
@@ -76,6 +75,7 @@ const USED_SKILLS = { plugin: 'ctui', key: 'usedSkills' } as const
 const ACTIVE_FORMS = { plugin: 'ctui', key: 'activeForms' } as const
 const TODO_ENV_SET = { plugin: 'ctui', key: 'todoEnvSet' } as const
 const TASKS = { plugin: 'ctui', key: 'tasks' } as const
+const WORK = { plugin: 'ctui', key: 'work' } as const
 const MODEL = { plugin: 'ctui', key: 'model' } as const
 const EFFORT = { plugin: 'ctui', key: 'effort' } as const
 const TURNS = { plugin: 'ctui', key: 'turns' } as const
@@ -177,6 +177,8 @@ let toasts: Toast[] = []
 let toasting = false
 let lastToast = -Infinity
 let agentsRunning = false
+let endsRunning = false
+const lostEnds = new Set<string>() // subagents of this session whose messages Claude Code refused
 let themes: readonly string[] | undefined // the `theme` setting's options, read once
 let hint = '' // PromptHint's text, as the engine last drew it
 let dockColumns = 0 // the docked Sidebar's columns, its rule included; 0 while it isn't docked
@@ -716,20 +718,77 @@ async function keepActiveForm($: EngineInterface, id: string, activeForm: string
 }
 
 // Applies `change` to the session's tasks, one change at a time. `change`
-// edits the copy it gets and returns the toasts its edits raise.
+// edits the copy it gets and returns the toasts its edits raise. It runs again
+// when the tasks were older than the last write.
 function updateTasks(
   $: EngineInterface,
   change: (tasks: Record<string, Task>, now: number) => Toast[] | void | Promise<Toast[] | void>,
-) {
+): Promise<Record<string, Task>> {
   const run = tasksChain.then(async () => {
-    const [{ value = {} }, now] = await Promise.all([$.state.get(TASKS), $.clock.now()])
-    const tasks = { ...value }
-    const raised = (await change(tasks, now)) ?? []
-    if (JSON.stringify(tasks) !== JSON.stringify(value)) await $.state.set(TASKS, tasks)
-    for (const toast of raised) showToast($, toast)
+    const [read, now] = await Promise.all([$.state.get(TASKS), $.clock.now()])
+    let { value = {}, version } = read
+    for (;;) {
+      const tasks = { ...value }
+      const raised = (await change(tasks, now)) ?? []
+      if (!differs(tasks, value) || (await $.state.set(TASKS, tasks, { ifVersion: version })).isSet) {
+        for (const toast of raised) showToast($, toast)
+        return tasks
+      }
+      // A hook that waited for its call still reads the tasks from before it: a
+      // row that ended since then would come back and run forever. A timer's read is new.
+      const fresh = await new Promise<typeof read>((resolve) => $.clock.after(0, () => resolve($.state.get(TASKS))))
+      ;({ value = {}, version } = fresh)
+    }
   })
   tasksChain = run.catch(() => undefined)
   return run
+}
+
+function workKey($: EngineInterface): KeptValue<Work[]> {
+  return {
+    session: () => $.session.id(),
+    later: (run) => $.clock.after(0, run),
+    read: () => $.state.get(WORK),
+    write: (value, ifVersion) => $.state.set(WORK, value, { ifVersion, lasts: 'transcript' }),
+  }
+}
+
+// With no kept value, reads the work from the messages: a session from before
+// ctui kept it, or a rewind to before the first subagent.
+async function refillWork($: EngineInterface) {
+  const [{ value }, session] = await Promise.all([$.state.get(WORK), $.session.id()])
+  if (value) return
+  const replayed = await replaySession($)
+  await keep(workKey($), session, (held) => held ?? workFrom(replayed))
+}
+
+// Adds work that started to the kept list. `startedIn` is the session's id from
+// before the start.
+async function keepWork($: EngineInterface, startedIn: string | undefined, tasks: readonly Task[]) {
+  await refillWork($)
+  await keep(workKey($), startedIn, (held) => held && addWork(held, tasks))
+}
+
+// Brings the kept list up to date with the tasks, also after a rewind to
+// between a start and its end. Then it reads the end of each subagent that no
+// task holds from its messages: one that ended with Claude Code, or in another
+// session. `listed` are the subagents that the list names, which can still run.
+async function refreshWork($: EngineInterface, session: string | undefined, tasks: Record<string, Task>, listed: ReadonlySet<string>) {
+  if (endsRunning) return
+  endsRunning = true
+  try {
+    await refillWork($)
+    await keep(workKey($), session, (held) => held && withEnds(held, tasks))
+    const { value: work = [] } = await $.state.get(WORK)
+    for (const { id, kind, end } of work) {
+      if (kind !== 'agent' || end || tasks[id] || carry?.[id] || listed.has(id) || lostEnds.has(id)) continue
+      const messages = await $.session.messages({ agentId: id }).catch(() => undefined)
+      if (!messages || 'deny' in messages) lostEnds.add(id)
+      else await keep(workKey($), session, (held) => held?.map((entry) => (entry.id === id && !entry.end ? { ...entry, end: endFrom(messages) } : entry)))
+    }
+  } finally {
+    endsRunning = false
+  }
 }
 
 // One toast at most every TOAST_GAP_MS, in the order of `takeNext`.
@@ -767,36 +826,29 @@ async function refreshAgents($: EngineInterface) {
   if (agentsRunning) return
   agentsRunning = true
   try {
+    const session = await $.session.id().catch(() => undefined)
     const readAt = await $.clock.now()
     const carried = carry
     const read = { agents: (await $.agent.list()).filter((agent) => agent.type !== 'teammate'), readAt }
-    await updateTasks($, (tasks, now) => {
-      if (carried && carried === carry) {
-        carry = undefined
-        mergeCarry(tasks, carried, read)
-      }
+    let merged: Task[] = []
+    const tasks = await updateTasks($, (tasks, now) => {
+      merged = carried && carried === carry ? mergeCarry(tasks, carried, read) : []
       return applyAgentList(tasks, read, now)
     })
+    if (carried === carry) carry = undefined
+    // Carried work ends in this session, so its list takes it.
+    if (merged.length) void keepMerged($, merged).catch(() => undefined)
+    // The time of each running row moves with `now`.
+    if (needs.has('now') && Object.values(tasks).some(({ status }) => status === 'running')) await $.state.set(NOW, await $.clock.now())
+    void refreshWork($, session, tasks, new Set(read.agents.map(({ id }) => id))).catch(() => undefined)
   } finally {
     agentsRunning = false
   }
 }
 
-// The tick's share: drops rows ended ENDED_MS ago, and moves `now` while a row
-// shows.
-async function tickTasks($: EngineInterface, timers: boolean) {
-  let shown = false
-  await updateTasks($, (tasks, now) => {
-    dropEnded(tasks, now)
-    shown = Object.keys(tasks).length > 0
-  })
-  if (timers && shown) await $.state.set(NOW, await $.clock.now())
-}
-
-// The tick's agent refresh, then its task share.
-async function refreshAgentsAndTasks($: EngineInterface, timers: boolean) {
-  await refreshAgents($)
-  await tickTasks($, timers)
+// The session's id from after the merge: before it, the id can still be the old one.
+async function keepMerged($: EngineInterface, merged: readonly Task[]) {
+  await keepWork($, await $.session.id(), merged)
 }
 
 // Applies a task's notification to its row. After /clear or /resume the row
@@ -1346,7 +1398,7 @@ export const register: Register = (on, given) => {
       if (needs.has('skills')) void refreshSkills($).catch(() => undefined)
       if (needs.has('now')) void setNow($).catch(() => undefined)
       if (inherit) void refreshGlass($).catch(() => undefined)
-      if (tracking) void refreshAgentsAndTasks($, needs.has('now')).catch(() => undefined)
+      if (tracking) void refreshAgents($).catch(() => undefined)
     })
     return next(e)
   })
@@ -1473,10 +1525,11 @@ export const register: Register = (on, given) => {
   // sidebar", "Task ends come from notifications and the agent list" and "A
   // Workflow run is one task row; teammates stay hidden". Every task hook observes only.
   on('agent.spawn', async ($, e, next) => {
+    const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
     if (tracking && done.agentId && !e.isTeammate && !e.workflow) {
       const id = done.agentId
-      await updateTasks($, (tasks, now) => {
+      const tasks = await updateTasks($, (tasks, now) => {
         const task: Task = {
           id,
           kind: 'agent',
@@ -1490,6 +1543,7 @@ export const register: Register = (on, given) => {
         tasks[id] = task
         return [{ event: 'started', task }]
       })
+      if (tasks[id]) void keepWork($, session, [tasks[id]]).catch(() => undefined)
     }
     return done
   })
@@ -1507,24 +1561,32 @@ export const register: Register = (on, given) => {
   })
 
   // A background shell: from the main loop, a held agent, or an agent of a
-  // running Workflow run (nested quietly under the run whose transcripts hold it).
+  // running Workflow run (with no toast, under the run whose transcripts hold it).
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const done = await next(e)
-    const id = done.isError ? undefined : done.result?.backgroundTaskId
+    const { backgroundTaskId: id, backgroundOutputPath: outputPath } = (done.isError ? undefined : done.result) ?? {}
     if (!tracking || !id) return done
     const agentId = e.agentId
     await updateTasks($, async (tasks, now) => {
-      const label = firstLine(e.command)
-      const shell: Task = { id, kind: 'shell', type: 'shell', label, status: 'running', startedAt: now }
-      if (!agentId || tasks[agentId]) {
-        tasks[id] = { ...shell, ...(agentId && { parent: agentId }) }
+      const shell: Task = {
+        id,
+        kind: 'shell',
+        type: 'shell',
+        label: e.command.trim(),
+        ...(outputPath && { outputPath }),
+        status: 'running',
+        startedAt: now,
+      }
+      const starter = agentId ? tasks[agentId] : undefined
+      if (!agentId || starter) {
+        tasks[id] = { ...shell, ...(starter && { parent: starter.id, owner: starter.type }) }
         return [{ event: 'started', task: shell }]
       }
       for (const run of Object.values(tasks)) {
         if (run.kind !== 'workflow' || run.status !== 'running' || !run.transcriptDir) continue
         const found = await $.fs.stat(`${run.transcriptDir}/agent-${agentId}.jsonl`).catch(() => undefined)
         if (found) {
-          tasks[id] = { ...shell, parent: run.id }
+          tasks[id] = { ...shell, parent: run.id, owner: run.type }
           return
         }
       }
@@ -1533,11 +1595,12 @@ export const register: Register = (on, given) => {
   })
 
   on('tool.call', { tool: 'Workflow' }, async ($, e, next) => {
+    const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
     const result = done.isError ? undefined : done.result
     if (tracking && result?.taskId) {
       const id = result.taskId
-      await updateTasks($, (tasks, now) => {
+      const tasks = await updateTasks($, (tasks, now) => {
         const task: Task = {
           id,
           kind: 'workflow',
@@ -1550,6 +1613,7 @@ export const register: Register = (on, given) => {
         tasks[id] = task
         return [{ event: 'started', task }]
       })
+      if (tasks[id]) void keepWork($, session, [tasks[id]]).catch(() => undefined)
     }
     return done
   })
@@ -1618,6 +1682,7 @@ export const register: Register = (on, given) => {
   on('session.end', async ($, e, next) => {
     stopEstimates()
     toasts = toasts.filter(isNotice)
+    lostEnds.clear()
     if (e.reason === 'clear' || e.reason === 'resume') skillCalls = []
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
     if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
@@ -1703,7 +1768,7 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcp, todo, usedSkills, versions, tasks, glass, rowBackground] = await Promise.all([
+    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcp, todo, usedSkills, versions, tasks, work, glass, rowBackground] = await Promise.all([
       $.state.get(FOLDED),
       $.state.get(OPEN),
       $.state.get(SCROLL),
@@ -1719,6 +1784,7 @@ export const register: Register = (on, given) => {
       $.state.get(USED_SKILLS),
       $.state.get(VERSIONS),
       $.state.get(TASKS),
+      $.state.get(WORK),
       $.state.get(GLASS),
       $.state.get(ROW_BACKGROUND),
     ])
@@ -1745,6 +1811,7 @@ export const register: Register = (on, given) => {
         skills: skillList(usedSkills.value ?? [], skillCalls.map((call) => loadOf(call, call.state)), catalog),
         versions: versions.value,
         tasks: tasks.value,
+        ended: endedWork(withEnds(work.value ?? [], tasks.value ?? {})),
       },
       config,
       rowBackground: (inherit && rowBackground.value) || 'userMessageBackgroundHover',

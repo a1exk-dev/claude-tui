@@ -116,25 +116,27 @@ export function closedList(
   ]
 }
 
-// The entry of one row of a list: the row, and its text while that is open.
+// The entry of one row of a list: the row, the one under it, and its text while that is open.
 export function entryOf(draw: SectionDraw, list: string, row: CtuiRow): BodyRow[] {
   const { ui, section, width, colors: c } = draw
   const props = {
+    ...(row.level && { lead: { text: `${'  '.repeat(row.level - 1)}└ `, color: c.faint } }),
     ...(row.mark && { mark: markOf(row.mark, c) }),
     name: runsOf(row.name, 'main', c),
     detail: runsOf(row.detail, 'muted', c),
   }
-  if (!row.text) return [{ node: ui.row(itemKey(section, `at:${list}/${row.id}`), width, props) }]
+  const below = ({ text, color }: TextRun): BodyRow => ({
+    node: (
+      <ui.Box paddingLeft={MARK_COLUMNS}>
+        <ui.Text color={color} wrap="truncate-end">
+          {text}
+        </ui.Text>
+      </ui.Box>
+    ),
+  })
+  const under = row.under === undefined ? [] : [below(runOf(row.under, 'muted', c))]
+  if (!row.text) return [{ node: ui.row(itemKey(section, `at:${list}/${row.id}`), width, props) }, ...under]
   const item = `text:${row.id}`
   const lines = draw.open.includes(item) ? wrapped(row.text, width - MARK_COLUMNS) : []
-  return [
-    clickRow(draw, item, props),
-    ...lines.map((line) => ({
-      node: (
-        <ui.Box paddingLeft={MARK_COLUMNS}>
-          <ui.Text color={c.muted}>{line}</ui.Text>
-        </ui.Box>
-      ),
-    })),
-  ]
+  return [clickRow(draw, item, props), ...under, ...lines.map((line) => below({ text: line, color: c.muted }))]
 }

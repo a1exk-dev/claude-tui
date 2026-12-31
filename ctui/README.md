@@ -21,7 +21,7 @@ The sidebar docks only in fullscreen: set `"tui": "fullscreen"` in `settings.jso
 
 **Follow a multi-step job in the todo section.** Ask for several things at once, such as "rename a.txt to notes.txt, then create a README.md, then tell me how many lines each file has". With **Task tools** on (the default), Claude makes one task per outcome first, and the todo section lists them: a spinner on the one in progress, a check on each one done.
 
-**Watch background work.** Ask Claude to run something in the background, such as "run `npm test` in the background", or to start a background subagent. A toast says it started (`Shell started: npm test`), a row under Agents & shells shows it running with its elapsed time, and a second toast says when it is done or failed. Several that start together share one toast, such as `4 subagents started: Review the tests, …`, and one that you or Claude stops gives none.
+**Watch background work.** Ask Claude to run something in the background, such as "run `npm test` in the background", or to start a background subagent. A toast says it started (`Shell started: npm test`), a row under Agents & shells shows it running with its elapsed time, and a second toast says when it is done or failed. An ended subagent moves to a list below, such as `5 ended · 1 failed`: click it to see how each one ended, and why one failed. Several that start together share one toast, such as `4 subagents started: Review the tests, …`, and one that you or Claude stops gives none.
 
 **Switch the sidebar's theme.** Type `/ctui`, choose **Themes**, type part of a name to narrow the list, and press Enter on a theme. The sidebar takes its colors at once, and every new session keeps it.
 
@@ -98,7 +98,7 @@ What ctui stores, and for how long:
 - **Sidebar and menu state**: the folds and lists you click in a session, scroll, what each other section lists, the turn footers' mode and model, and where you are in the `/ctui` menu. Claude Code holds these for the session only, ctui writes none of them to disk, and `/clear` empties them.
 - **The last reply's token counts**, for the context section: how many tokens came from the cache, how many were new and how many the reply had, or that a compaction came after it. ctui keeps them with the conversation, also while the section is off, so that `/resume`, `/branch` and a rewind bring them back. Claude Code writes them into the session's transcript file under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`), where Claude can read them with its tools, and deletes them with that file. A session after `/clear` starts without them.
 - **The skills the session loaded**, for the skills section: each skill's name and source, the time of its first load, whether it failed, and the type of the subagent that loaded it. ctui keeps them with the conversation in the same way, in the session's transcript file, also while the section is off. A session after `/clear` starts without them.
-
+- **The subagents and Workflow runs the session started**, for the agents-and-shells section: each one's id, type and description, how and when it ended, how long it ran, and the short reason of a failure. ctui keeps the last 300 with the conversation in the same way, in the session's transcript file, while the section or its toasts are on. A session after `/clear` starts with only those that still run.
 - **The speed of the last 30 turns**, for the speed section: for the last turn its id, the time of its last request, the time to its first token, how fast the model read the prompt, and how many tokens it wrote in how much time; for each turn before it, one number, its tokens per second. ctui keeps them with the conversation in the same way and in the same file as the token counts, also while the section is off. While a turn runs, ctui also holds an estimate for the session only.
 
 What ctui reads:
@@ -108,7 +108,7 @@ What ctui reads:
 - Your Claude Code settings, for which project MCP servers you approved and the model's effort, and the managed settings, for the names of managed MCP servers.
 - With the `inherit` theme and a custom Claude Code theme, that theme's file from `~/.claude/themes/`, to tint the sidebar and its row below the pointer.
 - In a git repository, the `.git` file of the working tree, which says whether it is a linked worktree. ctui looks for it from the working directory up.
-- The session's messages: to fill the skills section of a session for which ctui kept no skills, with the messages of its subagents, and, on a model with TodoWrite instead of the Task tools, to fill the todo section. ctui keeps only the names of the skills and commands used, whether a load failed, the type of the subagent that loaded a skill, whether each skill's folder is yours or the project's, and the last TodoWrite call's list.
+- The session's messages: to fill the skills section of a session for which ctui kept no skills, with the messages of its subagents, to fill the list of ended subagents and Workflow runs in the same case, and, on a model with TodoWrite instead of the Task tools, to fill the todo section. For a subagent whose end ctui did not see, ctui reads its messages to find whether it answered. ctui keeps only the data named above for the subagents and Workflow runs, the names of the skills and commands used, whether a load failed, the type of the subagent that loaded a skill, whether each skill's folder is yours or the project's, and the last TodoWrite call's list.
 - Claude Code's list of skills and commands, with their sources and descriptions, for the skills section, again after each turn. ctui holds it in memory only.
 - This month's transcripts' cost lines, only while **Limits cost** is on, through the `grep` under [What ctui watches](#what-ctui-watches).
 
@@ -147,9 +147,9 @@ These hooks change what Claude Code draws or does:
 
 These hooks read their event and pass it on unchanged:
 
-- A background Bash call's result: its command's first line, which shows in its toasts and under Agents & shells.
+- A background Bash call's result: its command, which shows in its toasts and under Agents & shells, and the path of its output file. ctui does not read that file.
 - A Workflow call's result: the run's id, name and `transcriptDir`, where ctui checks which run a background shell's agent belongs to. It looks only for that agent's transcript file, and reads none.
-- Task notifications (`prompt.submit` and `session.append`): their text is parsed for the task's id, status and summary, to end its row and raise its toast, which names the task and its time or its failure reason. Only tasks ctui already shows are matched.
+- Task notifications (`prompt.submit` and `session.append`): their text is parsed for the task's id, status, summary and run time, to end its row and raise its toast, which names the task and its time or its failure reason. Only tasks ctui already shows are matched.
 - A subagent's start and failure (`agent.spawn`, `StopFailure`): its type, description and error word. A `TaskStop` or `TodoWrite` result: the task's id, or the list.
 - A call of the Skill tool: the skill's name, which subagent made the call, and whether it failed. ctui then looks up the type of that subagent.
 - An invoked skill or command: its name, its source, and the folder line its text opens with.

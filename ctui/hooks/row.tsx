@@ -7,6 +7,7 @@ export type TextRun = { text: string; color: string }
 
 // `background` is that of the row below the pointer: only a row with a click has one.
 export type RowProps = {
+  lead?: TextRun // before the mark, in front of a nested row
   mark?: { glyph: string; color: string } | SpinnerProps
   name: TextRun[]
   detail: TextRun[]
@@ -15,10 +16,10 @@ export type RowProps = {
 
 const GAP = '  ' // after a mark, and between two details
 
-// A row of a list: its mark, still or moving, its name, which gets shorter in a
+// A row of a list: its lead, its mark, still or moving, its name, which gets shorter in a
 // narrow row, and its details at the right. A left click on any cell of a row
 // with a click posts to the hooks module, which answers it at `ui.message`.
-const Row: ClientModule<RowProps, Motion> = ({ mark, name, detail, background }, surface) => {
+const Row: ClientModule<RowProps, Motion> = ({ lead, mark, name, detail, background }, surface) => {
   surface.onPointer((e) => {
     if (background && e.type === 'down' && e.button === 'left') surface.post(null)
   })
@@ -29,6 +30,7 @@ const Row: ClientModule<RowProps, Motion> = ({ mark, name, detail, background },
     <Box key="row" width="100%" columnGap={1} {...(background && { hover: { backgroundColor: background } })}>
       <Box flexGrow={1} flexShrink={1} minWidth={0}>
         <Text wrap="truncate-end">
+          {lead && run(lead)}
           {mark && [run({ text: glyphOf(surface, mark, frame), color: mark.color }), GAP]}
           {name.map(run)}
         </Text>

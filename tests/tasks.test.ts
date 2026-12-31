@@ -78,6 +78,7 @@ test('parseTaskNotification reads a completed shell and agent', () => {
     id: 'ab89930ac3538a164',
     status: 'completed',
     summary: 'Agent "ok probe" finished',
+    durationMs: 971,
   })
 })
 
@@ -106,7 +107,7 @@ test('failure reasons from a notification: the API error to its first period, or
   const reason = (text: string) => notificationReason(parseTaskNotification(text)!)
   expect(reason(AGENT_FAILED)).toBe("There's an issue with the selected model (claude-haiku-9-9-20990101)")
   expect(reason(SHELL_FAILED)).toBe('exit code 3')
-  expect(notificationReason({ id: 'a', status: 'failed' })).toBeUndefined()
+  expect(notificationReason({})).toBeUndefined()
 })
 
 const task = (fields: Partial<Task>): Task => ({

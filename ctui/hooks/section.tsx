@@ -66,6 +66,8 @@ function nodesOf(block: Exclude<CtuiBlock, { type: 'list' | 'closed-list' }>, { 
   switch (block.type) {
     case 'text':
       return wrapped(block.text, width).map((text) => <Text color={c.muted}>{text}</Text>)
+    case 'blank':
+      return [<Box />]
     case 'bar':
       return barRows(block, ui, width, c)
     case 'value':
