@@ -1720,4 +1720,9 @@ export const register: Register = (on, options) => {
     })
     return { deny: 'Back one level in the ctui menu' }
   })
+
+  on('engine.create', async ($, e, next) => ({
+    ...(await next(e)),
+    ctui: { sections: async () => [], action: async () => undefined },
+  }))
 }
