@@ -36,7 +36,7 @@ export function closeItems(open: OpenItems, section: string): OpenItems {
 
 // The key of a row's `Client`, whose click arrives with it at `ui.message`. The
 // id of a section holds no `/` and no `#`. `line` tells the rows of one item apart.
-export const itemKey = (section: string, item: string, line?: number) => `row-${section}${line === undefined ? '' : `#${line}`}/${item}`
+export const itemKey = (section: string, item: string, line?: number) => `row-${section}${line === undefined ? '' : '#' + line}/${item}`
 export function itemOfKey(key: string): { section: string; item: string } | undefined {
   const [, section, item] = /^row-([^/#]+)(?:#\d+)?\/(.+)$/s.exec(key) ?? []
   return section !== undefined && item !== undefined ? { section, item } : undefined

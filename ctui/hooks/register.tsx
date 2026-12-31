@@ -844,11 +844,11 @@ async function drainToasts($: EngineInterface) {
       const gap = lastToast + TOAST_GAP_MS - (await $.clock.now())
       const wait = toasts.every(isStart) ? Math.max(gap, START_MERGE_MS) : gap
       if (wait > 0) await $.clock.sleep(wait)
-      const next = takeNext(toasts)
-      if (!next) break
-      toasts = next.rest
+      const taken = takeNext(toasts)
+      if (!taken) break
+      toasts = taken.rest
       lastToast = await $.clock.now()
-      await $.ui.toast(next.text)
+      await $.ui.toast(taken.text)
     }
   } finally {
     toasting = false
@@ -1233,10 +1233,10 @@ async function act($: EngineInterface, key: string, part: Part) {
   if ('ask' in action) return setMenu($, { ...menu, asking: true })
   if ('open' in action) {
     const picks = menu.level === 'top' ? { ...menu.picks, top: key } : menu.picks
-    const next: Menu = { level: action.open, filter: '', picks, ...(action.plugin && { focus: action.plugin }) }
-    await setMenu($, next)
+    const opened: Menu = { level: action.open, filter: '', picks, ...(action.plugin && { focus: action.plugin }) }
+    await setMenu($, opened)
     // The ring keeps its place from the level above: start it on the first stop.
-    const first = stopsOf(next, levelRows(next, facts))[0]
+    const first = stopsOf(opened, levelRows(opened, facts))[0]
     if (first) focusLater($, first)
     return
   }
