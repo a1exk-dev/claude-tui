@@ -139,7 +139,6 @@ let enabled: readonly (SectionPlugin | DrawnPlugin)[] = [] // in the saved order
 let external: readonly CtuiSection[] = [] // the sections of External Sidebar plugins, as last answered
 let externalRunning = false
 let needs = new Set<keyof SidebarData>()
-let tracking = false // tasks feed the Sidebar section and the toasts
 let inherit = true
 let look: ReturnType<typeof themeLook> | undefined // read once per Theme
 let tick: { cancel: () => void } | undefined
@@ -188,6 +187,8 @@ let toasts: Toast[] = []
 let toasting = false
 let lastToast = -Infinity
 let agentsRunning = false
+// The tasks' toasts came on: an end that the next list read finds can be from before that.
+let hasOldEnds = false
 let endsRunning = false
 const lostEnds = new Set<string>() // subagents of this session whose messages Claude Code refused
 // The subagents whose messages ctui asked for, and whether Claude Code gave them.
@@ -871,14 +872,22 @@ async function drainToasts($: EngineInterface) {
   }
 }
 
+const holdsTasks = async ($: EngineInterface) => Object.keys((await $.state.get(TASKS)).value ?? {}).length > 0
+
 // Agent status from the list, which has no change event. The first list read
 // in a new session decides the rows carried into it, so the carry is taken
 // before the read: a read the session changed under leaves it to the next
-// tick, as a failed read does.
+// tick, as a failed read does. With the section off, it reads only for work
+// that ctui holds, so that each end has its time.
 async function refreshAgents($: EngineInterface) {
   if (agentsRunning) return
   agentsRunning = true
   try {
+    if (!needs.has('tasks') && !carry && !(await holdsTasks($))) {
+      hasOldEnds = false
+      return
+    }
+    const hadOldEnds = hasOldEnds
     const session = await $.session.id().catch(() => undefined)
     const readAt = await $.clock.now()
     const carried = carry
@@ -886,8 +895,11 @@ async function refreshAgents($: EngineInterface) {
     let merged: Task[] = []
     const tasks = await updateTasks($, (tasks, now) => {
       merged = carried && carried === carry ? mergeCarry(tasks, carried, read) : []
-      return applyAgentList(tasks, read, now)
+      const raised = applyAgentList(tasks, read, now)
+      return hasOldEnds ? [] : raised
     })
+    // Toasts that came on during this read leave the next one quiet too.
+    if (hadOldEnds) hasOldEnds = false
     if (carried === carry) carry = undefined
     // Carried work ends in this session, so its list takes it.
     if (merged.length) void keepMerged($, merged).catch(() => undefined)
@@ -1539,14 +1551,14 @@ async function toastProblems($: EngineInterface, problems: readonly Problem[]) {
 
 // Puts `values`, what the store holds, in force over `/config`'s, with no reload.
 function use(values: Saved, themes?: readonly string[]) {
-  const { theme } = config
+  const { theme, agents } = config
   saved = values
   config = readConfig(options, saved, themes, external)
   enabled = [...plugins, ...external.map(externalPlugin)]
     .filter((plugin) => sectionConfig(config, plugin.id).enable)
     .sort((a, b) => config.order.indexOf(a.id) - config.order.indexOf(b.id))
   needs = new Set(enabled.flatMap((plugin) => plugin.needs))
-  tracking = needs.has('tasks') || config.agents.toasts
+  if (config.agents.toasts && !agents.toasts) hasOldEnds = true
   // Turned off, the tasks' toasts that wait go too.
   if (!config.agents.toasts) toasts = toasts.filter(isNotice)
   inherit = config.theme === 'inherit'
@@ -1648,6 +1660,8 @@ export const register: Register = (on, given) => {
     clicks = { ...clicks, ...(await $.state.get(FOLDED).catch(() => undefined))?.value }
     await readStore($).catch(() => undefined)
     await load($)
+    // `/config` turns the toasts on with a reload, which keeps the tasks and not this module's state.
+    hasOldEnds = await holdsTasks($).catch(() => false)
     let ticks = 0
     tick?.cancel()
     tick = $.clock.every(1000, () => {
@@ -1664,7 +1678,7 @@ export const register: Register = (on, given) => {
       if (needs.has('skills')) void refreshSkills($).catch(() => undefined)
       if (needs.has('now')) void setNow($).catch(() => undefined)
       if (inherit) void refreshGlass($).catch(() => undefined)
-      if (tracking) void refreshAgents($).catch(() => undefined)
+      void refreshAgents($).catch(() => undefined)
     })
     return next(e)
   })
@@ -1784,7 +1798,7 @@ export const register: Register = (on, given) => {
     // Refused, the subagent runs and shows, but is absent from the ended list.
     const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
-    if (tracking && done.agentId && !e.isTeammate && !e.workflow) {
+    if (done.agentId && !e.isTeammate && !e.workflow) {
       const id = done.agentId
       const tasks = await updateTasks($, (tasks, now) => {
         const task: Task = {
@@ -1808,10 +1822,10 @@ export const register: Register = (on, given) => {
   // An agent dead on an API error: StopFailure comes before the list says `failed`.
   on('classic.StopFailure', async ($, e, next) => {
     const id = e.agent_id
-    if (tracking && id) {
+    if (id) {
       await updateTasks($, (tasks) => {
         const task = tasks[id]
-        if (task?.kind === 'agent') tasks[id] = { ...task, reason: failureReason(e.error) }
+        if (task?.kind === 'agent') tasks[id] = { ...task, reason: failureReason(e.error), isFailureQuiet: !config.agents.toasts }
       })
     }
     return next(e)
@@ -1822,7 +1836,7 @@ export const register: Register = (on, given) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const done = await next(e)
     const { backgroundTaskId: id, backgroundOutputPath: outputPath } = (done.isError ? undefined : done.result) ?? {}
-    if (!tracking || !id) return done
+    if (!id) return done
     const agentId = e.agentId
     await updateTasks($, async (tasks, now) => {
       const shell: Task = {
@@ -1856,7 +1870,7 @@ export const register: Register = (on, given) => {
     const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
     const result = done.isError ? undefined : done.result
-    if (tracking && result?.taskId) {
+    if (result?.taskId) {
       const id = result.taskId
       const tasks = await updateTasks($, (tasks, now) => {
         const task: Task = {
@@ -1880,7 +1894,7 @@ export const register: Register = (on, given) => {
   on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
     const done = await next(e)
     const id = done.isError ? undefined : done.result?.task_id
-    if (tracking && id) {
+    if (id) {
       void endViewed($, id, { state: 'killed' }).catch(() => undefined)
       await updateTasks($, (tasks, now) => {
         const task = tasks[id]
@@ -1891,13 +1905,13 @@ export const register: Register = (on, given) => {
   })
 
   on('prompt.submit', { origin: { kind: 'task-notification' } }, async ($, e, next) => {
-    if (tracking) await onNotification($, e.text)
+    await onNotification($, e.text)
     return next(e)
   })
 
   // A /tasks kill's notification is delivered only as this row, with the next prompt.
   on('session.append', { door: 'delivery', message: { name: 'queued_command' } }, async ($, e, next) => {
-    if (tracking) await onNotification($, textOf(e.message.content))
+    await onNotification($, textOf(e.message.content))
     return next(e)
   })
 
@@ -1908,7 +1922,7 @@ export const register: Register = (on, given) => {
   // `completed` counts there. A main-loop shell always sends the `prompt.submit`.
   on('session.append', { door: 'prompt', origin: { kind: 'task-notification' } }, async ($, e, next) => {
     // Refused, the end is lost: a shell or a Workflow run then shows as running for good.
-    if (tracking) await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
+    await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
     return next(e)
   })
 
@@ -1916,7 +1930,7 @@ export const register: Register = (on, given) => {
   // notification at once, and delivers it only after the call.
   on('session.append', { door: 'queue', origin: { kind: 'engine' } }, async ($, e, next) => {
     // Refused, the row ends when the notification arrives.
-    if (tracking) await onNotification($, textOf(e.message.content), { isQueued: true }).catch(() => undefined)
+    await onNotification($, textOf(e.message.content), { isQueued: true }).catch(() => undefined)
     return next(e)
   })
 
@@ -1955,12 +1969,10 @@ export const register: Register = (on, given) => {
     skillCalls = []
     mcpCalls = []
     effortCarry = (await $.state.get(EFFORT)).value
-    if (tracking) {
-      const { value = {} } = await $.state.get(TASKS)
-      // Rows no list read has decided yet carry on, less any a notification ended.
-      const held = Object.entries({ ...carry, ...value })
-      carry = Object.fromEntries(held.filter(([, task]) => task.status === 'running'))
-    }
+    const { value = {} } = await $.state.get(TASKS)
+    // Rows no list read has decided yet carry on, less any a notification ended.
+    const held = Object.entries({ ...carry, ...value })
+    carry = Object.fromEntries(held.filter(([, task]) => task.status === 'running'))
     return next(e)
   })
 
@@ -2246,7 +2258,7 @@ export const register: Register = (on, given) => {
         lastTurn = { turn, at: await $.clock.now() }
         await addTurn($, turn)
       }
-    } else if (tracking) {
+    } else {
       const id = e.agentId
       // Refused, the mark is lost: an interrupted or refused agent can then show as done.
       await updateTasks($, (tasks, now) => markTurn(tasks, id, e.reason, now)).catch(() => undefined)

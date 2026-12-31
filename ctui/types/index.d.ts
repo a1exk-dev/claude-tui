@@ -108,6 +108,7 @@ export type Task = {
   listed?: string // agent only: the status $.agent.list() last gave, absent once it stops naming the agent
   provenAt?: number // agent only: when a list read or a turn.complete first proved the list held it
   aborted?: boolean // agent only: its last turn was aborted
+  isFailureQuiet?: boolean // agent only: `reason` came while the toasts were off
 }
 
 // A subagent or a Workflow run that the conversation started. `end` is unset
