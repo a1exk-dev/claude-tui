@@ -443,7 +443,9 @@ async function listTranscripts($: EngineInterface, since: number, current: strin
 // The ended sessions' cost this month (#147): each transcript's last
 // `cost-state`, cached per session in `$.store` so unchanged transcripts aren't
 // read again and totals outlive the 30-day transcript sweep. A failed scan
-// keeps the cached totals; the next one retries.
+// keeps the cached totals; the next one retries. The total is set before the
+// store writes, which take about 1 ms each (#562): a total not stored, after a
+// failed write or an early exit, is read from its transcript again.
 async function scanMonth($: EngineInterface) {
   if (monthRunning) return
   monthRunning = true
@@ -454,6 +456,7 @@ async function scanMonth($: EngineInterface) {
     const prefix = costKey(month, '')
     const keys = await $.store.keys()
     const cached: Record<string, Cached> = {}
+    const read: Record<string, Cached> = {}
     for (const key of keys) {
       if (key.startsWith(prefix)) cached[key.slice(prefix.length)] = (await $.store.get(key)) as Cached
       // Earlier months' totals go.
@@ -467,20 +470,17 @@ async function scanMonth($: EngineInterface) {
         // 1 is no line found.
         if (exitCode > 1 || isStdoutTruncated) throw new Error(`grep exited ${exitCode}`)
         const costs = lastCosts(stdout)
-        for (const { session, mtimeMs, size } of stale) {
-          const entry = { usd: costs[session] ?? 0, mtimeMs, size }
-          await $.store.set(costKey(month, session), entry)
-          cached[session] = entry
-        }
+        for (const { session, mtimeMs, size } of stale) read[session] = { usd: costs[session] ?? 0, mtimeMs, size }
       }
     } catch {
       // Failed: the cached totals stand until the next scan.
     }
-    const total = { month, session: current, usd: monthTotal(cached, current) }
+    const total = { month, session: current, usd: monthTotal({ ...cached, ...read }, current) }
     const { value } = await $.state.get(MONTH)
     if (differs(value, total)) await $.state.set(MONTH, total)
+    for (const [session, entry] of Object.entries(read)) await $.store.set(costKey(month, session), entry)
   } catch {
-    // The store can't be read: the last total stands.
+    // The store can't be read or written: the last total stands.
   } finally {
     monthRunning = false
   }
