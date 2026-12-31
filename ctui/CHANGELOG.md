@@ -2,7 +2,7 @@
 
 ## [2.0.0] - 2026-12-31
 
-_This release needs Claude Code 2.1.346 or later: Claude Code 2.1.323 to 2.1.345 keeps ctui 1.0.5, and earlier versions cannot load it._
+_This release needs Claude Code 2.1.346 or later: update Claude Code before you update ctui._
 
 ### Changed
 
