@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Live checks
 
-45 **checks** over 8 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
+46 **checks** over 8 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
 costs — so every resize, `/theme`, `setopt` and fold happens inside its session. You are the **lead**: run the
 gate, spawn one subagent per scenario, merge the rows they return into one report, print its path.
 
@@ -89,11 +89,12 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 | `agents/` | Agents & shells | 3 |
 | `cost/` | Cost | 2 |
 | `views/` | Views of shells and subagents | 3 |
+| `external/` | External Sidebar plugins | 1 |
 
 Write `$RUN/report.md` in this shape and print its path as the last thing you say:
 
 ```markdown
-## ctui live checks — PASS (45/45)
+## ctui live checks — PASS (46/46)
 
 plugin ctui v0.6.0-12-gda270ab
 engine @anthropic-ai/claude-code 2.1.300
@@ -120,7 +121,7 @@ session's. The block carries no turn count: `num_turns` counts only your own tur
 the pass's, so write none.
 
 The heading counts the passes. Under the sections, list each kept config dir as `scenario <name>: <path>` so a
-FAIL's config, transcript and settings are still readable at a named path. All 45 rows appear in every report,
+FAIL's config, transcript and settings are still readable at a named path. All 46 rows appear in every report,
 whatever the run found: one shape, always complete, is what makes it attachable.
 
 ## Driving a scenario
@@ -206,16 +207,19 @@ Seed fresh (no `pluginPanes` entry) and boot at 110×45.
 | `docking/fresh-110-next-session-docks` | `quit`; `sh jq .pluginPanes "$CFG/.claude.json"`; boot the **same** `CFG` again at 110×45 and `grep claude cli:` before any prompt | the persisted `asked` entry, and the footer row at start of the second launch |
 | `menu/reset-after-restart` | before the `quit` above: the menu key, `wait 2`, `enter`, open `MCP` with `key \x1b[B` and `enter`, select `Row limit`, `key \x1b[C` two times, `dump`, the menu key. In the second launch, go to the same row, `dump`, `key r`, `wait 1`, `dump` | `• ‹ 6 ›` in the first launch, and again in the second launch with `• changed, reset: 4 (default)`; after `r`, `‹ 4 ›` with no `•` and no text in the second help row |
 
-## Scenario 3: `dock-columns` — 1 check
+## Scenario 3: `dock-columns` — 2 checks
 
 The engine writes a dragged or keyed dock width into `.claude.json`. Read the key's exact path from the
 operator's own file (`jq '.pluginPanes' ~/.claude.json`) and seed it with `--claude-json` at a width that is
 neither 42 nor 53 (70). When that file has no such key, boot without it, key the dock wider inside the session,
 and read back what the engine wrote into `$CFG/.claude.json`.
 
+Boot this scenario with the stub author plugin as a second plugin: put `-- --plugin-dir <checkout>/.claude/skills/live-checks/harness/fixtures/section-plugin` at the end of the `serve` command, with the absolute path of the checkout. It gives ctui the section `stub.weather`, titled `Weather`, below Agents & shells.
+
 | Check | Drive | `measured` carries |
 |---|---|---|
 | `docking/dock-columns-override` | boot at 150×45, `dumpbg` a body row | the dock's column range under the override, against the 42 the Sidebar asks for at that width |
+| `external/section-docks` | send `wheel 120 20 down` until `grep Open the map` finds its row, `dump`; click `↓ more` of Weather, `dump`; click the `Open the map` row, `watch 5 got open-map`; `grep Weather:` and click that title row, `dump`. A click column lies inside the dock's range of the check above | `Weather:` with `5` at the right, below Agents & shells, its rows `Oslo` to `Bonn` with `dry` at the right, and `↓ more`; then `Kyiv` and `↑ less`; the ms of the toast `got open-map`, which the stub plugin shows; then the folded title with the `checkbox_marked_circle` and `5` |
 
 ## Scenario 4: `themes` — 10 checks
 
