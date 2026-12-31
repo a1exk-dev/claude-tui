@@ -245,6 +245,30 @@ test('after /clear empties $.state, the tick paints the glass again', { options:
   expect(await background()).toBe('#373e42')
 })
 
+// #566: `$.state` outlives a reload, so the new module starts with the old
+// `/theme`'s colors, which these state hooks hold until ctui sets its own.
+test('after a reload, a /theme with no file clears the kept glass and row background', { options: OFF }, async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  claudeHome(on, { theme: 'custom:ctui:everforest', file: '', mtimeMs: 1 })
+  const kept = new Map([['glass', '#373e42'], ['rowBackground', '#4a4e4e']])
+  on('state.get', async ($, e, next) => (kept.has(e.key) ? { value: { value: kept.get(e.key), version: 0 } } : next(e)))
+  on('state.set', async ($, e, next) => {
+    kept.delete(e.key)
+    return next(e)
+  })
+  const drawn = await pane($, 'sidebar')
+  const background = async () => ((await drawn.drawn()) as { props: { backgroundColor?: string } }).props.backgroundColor
+  const rowBackground = async () =>
+    ((await drawn.drawn({ in: 'foldrow-skills' })) as { hover?: { backgroundColor?: string } }).hover?.backgroundColor
+  expect(await background()).toBe('#373e42')
+  expect(await rowBackground()).toBe('#4a4e4e')
+  await $.session.start({ cwd: '/srv/x', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await drawn.redraw()
+  expect(await background()).toBeUndefined()
+  expect(await rowBackground()).toBe('userMessageBackgroundHover')
+})
+
 test('Claude Code keeps its themes in CLAUDE_CONFIG_DIR when that is set', { options: OFF }, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const file = omarchy('#2d353b', '#d3c6aa')
