@@ -182,6 +182,9 @@ run('node', ['--test', 'scripts/cost-fixture.test.ts'])
 // The version a merge into main gets, from its branch name and the v* tags.
 run('node', ['--test', 'scripts/release-version.test.ts'])
 
+// The two tags of a release, in a scratch repo with a stand-in for gh.
+run('node', ['--test', 'scripts/release.test.ts'])
+
 // The changelog entry that the check on pull requests into main reads and release.ts publishes.
 run('node', ['--test', 'scripts/changelog.test.ts'])
 
