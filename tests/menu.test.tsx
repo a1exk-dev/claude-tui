@@ -90,10 +90,10 @@ const start = ($: Engine) => $.session.start({ cwd: '/srv/x', surface: 'terminal
 const run = ($: Engine, args = '') =>
   $.command.run({ command: 'ctui', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 150 } })
 
-const menu = ($: Engine, placement: 'dock' | 'inline' | 'widget' = 'dock', bodyRows = 30) =>
+const menu = ($: Engine, placement: 'dock' | 'inline' | 'widget' = 'dock', bodyRows = 30, surface: 'terminal' = 'terminal') =>
   $.ui.mount({
     plugin: 'ctui',
-    surface: 'terminal',
+    surface,
     component: 'Pane',
     requestId: 'ctui',
     props: {
@@ -107,6 +107,8 @@ const menu = ($: Engine, placement: 'dock' | 'inline' | 'widget' = 'dock', bodyR
   })
 
 type Pane = Awaited<ReturnType<typeof menu>>
+// Typed as the terminal's, for the helpers: `pointer` works only where the surface has a Client.
+const menuOn = ($: Engine, surface: string) => menu($, 'dock', 30, surface as 'terminal')
 // What the row `key` shows, its spaces cut to one.
 const textAt = async (pane: Pane, key: string) =>
   (await pane.findAll({ type: 'Text', in: `item-${key}` })).map(({ text }) => text).join(' ').trim().replace(/\s+/g, ' ')
@@ -900,6 +902,78 @@ test('a refused reset toasts and keeps the saved value', async () => {
   expect(seen.toasts).toEqual(["Can't reset Row limit for mcp: locked"])
   expect(seen.settings).toEqual({ mcp_row_limit: 9 })
 })
+
+// VS Code and mobile have no Client: a Button stands for each row and key.
+for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+  test(`on ${surface}, the menu opens, goes a level down and saves a setting`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = host(on)
+    await start($)
+    await run($)
+    const pane = await menuOn($, surface)
+    const title = async () => (await pane.find({ type: 'Text', text: /^Settings/ }))?.text
+    expect(await title()).toBe('Settings')
+    await pane.press({ key: 'row-plugins' })
+    expect(await title()).toBe('Settings › Plugins')
+    await pane.press({ key: 'plugin-mcp' })
+    expect(await title()).toBe('Settings › Plugins › MCP')
+    await pane.press({ key: 'setting-mcp_row_limit' })
+    await clock.settle()
+    expect(seen.store.settings).toEqual({ mcp_row_limit: 5 })
+  })
+}
+
+for (const surface of ['vscode', 'mobile'] as const) {
+  test(`on ${surface}, Buttons reset, go back, turn off, move and close`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = host(on)
+    await start($)
+    await run($)
+    const pane = await menuOn($, surface)
+    const label = async (key: string) => (await pane.find({ type: 'Button', key }))?.props.label
+    const pressed = async (key: string) => {
+      await pane.press({ key })
+      await clock.settle()
+    }
+    await pressed('row-plugins')
+    await pressed('plugin-context')
+    await pressed('setting-context_start_state')
+    expect(await label('setting-context_start_state')).toBe('› Start state  • folded')
+    await pressed('menu-act-reset')
+    expect(await label('setting-context_start_state')).toBe('› Start state  last')
+    expect(seen.store.settings).toEqual({})
+    await pressed('menu-esc')
+    await pressed('menu-act-toggle')
+    expect(await label('plugin-context')).toBe('› Context  • off · last ›')
+    await pressed('menu-act-down')
+    expect((seen.store.settings as { order: string[] }).order.indexOf('context')).toBe(1)
+    await pressed('menu-esc')
+    expect(seen.closes).toEqual([])
+    await pressed('menu-esc')
+    expect(seen.closes).toEqual(['ctui'])
+  })
+
+  test(`on ${surface}, Limits has its Monthly cost field, and the Themes their filter`, async ($, on) => {
+    const clock = mock.clock(on)
+    mock.env(on, {})
+    const seen = host(on)
+    await start($)
+    await run($)
+    const pane = await menuOn($, surface)
+    await pane.press({ key: 'row-plugins' })
+    await pane.press({ key: 'plugin-limits' })
+    expect(await pane.find({ type: 'Text', text: /Monthly cost/ })).toBeDefined()
+    await pane.input({ key: 'menu-monthly-0', text: '250' })
+    await pane.press({ key: 'menu-esc' })
+    await pane.press({ key: 'menu-esc' })
+    await pane.press({ key: 'row-themes' })
+    await pane.input({ key: 'menu-filter', text: 'ever', kind: 'change' })
+    expect(await themesOf(pane)).toEqual(['everforest'])
+    await pane.press({ key: 'theme-everforest' })
+    await clock.settle()
+    expect(seen.store.settings).toEqual({ limits_cost_monthly: 250, theme: 'everforest' })
+  })
+}
 
 const FAILURES: { change: Change; expected: string }[] = [
   { change: { set: { key: 'mcp_enable', value: false } }, expected: "Can't disable mcp: locked" },
