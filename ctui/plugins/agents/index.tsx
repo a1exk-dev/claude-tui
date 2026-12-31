@@ -1,7 +1,7 @@
 import { formatElapsed } from '../../hooks/format'
 import type { Task } from '../../types'
 import { IN_PROGRESS, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from '../marks'
-import type { SidebarPlugin } from '../plugin'
+import type { DrawnPlugin } from '../plugin'
 
 // An ended row's mark from the Sidebar's shared circle vocabulary
 // (`plugins/marks.tsx`). A row ends `completed`, `failed`,
@@ -33,7 +33,7 @@ const whyOf = (task: Task) =>
 // Running subagents, background shells and Workflow runs as a tree, and ended
 // rows until the tick drops them (MEMORY.md "Agent and shell events go to
 // toasts, the live list goes to the sidebar").
-const plugin: SidebarPlugin = {
+const plugin: DrawnPlugin = {
   id: 'agents',
   title: 'Agents & shells',
   slot: 'section',

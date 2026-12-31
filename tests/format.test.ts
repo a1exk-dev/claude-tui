@@ -1,17 +1,34 @@
 import { expect, test } from 'claude-code/testing'
 
-import { formatElapsed, formatReset, formatDollars, formatTokens, formatUsd, formatWindow, level } from '../hooks/format'
+import { barCells, formatElapsed, formatReset, formatDollars, formatUsd, level, shortNumber } from '../hooks/format'
 
-test('token counts group thousands', () => {
-  expect(formatTokens(0)).toBe('0')
-  expect(formatTokens(18402)).toBe('18,402')
-  expect(formatTokens(1234567)).toBe('1,234,567')
-})
+for (const { count, shown } of [
+  { count: 0, shown: '0' },
+  { count: 940, shown: '940' },
+  { count: 1000, shown: '1k' },
+  { count: 18_402, shown: '18.4k' },
+  { count: 123_600, shown: '124k' },
+  { count: 200_000, shown: '200k' },
+  { count: 999_499, shown: '999k' },
+  { count: 999_500, shown: '1M' },
+  { count: 1_234_567, shown: '1.2M' },
+]) {
+  test(`the count ${count} reads ${shown}`, () => {
+    expect(shortNumber(count)).toBe(shown)
+  })
+}
 
-test('windows read in k or M', () => {
-  expect(formatWindow(200000)).toBe('200k')
-  expect(formatWindow(1000000)).toBe('1M')
-})
+for (const { name, parts, cells } of [
+  { name: 'no part', parts: [], cells: [] },
+  { name: 'parts in proportion', parts: [50, 20, 10], cells: [10, 4, 2] },
+  { name: 'a part too small for a cell gets one', parts: [50, 1, 0], cells: [10, 1, 0] },
+  { name: 'small parts take their cells from the largest one', parts: [98, 0.5, 0.5], cells: [18, 1, 1] },
+  { name: 'parts above the limit fill the bar', parts: [150, 50, 0], cells: [15, 5, 0] },
+]) {
+  test(`a bar of 20 cells for 100: ${name}`, () => {
+    expect(barCells(parts, 100, 20)).toEqual(cells)
+  })
+}
 
 test('cost reads in dollars and cents, or whole dollars, the sign after the digits', () => {
   expect(formatUsd(0.214)).toBe('0.21$')

@@ -1,7 +1,7 @@
 import type { McpRow } from '../../types'
 import type { Role } from '../colors'
 import { IN_PROGRESS, lead, type Mark, MARKS, sweeping, tally } from '../marks'
-import type { SidebarPlugin } from '../plugin'
+import type { DrawnPlugin } from '../plugin'
 
 // Each state's mark from the Sidebar's shared circle vocabulary
 // (`plugins/marks.tsx`) — a filled disc wants you, a ring is steady, a ring
@@ -22,7 +22,7 @@ const STATES: Record<McpRow['state'], State> = {
 const ORDER = Object.keys(STATES) as McpRow['state'][]
 
 // The MCP servers seen with tools this session plus disabled ones, each with its source and state.
-const plugin: SidebarPlugin = {
+const plugin: DrawnPlugin = {
   id: 'mcp',
   title: 'MCP',
   slot: 'section',

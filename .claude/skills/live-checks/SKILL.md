@@ -284,5 +284,5 @@ The fixture is 800 transcripts and 381 MiB, so keep ~400 MB free and run `teardo
 
 | Check | Drive | `measured` carries |
 |---|---|---|
-| `cost/cold-cache-total` | the `grep` above, against the generator's printed total | the `cost` row's total and the printed one |
-| `cost/cold-cache-arrival` | the `watch` above | the ms it reports, passing under 3 s and reported whichever way it goes. The 2026-10-12 baseline on this pin was 1.5 s, of which the grep was 0.4 s |
+| `cost/cold-cache-total` | the `grep` above, against the generator's printed total | the `cost` bar with its percent (`█`, `░`), the total on the row below it, and the printed one |
+| `cost/cold-cache-arrival` | the `watch` above, which finds the row below the bar | the ms it reports, passing under 3 s and reported whichever way it goes. The 2026-10-12 baseline on this pin was 1.5 s, of which the grep was 0.4 s |

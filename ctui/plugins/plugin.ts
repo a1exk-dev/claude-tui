@@ -3,8 +3,9 @@ import type { ElementTable, RenderElement, RenderNode } from 'claude-code'
 import type { SectionConfig } from '../hooks/config'
 import type { FoldRowProps, TallyTerm } from '../hooks/foldrow'
 import type { PressProps } from '../hooks/press'
-import type { GitSnapshot, McpRow, SkillRow, Task, Todo, Usage, Versions } from '../types'
+import type { ContextFill, GitSnapshot, McpRow, SkillRow, Task, Todo, Usage, Versions } from '../types'
 import type { Colors } from './colors'
+import type { CtuiSection } from './section'
 import type { SpinnerProps } from '../hooks/spinner'
 
 export type SidebarId = 'git' | 'context' | 'limits' | 'todo' | 'skills' | 'mcp' | 'agents' | 'versions'
@@ -13,6 +14,7 @@ export type SidebarId = 'git' | 'context' | 'limits' | 'todo' | 'skills' | 'mcp'
 export type SidebarData = {
   git?: GitSnapshot
   usage?: Usage
+  context?: ContextFill
   monthCost?: number // the ended sessions' cost this month, without the live session's
   now?: number
   mcp?: McpRow[]
@@ -40,22 +42,32 @@ export type SidebarUi = Pick<ElementTable<'terminal' | 'desktop'>, 'Box' | 'Text
 // `width` is the row's width in cells. `colors` holds each role's color.
 type Draw<T> = (data: SidebarData, ui: SidebarUi, cfg: SectionConfig, width: number, colors: Colors) => T
 
-// A Sidebar plugin: pure, never receives `$`. register.tsx loads the data
-// each plugin `needs` and passes the element table from `$.ui.resolve(e)`.
+type Plugin = { id: SidebarId; title: string; needs: readonly (keyof SidebarData)[] }
+
+// A section that gives plain data, which `hooks/section.tsx` draws: it gets no
+// elements, colors or width.
+export type DataPlugin = Plugin & {
+  slot: 'section'
+  section: (data: SidebarData, cfg: SectionConfig) => CtuiSection
+}
+
+// A plugin that draws itself: the git header, the versions footer, and each
+// section that did not move to `DataPlugin` yet (`hooks/adapter.ts`).
 // Every color is a role from `colors`: a Text with no color draws in the
 // terminal's foreground, not the theme's.
 // `view` returns one node per row. A `section` gets a header row with a fold
 // button: `count` shows at its right while expanded, `summary` while folded.
 // A `summary` that counts states is a `tally` (`marks.tsx`), whose mark in progress moves.
 // A `list` section is capped at `cap` rows, 4 unless it sets its own.
-export type SidebarPlugin = {
-  id: SidebarId
-  title: string
+export type DrawnPlugin = Plugin & {
   slot: 'header' | 'section' | 'footer'
-  needs: readonly (keyof SidebarData)[]
   list?: true
   cap?: number
   view: Draw<readonly RenderNode[]>
   count?: Draw<RenderNode | undefined>
   summary?: Draw<RenderNode | TallyTerm[] | undefined>
 }
+
+// A Sidebar plugin: pure, never receives `$`. register.tsx loads the data each
+// plugin `needs`.
+export type SidebarPlugin = DataPlugin | DrawnPlugin

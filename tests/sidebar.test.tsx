@@ -401,6 +401,7 @@ const BUSY: SidebarData = {
       { kind: 'spend_limit', percentUsed: 5 },
     ],
   },
+  context: { state: 'current', cache: 62_000, input: 15_600, reply: 4400 },
   now: 0,
   mcp: Array.from({ length: 7 }, (_, i) => ({ server: `s${i}`, label: `server ${i}`, source: 'user', state: 'ok' as const, tools: 3 })),
   todo: { tools: 'task', items: Array.from({ length: 8 }, (_, i) => ({ id: `${i}`, subject: `task ${i}`, status: 'pending' as const })) },
@@ -418,18 +419,18 @@ const BUSY_ORDER = ['git', 'context', 'limits', 'mcp', 'todo', 'agents', 'versio
 const busyPlugins = BUSY_ORDER.map((id) => plugins.find((plugin) => plugin.id === id)!)
 const busy = ($: Engine, on: On, scroll: number) => draw($, on, { plugins: busyPlugins, data: BUSY, bodyRows: 34, scroll })
 
-test("#85's busy data at 34 body rows: 41 section rows overflow 22 free rows", async ($, on) => {
+test("#85's busy data at 34 body rows: 43 section rows overflow 22 free rows", async ($, on) => {
   const top = await busy($, on, 0)
   const window = windowOf(layout(top.tree))
   // A 4-row header (path, blank row, branch, counts) and the 2-row footer
-  // leave 22 free rows, which hold Context, Limits and MCP whole.
-  expect(window.slice(-3)).toEqual(['󰗡  server 2user · 3 tools', '󰗡  server 3user · 3 tools', '▸ 3 more'])
+  // leave 22 free rows, which hold Context and Limits whole, and 3 MCP rows.
+  expect(window.slice(-3)).toEqual(['󰗡  server 0user · 3 tools', '󰗡  server 1user · 3 tools', '󰗡  server 2user · 3 tools'])
   expect(height(window)).toBe(22)
   expect(window.filter((size) => size === B)).toHaveLength(5)
   expect(window.filter((size) => size === R)).toHaveLength(2)
-  // One stop per row: from MCP's third row (stop 12) the rest, 21 rows (Todo's
+  // One stop per row: from MCP's third row (stop 14) the rest, 21 rows (Todo's
   // 8 whole) and the last blank row, fills the 22.
-  expect(top.maxScroll).toBe(12)
+  expect(top.maxScroll).toBe(14)
 })
 
 test("#85's busy data scrolled to the end", async ($, on) => {
