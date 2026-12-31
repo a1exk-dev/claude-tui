@@ -24,7 +24,7 @@ test('each every tick steps to the next frame and wraps after ⠲', async ($, on
         return () => {}
       },
     } as unknown as ClientSurface<number>
-    return <ui.Box>{Spinner({ frames: ['⠴', '⠦', '⠖', '⠲'], ms: 100, color: 'warning' }, surface)}</ui.Box>
+    return <ui.Box>{Spinner({ frames: ['⠴', '⠦', '⠖', '⠲'], still: '⠶', ms: 100, color: 'warning' }, surface)}</ui.Box>
   })
   const pane = await $.ui.mount({
     plugin: 'test',

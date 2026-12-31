@@ -4,14 +4,21 @@ import { type Engine, expect, mock, test } from 'claude-code/testing'
 import { colors } from '../plugins/colors'
 import skills from '../plugins/skills'
 import type { SkillRow } from '../types'
-import { clientsAsTrees } from './clients'
+import { clientsAsTrees, titleRow } from './clients'
 
 // The `skills` Sidebar plugin (#175): its view with sample rows, and
 // scenarios where `skill.prompt` and a resumed transcript fill it through
 // register.tsx's hooks.
 
-// `asterisk_circle_outline`, the rest ring every row leads with (#317).
-const RING = '\u{f1a27}'
+// Each source's icon (`plugins/marks.tsx`).
+const USER = '\u{f0013}'
+const PROJECT = '\u{f0256}'
+const BUILT_IN = '\u{f01a7}'
+const MCP = '\u{f1425}'
+const PLUGIN = '\u{f0a66}'
+const SYNCED = '\u{f0163}'
+const OTHER = '\u{f1a27}'
+const ICONS = new RegExp(`^[${USER}${PROJECT}${BUILT_IN}${MCP}${PLUGIN}${SYNCED}${OTHER}]`, 'u')
 
 const ROWS: SkillRow[] = [
   { name: 'tdd', source: 'user' },
@@ -43,7 +50,7 @@ async function draw($: Engine, on: On, rows: SkillRow[], width = 36) {
   return $.ui.mount({ ...PANE, plugin: 'test', requestId: 'unit' })
 }
 
-// Each skill row's lead ring, name and source: a Box spreading the two halves.
+// Each skill row's icon, name and source: a Box spreading the two halves.
 async function rowsOf(pane: Awaited<ReturnType<typeof draw>>) {
   const boxes = await pane.findAll({ type: 'Box' })
   return Promise.all(
@@ -53,22 +60,22 @@ async function rowsOf(pane: Awaited<ReturnType<typeof draw>>) {
   )
 }
 
-test('rows: the rest ring, the name without its prefix, the source at the right; A–Z, then by source', async ($, on) => {
+test('rows: the source’s icon, the name without its prefix, the source at the right; A–Z, then by source', async ($, on) => {
   const pane = await draw($, on, ROWS)
   expect(await rowsOf(pane)).toEqual([
-    `${RING} artifact-capabilitiesanthropic-skills`,
-    `${RING} git-guardrails-claude-codeuser`,
-    `${RING} reviewcode`,
-    `${RING} reviewpr`,
-    `${RING} tdduser`,
+    `${PLUGIN} artifact-capabilitiesanthropic-skills`,
+    `${USER} git-guardrails-claude-codeuser`,
+    `${PLUGIN} reviewcode`,
+    `${PLUGIN} reviewpr`,
+    `${USER} tdduser`,
   ])
-  // The ring is muted, two spaces lead the name, and the left half truncates
+  // The icon is muted, two spaces lead the name, and the left half truncates
   // while the source's Box holds its room.
-  const ring = await pane.find({ type: 'Text', text: new RegExp(`^${RING}$`, 'u') })
-  const left = await pane.find({ type: 'Text', text: new RegExp(`^${RING} {2}tdd$`, 'u') })
+  const icon = await pane.find({ type: 'Text', text: new RegExp(`^${USER}$`, 'u') })
+  const left = await pane.find({ type: 'Text', text: new RegExp(`^${USER} {2}tdd$`, 'u') })
   const name = await pane.find({ type: 'Text', text: /^tdd$/ })
   const source = await pane.find({ type: 'Text', text: /^anthropic-skills$/ })
-  expect([ring?.props.color, left?.props.wrap, name?.props.color, source?.props.color]).toEqual([
+  expect([icon?.props.color, left?.props.wrap, name?.props.color, source?.props.color]).toEqual([
     'inactive',
     'truncate-end',
     'text',
@@ -77,12 +84,12 @@ test('rows: the rest ring, the name without its prefix, the source at the right;
 })
 
 test('a long name truncates; the source stays whole', async ($, on) => {
-  const pane = await draw($, on, [{ name: 'a-very-long-skill-name-that-does-not-fit', source: 'anthropic-skills' }], 30)
+  const pane = await draw($, on, [{ name: 'anthropic-skills:a-very-long-skill-name-that-does-not-fit', source: 'anthropic-skills' }], 30)
   const source = await pane.find({ type: 'Text', text: /^anthropic-skills$/ })
   expect(source).toBeDefined()
-  // The ring leads even here: the glyph and its two spaces take the row's
+  // The icon leads even here: the glyph and its two spaces take the row's
   // first three columns, and the name gives way instead.
-  expect((await rowsOf(pane))[0]).toBe(`${RING} a-very-long-skill-name-that-does-not-fitanthropic-skills`)
+  expect((await rowsOf(pane))[0]).toBe(`${PLUGIN} a-very-long-skill-name-that-does-not-fitanthropic-skills`)
   // The source sits in a Box that never shrinks; only the name's Text truncates.
   const boxes = await pane.findAll({ type: 'Box' })
   expect(boxes.some((box) => box.props.flexShrink === 0 && box.text === 'anthropic-skills')).toBe(true)
@@ -97,26 +104,34 @@ test('the header counts the rows; an empty chat reads 0 and no skills used yet',
   expect(empty?.props.color).toBe('subtle')
 })
 
-// Folded, the one rest ring before the count: the section has a single state,
-// so its tally has a single term. With no rows it falls back to the bare 0,
-// the empty section's text saying the rest.
-test('folded, the rest ring leads the count; empty stays a bare 0', async ($, on) => {
+test('each source has its icon, and a source ctui doesn’t name the last one', async ($, on) => {
+  const pane = await draw($, on, [
+    { name: 'a', source: 'user' },
+    { name: 'b', source: 'project' },
+    { name: 'c', source: 'built-in' },
+    { name: 'd', source: 'mcp' },
+    { name: 'kit:e', source: 'kit' },
+    { name: 'f', source: 'synced' },
+    { name: 'g', source: 'policySettings' },
+  ])
+  expect((await rowsOf(pane)).map((row) => row.split(' ')[0])).toEqual([USER, PROJECT, BUILT_IN, MCP, PLUGIN, SYNCED, OTHER])
+})
+
+test('folded, a count for each source’s icon; empty stays a bare 0', async ($, on) => {
   let rows: SkillRow[] = ROWS
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     const ui = clientsAsTrees($.ui.resolve(e))
-    const right = skills.summary?.({ skills: rows }, ui, { enable: true }, 36, colors())
-    return <ui.Box>{typeof right === 'string' ? <ui.Text>{right}</ui.Text> : right}</ui.Box>
+    return <ui.Box>{titleRow(ui, skills.summary?.({ skills: rows }, ui, { enable: true }, 36, colors()))}</ui.Box>
   })
   const pane = await $.ui.mount({ ...PANE, plugin: 'test', requestId: 'unit' })
   const summary = async (next: SkillRow[]) => {
     rows = next
     await pane.redraw()
-    return (await pane.find({ type: 'Text' }))?.text
+    return (await pane.findAll({ type: 'Text' }))[1]?.text
   }
-  expect(await summary(ROWS)).toBe(`${RING}  5`)
-  // The term draws in the ring's own role, as every section's tally does.
-  const terms = await pane.findAll({ type: 'Text', text: new RegExp(`^${RING} {2}5$`, 'u') })
-  expect(terms.map((term) => term.props.color)).toContain('inactive')
+  expect(await summary(ROWS)).toBe(`${USER}  2  ${PLUGIN}  3`)
+  const terms = await pane.findAll({ type: 'Text', text: /^\S {2}\d$/u })
+  expect(terms.map((term) => term.props.color)).toEqual(['inactive', 'inactive'])
   expect(await summary([])).toBe('0')
 })
 
@@ -200,8 +215,8 @@ const sidebar = ($: Engine) => $.ui.mount({ ...PANE, plugin: 'ctui', requestId: 
 async function sectionRows(pane: Awaited<ReturnType<typeof sidebar>>) {
   const boxes = await pane.findAll({ type: 'Box' })
   return boxes
-    .filter((box) => box.props.justifyContent === 'space-between' && box.text.startsWith(RING))
-    .map((box) => box.text.slice(RING.length).replace(/\s+/g, ' ').trim())
+    .filter((box) => box.props.justifyContent === 'space-between' && ICONS.test(box.text))
+    .map((box) => box.text.replace(ICONS, '').replace(/\s+/g, ' ').trim())
 }
 
 test('each skill.prompt adds its skill once, with its source', async ($, on) => {

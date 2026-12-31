@@ -1,11 +1,12 @@
-import type { RenderElement, RenderNode } from 'claude-code'
+import type { RenderNode } from 'claude-code'
 
+import type { TallyTerm } from '../hooks/foldrow'
 import type { Colors, Role } from './colors'
 import type { SidebarUi } from './plugin'
 
 // The Sidebar's shared circle vocabulary: one rounded Material Design mark per
 // state, drawn from the person's JetBrains Mono Nerd Font
-// (`docs/adr/0003-one-glyph-one-colour.md`). A mark carries its codepoint *and* its colour role together,
+// (`docs/adr/0005-sidebar-marks-follow-opencode.md`). A mark carries its codepoint *and* its colour role together,
 // so a mark two sections draw cannot take two colours. Each section maps its
 // own states onto these marks; none of that mapping lives here.
 export type Mark = { glyph: string; role: Role }
@@ -19,24 +20,35 @@ export const MARKS = {
   radiobox_marked: { glyph: '\u{f043e}', role: 'warning' },
   close_circle: { glyph: '\u{f0159}', role: 'error' },
   minus_circle_outline: { glyph: '\u{f0377}', role: 'faint' },
-  asterisk_circle_outline: { glyph: '\u{f1a27}', role: 'muted' },
+} as const satisfies Record<string, Mark>
+
+// Every icon: it tells what a row is, not its state, so each is `muted`. The
+// skill icons are keyed by the source a `SkillRow` names, `other` for any else.
+export const SKILL_ICONS = {
+  user: { glyph: '\u{f0013}', role: 'muted' },
+  project: { glyph: '\u{f0256}', role: 'muted' },
+  'built-in': { glyph: '\u{f01a7}', role: 'muted' },
+  mcp: { glyph: '\u{f1425}', role: 'muted' },
+  plugin: { glyph: '\u{f0a66}', role: 'muted' },
+  synced: { glyph: '\u{f0163}', role: 'muted' },
+  other: { glyph: '\u{f1a27}', role: 'muted' },
 } as const satisfies Record<string, Mark>
 
 // The working row's sweep, nf-md-circle_slice_1 to 8 (a circle filling up),
-// one frame every `ms`. Motion is the one exception to "one glyph, one
+// one frame every `ms`, and the `still` mark that replaces it with the
+// reduced-motion setting: part-filled, the shape no other state uses, so it
+// still reads as in progress. Motion is the one exception to "one glyph, one
 // colour": the sweep takes its row's own role, so it carries none here.
-export const SWEEP = { frames: Array.from({ length: 8 }, (_, i) => String.fromCodePoint(0xf0a9e + i)), ms: 100 }
+export const SWEEP = {
+  frames: Array.from({ length: 8 }, (_, i) => String.fromCodePoint(0xf0a9e + i)),
+  still: '\u{f0aa3}',
+  ms: 100,
+}
 
 // The role `todo` and `agents` sweep in: a Todo item in progress and a running
 // task are not state machines with colours of their own, so both turn in
 // `warning`. `mcp` hands `sweeping` its row's own connection role instead.
 export const SWEEP_ROLE: Role = 'warning'
-
-// The frozen sweep frame a fold line's working term draws, nf-md-circle_slice_6
-// (MEMORY.md: a fold line never animates). It is a still frame, not the
-// animation. Part-filled is the shape no static state uses, so it reads as
-// "working" wherever it appears; its role is the section's own call.
-export const frozenSweep = (role: Role): Mark => ({ glyph: SWEEP.frames[5]!, role })
 
 // Two spaces follow every row glyph: the engine counts the glyph as one cell,
 // the terminal draws it two cells wide, so the first space takes the overflow
@@ -57,7 +69,7 @@ export const lead = (Text: SidebarUi['Text'], { glyph, role }: Mark, c: Colors):
 // the gap after it leads the text exactly as `lead` writes it. `key` is the
 // row's own, so a row keeps its frame clock across redraws. `role` is the
 // row's own: shape says in progress, colour keeps saying which state the row
-// is in (`docs/adr/0003-one-glyph-one-colour.md`).
+// is in (`docs/adr/0005-sidebar-marks-follow-opencode.md`).
 export const sweeping = (
   { Box, Text, sweep }: SidebarUi,
   key: string,
@@ -74,26 +86,21 @@ export const sweeping = (
   </Text>,
 ]
 
-// One term of a fold line's tally: a state's mark and how many rows are in it.
-export type Term = { mark: Mark; count: number }
+// One term of a folded title's tally: a mark, or the sweep in the role it is
+// given, and how many rows are in that state.
+export type Term = { mark: Mark | { sweep: Role }; count: number }
 
-// A fold line's tally: each term's mark, two spaces, its count, two spaces
-// between terms, every term in its mark's own role. Terms with no rows are
-// left out, so the terms still sum to the section's count; nothing to tally
-// draws nothing, and the section says what it says when empty.
-export const tally = (Text: SidebarUi['Text'], terms: readonly Term[], c: Colors): RenderElement | undefined => {
+// The work in progress of a folded title. It stands for all the section's rows,
+// so it is `warning` in every section, whatever the rows' own roles.
+export const IN_PROGRESS: Term['mark'] = { sweep: SWEEP_ROLE }
+
+// A folded title's tally as plain data, which `foldrow.tsx` draws and moves:
+// each term in its mark's own role, terms with no rows left out. Nothing to
+// tally is undefined, and the section says what it says when empty.
+export const tally = (terms: readonly Term[], c: Colors): TallyTerm[] | undefined => {
   const drawn = terms.filter((term) => term.count > 0)
   if (!drawn.length) return undefined
-  return (
-    <Text color={c.main}>
-      {drawn.flatMap(({ mark, count }, index) => [
-        ...(index ? [GAP] : []),
-        <Text color={c[mark.role]}>
-          {mark.glyph}
-          {GAP}
-          {count}
-        </Text>,
-      ])}
-    </Text>
+  return drawn.map(({ mark, count }) =>
+    'sweep' in mark ? { ...SWEEP, color: c[mark.sweep], count } : { glyph: mark.glyph, color: c[mark.role], count },
   )
 }

@@ -4,7 +4,7 @@ import { type Engine, expect, mock, test } from 'claude-code/testing'
 import { colors } from '../plugins/colors'
 import todo from '../plugins/todo'
 import type { Todo } from '../types'
-import { clientsAsTrees } from './clients'
+import { clientsAsTrees, titleRow } from './clients'
 
 // The `todo` Sidebar plugin: its view with sample lists, and scenarios through
 // register.tsx's hooks: Task tool calls draw rows, no task tools draws a hint,
@@ -79,28 +79,26 @@ test('the header counts completed over total', () => {
   expect(todo.summary?.({ todo: { tools: 'none', items: [] } }, ui, cfg, 36, colors())).toBeUndefined()
 })
 
-// Folded, Todo says how much is done as a tally — completed, in progress,
-// pending — and no longer what is happening.
-test('folded, the tally counts completed, in progress and pending, the sweep frozen', async ($, on) => {
+test('folded, the tally counts in progress, completed and pending', async ($, on) => {
   let list: Todo = LIST
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     const ui = clientsAsTrees($.ui.resolve(e))
     const right = todo.summary?.({ todo: list }, ui, { enable: true, tools: true }, 36, colors())
-    return <ui.Box>{right ?? <ui.Text>none</ui.Text>}</ui.Box>
+    return <ui.Box>{titleRow(ui, right)}</ui.Box>
   })
   const pane = await $.ui.mount({ ...PANE, plugin: 'test', requestId: 'unit' })
   const summary = async (next: Todo) => {
     list = next
     await pane.redraw()
-    return (await pane.find({ type: 'Text' }))?.text
+    return (await pane.findAll({ type: 'Text' }))[1]?.text
   }
-  expect(await summary(LIST)).toBe('󰄳  1  󰪣  1  󰄰  1')
+  expect(await summary(LIST)).toBe('󰪞  1  󰄳  1  󰄰  1')
   // No term for a state with no rows, so the terms sum to the task count.
   expect(await summary({ tools: 'task', items: LIST.items.filter((item) => item.status !== 'in_progress') })).toBe(
     '󰄳  1  󰄰  1',
   )
-  expect(await summary({ tools: 'task', items: [] })).toBe('none')
-  expect(await summary({ tools: 'none', items: [] })).toBe('none')
+  expect(await summary({ tools: 'task', items: [] })).toBeUndefined()
+  expect(await summary({ tools: 'none', items: [] })).toBeUndefined()
 })
 
 test('an empty list draws a bare title and no tasks yet in muted', async ($, on) => {
@@ -220,7 +218,7 @@ test('TaskCreate and TaskUpdate draw rows, with activeForm from the inputs', asy
   // The spinner turns on its own frame clock, keyed by the task's id.
   const spinner = await pane.find({ type: 'Client', key: 'spinner-1' })
   expect(spinner?.props.module).toBe('hooks/spinner.tsx')
-  expect(spinner?.props.props).toEqual({ frames: ['󰪞', '󰪟', '󰪠', '󰪡', '󰪢', '󰪣', '󰪤', '󰪥'], ms: 100, color: 'warning' })
+  expect(spinner?.props.props).toEqual({ frames: ['󰪞', '󰪟', '󰪠', '󰪡', '󰪢', '󰪣', '󰪤', '󰪥'], still: '󰪣', ms: 100, color: 'warning' })
   expect((await pane.find({ type: 'Text', in: 'spinner-1' }))?.text).toBe('󰪞')
 
   await $.tool.call({ tool: 'TaskUpdate', taskId: '1', status: 'completed' })
@@ -232,7 +230,7 @@ test('TaskCreate and TaskUpdate draw rows, with activeForm from the inputs', asy
 
   // Folded, the tally replaces the count, and the activeForm goes.
   await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'fold-todo' })
-  expect(await count()).toBe('󰄳  1  󰪣  1')
+  expect(await count()).toBe('󰪞  1  󰄳  1')
 })
 
 const FRAMES = ['󰪞', '󰪟', '󰪠', '󰪡', '󰪢', '󰪣', '󰪤', '󰪥']
@@ -276,7 +274,7 @@ test('after a /theme switch the spinner keeps turning in the new theme’s warni
   await pane.redraw()
   const spinner = () => pane.find({ type: 'Client', key: 'spinner-1' })
   const background = async () => ((await pane.drawn()) as { props: { backgroundColor?: string } }).props.backgroundColor
-  expect((await spinner())?.props.props).toEqual({ frames: FRAMES, ms: 100, color: 'warning' })
+  expect((await spinner())?.props.props).toEqual({ frames: FRAMES, still: '󰪣', ms: 100, color: 'warning' })
   expect(await background()).toBe('#373e42')
 
   // `/theme`: Catppuccin Latte, whose glass ctui mixes to #e5e7ed.
@@ -290,8 +288,99 @@ test('after a /theme switch the spinner keeps turning in the new theme’s warni
   await pane.redraw()
   expect(await background()).toBe('#e5e7ed')
   // The same spinner Client, still turning, its color the new theme's `warning`.
-  expect((await spinner())?.props.props).toEqual({ frames: FRAMES, ms: 100, color: 'warning' })
+  expect((await spinner())?.props.props).toEqual({ frames: FRAMES, still: '󰪣', ms: 100, color: 'warning' })
   expect((await pane.find({ type: 'Text', in: 'spinner-1' }))?.text).toBe(FRAMES[0])
+})
+
+// The title row turns its mark on its own surface clock, as the row's spinner
+// does: `state.get` is what each Sidebar render reads its data with.
+test('a folded title moves its mark while an item is in progress, with no Sidebar redraw', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const tasks: Task[] = [{ id: '1', subject: 'alpha', status: 'in_progress' }]
+  host(on, { tools: ['TaskList', 'TaskUpdate'], tasks, env: {} })
+  let reads = 0
+  on('state.get', ($, e, next) => {
+    reads++
+    return next(e)
+  })
+  await start($)
+  await clock.settle()
+  const { pane, count } = await sidebarOf($)
+  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'foldrow-todo' })
+  const drawn = [await count()]
+  const before = reads
+  for (let i = 0; i < 8; i++) {
+    await pane.advance(100)
+    drawn.push((await pane.findAll({ type: 'Text', in: 'foldrow-todo' }))[1]?.text)
+  }
+  expect(drawn).toEqual([...FRAMES, FRAMES[0]].map((frame) => `${frame}  1`))
+  expect(reads).toBe(before)
+  await pane.redraw()
+  expect(reads).toBeGreaterThan(before)
+
+  // A click on any cell of the row still folds, the moving mark's included.
+  const arrow = async () => (await pane.find({ in: 'fold-todo' }))?.text
+  for (let x = 0; x < 37; x++) {
+    await pane.pointer({ type: 'down', x, y: 0, button: 'left', in: 'foldrow-todo' })
+    expect(await arrow(), `cell ${x}`).toBe(x % 2 ? '▶\uFE0E' : '▼')
+  }
+  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'foldrow-todo' })
+
+  // The end of the work ends the motion.
+  await $.tool.call({ tool: 'TaskUpdate', taskId: '1', status: 'completed' })
+  await clock.settle()
+  await pane.redraw()
+  expect(await count()).toBe('󰄳  1')
+  await pane.advance(300)
+  expect(await count()).toBe('󰄳  1')
+})
+
+test('with reduced motion the marks stand still, folded and expanded, and move again without it', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  host(on, { tools: ['TaskList'], tasks: [{ id: '1', subject: 'alpha', status: 'in_progress' }], env: {} })
+  await start($)
+  await clock.settle()
+  const { pane } = await sidebarOf($)
+  const row = async () => (await pane.find({ type: 'Text', in: 'spinner-1' }))?.text
+  const title = async () => (await pane.findAll({ type: 'Text', in: 'foldrow-todo' }))[1]?.text
+  const fold = () => pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'foldrow-todo' })
+  const marks = async (read: () => Promise<string | undefined>) => {
+    const seen: (string | undefined)[] = []
+    for (let i = 0; i < 3; i++) {
+      seen.push(await read())
+      await pane.advance(100)
+    }
+    return seen
+  }
+  await pane.setMotionReduced(true)
+  expect(await marks(row)).toEqual(['󰪣', '󰪣', '󰪣'])
+  await fold()
+  expect(await marks(title)).toEqual(['󰪣  1', '󰪣  1', '󰪣  1'])
+  await pane.setMotionReduced(false)
+  expect(await marks(title)).toEqual(['󰪞  1', '󰪟  1', '󰪠  1'])
+  // The setting can also change while the mark moves.
+  await pane.setMotionReduced(true)
+  expect(await marks(title)).toEqual(['󰪣  1', '󰪣  1', '󰪣  1'])
+})
+
+test('a folded summary too wide for its row closes each gap to 1 space', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const tasks: Task[] = [
+    { id: '1', subject: 'alpha', status: 'completed' },
+    { id: '2', subject: 'beta', status: 'in_progress' },
+    { id: '3', subject: 'gamma', status: 'pending' },
+  ]
+  host(on, { tools: ['TaskList'], tasks, env: {} })
+  await start($)
+  await clock.settle()
+  const { pane } = await sidebarOf($)
+  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'foldrow-todo' })
+  const title = async () => (await pane.findAll({ type: 'Text', in: 'foldrow-todo' }))[1]?.text
+  // ` Todo:` and a column take 7, the three terms with their gaps 16.
+  await pane.resize({ columns: 23, rows: 1, in: 'foldrow-todo' })
+  expect(await title()).toBe('󰪞  1  󰄳  1  󰄰  1')
+  await pane.resize({ columns: 22, rows: 1, in: 'foldrow-todo' })
+  expect(await title()).toBe('󰪞 1 󰄳 1 󰄰 1')
 })
 
 test('a list held before session.start draws at once, as after --resume or a reload', async ($, on) => {
