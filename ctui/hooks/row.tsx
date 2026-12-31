@@ -11,15 +11,16 @@ export type RowProps = {
   mark?: { glyph: string; color: string } | SpinnerProps
   name: TextRun[]
   detail: TextRun[]
+  detailGap?: number // the columns between two details, 2 by default
   background?: string
 }
 
-const GAP = '  ' // after a mark, and between two details
+const GAP = '  ' // after a mark
 
 // A row of a list: its lead, its mark, still or moving, its name, which gets shorter in a
 // narrow row, and its details at the right. A left click on any cell of a row
 // with a click posts to the hooks module, which answers it at `ui.message`.
-const Row: ClientModule<RowProps, Motion> = ({ lead, mark, name, detail, background }, surface) => {
+const Row: ClientModule<RowProps, Motion> = ({ lead, mark, name, detail, detailGap = 2, background }, surface) => {
   surface.onPointer((e) => {
     if (background && e.type === 'down' && e.button === 'left') surface.post(null)
   })
@@ -36,7 +37,7 @@ const Row: ClientModule<RowProps, Motion> = ({ lead, mark, name, detail, backgro
         </Text>
       </Box>
       {detail.length > 0 && (
-        <Box flexShrink={0} columnGap={GAP.length}>
+        <Box flexShrink={0} columnGap={detailGap}>
           {detail.map(run)}
         </Box>
       )}

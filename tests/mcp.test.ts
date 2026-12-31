@@ -1,205 +1,127 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type McpInput, mcpRows, NO_SOURCES, serverName, serverOfTool, withBusy } from '../hooks/mcp'
-import type { McpRow } from '../types'
+import { type McpSources, mcpList, mcpServers } from '../hooks/mcp'
+import { addFailure, addUse, type McpCall, usesFrom } from '../hooks/mcp-calls'
+import type { Replayed } from '../hooks/replay'
+import type { McpServer, McpUse } from '../types'
 
-// Tool names as `$.tool.list()` gave them on 2.1.288 (MEMORY.md "The `mcp`
-// Sidebar plugin reads live tools and MCP config names; it never probes").
-const tools = (server: string, ...names: string[]) =>
-  names.map((name) => ({ name: `mcp__${server}__${name}`, mcp: true }))
-const BUILTIN = [{ name: 'Bash', mcp: false }]
-const PLAYWRIGHT = tools('playwright', 'browser_click', 'browser_navigate')
-const DOCS = tools('claude_ai_Claude_Docs', 'read')
-const AUTHY = tools('authy', 'authenticate', 'complete_authentication')
+const NO_SOURCES: McpSources = { enterprise: [], managed: [], local: [], project: [], user: [], observed: {} }
+const listed = (...names: string[]) => names.map((name) => ({ name, state: 'connected' as const }))
+const tools = (segment: string, ...names: string[]) => names.map((name) => ({ name: `mcp__${segment}__${name}`, mcp: true }))
+const server = (name: string, over: Partial<McpServer> = {}): McpServer => ({ name, source: 'user', state: 'connected', toolCount: 1, ...over })
+const use = (tool: string, over: Partial<McpUse> = {}): McpUse => ({ tool, count: 1, failed: 0, ...over })
+const running = (tool: string, over: Partial<McpCall> = {}): McpCall => ({ id: tool, tool, isRunning: true, isCounted: true, ...over })
 
-const TIMEOUT = 30_000
-const input = (over: Partial<McpInput>): McpInput => ({
-  rows: [],
-  tools: BUILTIN,
-  disabled: [],
-  names: {},
-  now: 0,
-  timeoutMs: TIMEOUT,
-  sources: NO_SOURCES,
-  busy: {},
-  ...over,
-})
-
-test('servers with tools, counted', () => {
-  expect(mcpRows(input({ tools: [...BUILTIN, ...PLAYWRIGHT, ...tools('context7', 'docs')] }))).toEqual([
-    { server: 'context7', label: 'context7', source: 'dynamic', state: 'ok', tools: 1 },
-    { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 2 },
-  ])
-})
-
-test('only the auth pseudo-tools read needs auth', () => {
-  expect(mcpRows(input({ tools: AUTHY }))).toEqual([{ server: 'authy', label: 'authy', source: 'dynamic', state: 'auth' }])
-})
-
-test('labels: the /mcp name minus its prefix, else the segment minus its prefix', () => {
-  const both = [...DOCS, ...tools('plugin_kit_linear', 'list')]
-  expect(mcpRows(input({ tools: both })).map((row) => row.label)).toEqual(['Claude_Docs', 'linear'])
-  const names = { claude_ai_Claude_Docs: 'claude.ai Claude Docs', plugin_kit_linear: 'plugin:kit:linear' }
-  expect(mcpRows(input({ tools: both, names })).map((row) => row.label)).toEqual(['Claude Docs', 'linear'])
-})
-
-test('a disabled server reads off under its /mcp name, also unseen this session', () => {
-  expect(mcpRows(input({ disabled: ['claude.ai Claude Docs', 'github'] }))).toEqual([
-    { server: 'claude_ai_Claude_Docs', label: 'Claude Docs', source: 'claude.ai', state: 'off' },
-    { server: 'github', label: 'github', source: 'dynamic', state: 'off' },
-  ])
-})
-
-test('/mcp disable turns a listed server off, last; its label stays', () => {
-  const names = { claude_ai_Claude_Docs: 'claude.ai Claude Docs' }
-  const rows = mcpRows(input({ tools: [...DOCS, ...PLAYWRIGHT], names }))
-  expect(mcpRows(input({ rows, tools: PLAYWRIGHT, disabled: ['claude.ai Claude Docs'] }))).toEqual([
-    { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 2 },
-    { server: 'claude_ai_Claude_Docs', label: 'Claude Docs', source: 'claude.ai', state: 'off' },
-  ])
-})
-
-test('a server that leaves the disabled list connects, then lists its tools', () => {
-  const off = mcpRows(input({ disabled: ['playwright'] }))
-  const connecting = mcpRows(input({ rows: off, now: 5000 }))
-  expect(connecting).toEqual([{ server: 'playwright', label: 'playwright', source: 'dynamic', state: 'connecting', since: 5000 }])
-  expect(mcpRows(input({ rows: connecting, tools: PLAYWRIGHT, now: 6000 }))).toEqual([
-    { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 2 },
-  ])
-})
-
-test('a server that loses its tools connects for MCP_TIMEOUT, then reads down', () => {
-  const ok = mcpRows(input({ tools: PLAYWRIGHT }))
-  const connecting = mcpRows(input({ rows: ok, now: 1000 }))
-  expect(connecting).toEqual([{ server: 'playwright', label: 'playwright', source: 'dynamic', state: 'connecting', since: 1000 }])
-  expect(mcpRows(input({ rows: connecting, now: 1000 + TIMEOUT - 1 }))).toEqual(connecting)
-  const down = mcpRows(input({ rows: connecting, now: 1000 + TIMEOUT }))
-  expect(down).toEqual([{ server: 'playwright', label: 'playwright', source: 'dynamic', state: 'down' }])
-  expect(mcpRows(input({ rows: down, now: 1000 + 2 * TIMEOUT }))).toEqual(down)
-  expect(mcpRows(input({ rows: down, tools: PLAYWRIGHT }))).toEqual(ok)
-})
-
-test('a re-enabled server needing auth gets no pseudo-tools: connecting, then down', () => {
-  const auth = mcpRows(input({ tools: AUTHY }))
-  const off = mcpRows(input({ rows: auth, disabled: ['authy'] }))
-  const connecting = mcpRows(input({ rows: off, now: 2000 }))
-  expect(connecting[0]?.state).toBe('connecting')
-  expect(mcpRows(input({ rows: connecting, now: 2000 + TIMEOUT }))[0]?.state).toBe('down')
-})
-
-test('A–Z by label, off rows last and A–Z too; one label on two servers by server', () => {
-  const rows = mcpRows(
-    input({
-      tools: [...PLAYWRIGHT, ...DOCS, ...AUTHY, ...tools('plugin_b_linear', 'list'), ...tools('plugin_a_linear', 'list')],
-      disabled: ['zeta', 'github'],
-      names: { claude_ai_Claude_Docs: 'claude.ai Claude Docs' },
-    }),
-  )
-  expect(rows.map((row) => `${row.label}:${row.server}`)).toEqual([
-    'authy:authy',
-    'Claude Docs:claude_ai_Claude_Docs',
-    'linear:plugin_a_linear',
-    'linear:plugin_b_linear',
-    'playwright:playwright',
-    'github:github',
-    'zeta:zeta',
-  ])
-})
-
-test('a tool.describe provider names its server as /mcp does', () => {
-  expect(serverName('mcp__claude_ai_Claude_Docs__read', 'mcp:claude.ai Claude Docs')).toEqual([
-    'claude_ai_Claude_Docs',
-    'claude.ai Claude Docs',
-  ])
-  // A plugin's server reads `<plugin>@<marketplace>`; its plugin name may hold `_`.
-  expect(serverName('mcp__plugin_my_kit_linear__list', 'my_kit@market')).toEqual([
-    'plugin_my_kit_linear',
-    'plugin:my_kit:linear',
-  ])
-  expect(serverName('Bash', 'engine')).toBeUndefined()
-})
-
-// Sources (#174): the name's prefix, then the config files in Claude Code's
-// precedence, else `dynamic` (`--mcp-config`, which the mod can't read).
-test('a source from the name: claude.ai, or the plugin', () => {
-  const names = { plugin_kit_linear: 'plugin:kit:linear' }
-  const rows = mcpRows(input({ tools: [...DOCS, ...tools('plugin_kit_linear', 'list')], names }))
-  expect(rows.map((row) => [row.label, row.source])).toEqual([
-    ['Claude_Docs', 'claude.ai'],
-    ['linear', 'kit'],
-  ])
-})
-
-test('a source from the config files: enterprise, managed, local, project, user, in that order; else dynamic', () => {
-  const sources = {
-    ...NO_SOURCES,
-    enterprise: ['e'],
-    managed: ['e', 'm'],
-    local: ['m', 'l'],
-    project: ['l', 'p', 'my.server'],
-    user: ['p', 'u'],
-  }
-  const live = ['e', 'm', 'l', 'p', 'u', 'my_server', 'x'].flatMap((server) => tools(server, 't'))
-  const rows = mcpRows(input({ tools: live, sources }))
-  expect(Object.fromEntries(rows.map((row) => [row.server, row.source]))).toEqual({
-    e: 'enterprise',
-    m: 'managed',
-    l: 'local',
-    p: 'project',
-    u: 'user',
-    my_server: 'project',
-    x: 'dynamic',
+// The label drops the prefix that `/mcp` gives a name.
+for (const { name, label } of [
+  { name: 'playwright', label: 'playwright' },
+  { name: 'claude.ai Claude Docs', label: 'Claude Docs' },
+  { name: 'plugin:my_kit:linear', label: 'linear' },
+]) {
+  test(`the label of ${name}`, () => {
+    expect(mcpList([server(name, { state: 'failed' })], [], [])?.shown.map((shown) => shown.label)).toEqual([label])
   })
+}
+
+// Claude Code's precedence, else `dynamic` (`--mcp-config`, which the mod can't read).
+const SOURCES: McpSources = {
+  enterprise: ['e'],
+  managed: ['e', 'm'],
+  local: ['m', 'l'],
+  project: ['l', 'p', 'my.server'],
+  user: ['p', 'u', 'dup'],
+  observed: { dup: 'dynamic', claude_ai_Gmail: 'claudeai', plugin_kit_b: 'plugin' },
+}
+for (const { name, source } of [
+  { name: 'e', source: 'enterprise' },
+  { name: 'm', source: 'managed' },
+  { name: 'l', source: 'local' },
+  { name: 'p', source: 'project' },
+  { name: 'my.server', source: 'project' },
+  { name: 'u', source: 'user' },
+  { name: 'x', source: 'dynamic' },
+  { name: 'claude.ai Claude Docs', source: 'claude.ai' },
+  { name: 'plugin:my_kit:linear', source: 'my_kit' },
+  // What the run of a tool reported wins over the config files.
+  { name: 'dup', source: 'dynamic' },
+  { name: 'claude.ai Gmail', source: 'claude.ai' },
+  { name: 'plugin:kit:b', source: 'kit' },
+]) {
+  test(`the source of ${name} is ${source}`, () => {
+    expect(mcpServers(listed(name), [], SOURCES)[0]?.source).toBe(source)
+  })
+}
+
+test('each tool counts for the server with the longest name that fits, and of 2 equal ones for the first', () => {
+  const offered = [{ name: 'Bash', mcp: false }, ...tools('my_docs', 'read', 'write'), ...tools('a', 'x'), ...tools('a__b', 'y', 'z__z')]
+  const servers = mcpServers(listed('my docs', 'my.docs', 'a', 'a__b', 'none'), offered, NO_SOURCES)
+  expect(servers.map(({ name, toolCount }) => [name, toolCount])).toEqual([['my docs', 2], ['my.docs', 0], ['a', 1], ['a__b', 2], ['none', 0]])
 })
 
-test('a source a tool run reported wins over the guess', () => {
-  const sources = { ...NO_SOURCES, user: ['dup'], observed: { dup: 'dynamic', claude_ai_Claude_Docs: 'claudeai' } }
-  const rows = mcpRows(input({ tools: [...tools('dup', 't'), ...DOCS], sources }))
-  expect(rows.map((row) => row.source)).toEqual(['claude.ai', 'dynamic'])
+test('the state comes from the list of Claude Code, also for a server with tools', () => {
+  const servers = mcpServers([{ name: 'authy', state: 'needs-auth' }, { name: 'github', state: 'disabled' }], tools('authy', 'authenticate'), NO_SOURCES)
+  expect(servers.map(({ state }) => state)).toEqual(['needs-auth', 'disabled'])
 })
 
-// Busy is an overlay on the glyph cell, not a sixth connection state: a call
-// in flight is fresher evidence than the tick that set the state, so the row
-// keeps its state and goes busy too.
-test('a call in flight makes its row busy, whatever its connection state', () => {
-  const rows = mcpRows(input({ tools: [...PLAYWRIGHT, ...AUTHY], disabled: ['github'], busy: { playwright: 2, authy: 1, github: 1 } }))
-  expect(rows.map((row) => [row.server, row.state, row.busy])).toEqual([
-    ['authy', 'auth', true],
-    ['playwright', 'ok', true],
-    ['github', 'off', true],
-  ])
-})
-
-test('a count back at zero leaves no busy flag behind', () => {
-  expect(mcpRows(input({ tools: PLAYWRIGHT, busy: { playwright: 0 } }))).toEqual([
-    { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 2 },
-  ])
-})
-
-// register.tsx writes busy the instant a call starts or ends, over the rows the
-// tick last left in `$.state`, so the sweep neither waits for a tick nor outlasts
-// the call by one.
-test('withBusy sets and clears busy over the rows already drawn', () => {
-  const rows: McpRow[] = [
-    { server: 'playwright', label: 'playwright', source: 'user', state: 'ok', tools: 2 },
-    { server: 'sentry', label: 'sentry', source: 'user', state: 'down', busy: true },
+test('problems are first, then calls in progress, then the others, each A to Z; the rest are not used', () => {
+  const servers = [
+    server('zed', { state: 'failed' }),
+    server('used'),
+    server('off-used', { state: 'disabled' }),
+    server('busy'),
+    server('claude.ai Alpha', { state: 'needs-auth' }),
+    server('slow', { state: 'pending' }),
+    server('idle'),
+    server('gone', { state: 'disabled' }),
   ]
-  expect(withBusy(rows, { playwright: 1 })).toEqual([
-    { server: 'playwright', label: 'playwright', source: 'user', state: 'ok', tools: 2, busy: true },
-    { server: 'sentry', label: 'sentry', source: 'user', state: 'down' },
-  ])
+  const list = mcpList(servers, [use('mcp__used__t'), use('mcp__off-used__t'), use('mcp__busy__t'), use('mcp__removed__t')], [running('mcp__busy__t')])
+  expect(list?.shown.map(({ label }) => label)).toEqual(['Alpha', 'zed', 'busy', 'off-used', 'slow', 'used'])
+  expect(list?.unused.map(({ label }) => label)).toEqual(['gone', 'idle'])
+  expect([list?.connected, list?.total]).toEqual([3, 8])
 })
 
-// A `tool.call` carries no provider, so the server comes from the tool name the
-// way the tick's rows do: the second `__` segment of an `mcp__<server>__<tool>` name.
-test('serverOfTool reads the server segment of an MCP tool name, and nothing else', () => {
-  expect(serverOfTool('mcp__claude_ai_Claude_Docs__read')).toBe('claude_ai_Claude_Docs')
-  expect(serverOfTool('mcp__playwright__browser_click')).toBe('playwright')
-  expect(serverOfTool('Bash')).toBeUndefined()
-  expect(serverOfTool('mcp__playwright')).toBeUndefined()
+test('with no server list there is no list, whatever ran', () => {
+  expect(mcpList(undefined, [use('mcp__a__t')], [])).toBeUndefined()
 })
 
-test('an off server gets its source too', () => {
-  const rows = mcpRows(input({ disabled: ['github'], sources: { ...NO_SOURCES, user: ['github'] } }))
-  expect(rows).toEqual([{ server: 'github', label: 'github', source: 'user', state: 'off' }])
+// A call shows from its start, before ctui kept its count.
+test('a call that is not counted yet shows one time, and its tool is first', () => {
+  const uses = [use('mcp__a__old', { count: 3 })]
+  const [shown] = mcpList([server('a')], uses, [running('mcp__a__new', { isCounted: false }), running('mcp__a__old')])?.shown ?? []
+  expect(shown?.tools.map(({ name, count, isRunning }) => [name, count, isRunning])).toEqual([['new', 1, true], ['old', 3, true]])
+  expect(shown?.count).toBe(4)
+})
+
+test('a use moves its tool to the front, and the agent stays while only subagents call it', () => {
+  let uses = addUse([], { tool: 'a', agent: 'Explore' })
+  uses = addUse(uses, { tool: 'b' })
+  uses = addFailure(addUse(uses, { tool: 'a', agent: 'Plan' }), 'a')
+  expect(uses).toEqual([{ tool: 'a', count: 2, failed: 1, agent: 'Explore' }, { tool: 'b', count: 1, failed: 0 }])
+  expect(addUse(uses, { tool: 'a' })[0]).toEqual({ tool: 'a', count: 3, failed: 1 })
+  expect(addUse(uses, { tool: 'b', agent: 'Plan' })[0]).toEqual({ tool: 'b', count: 2, failed: 0 })
+})
+
+// The texts that Claude Code 2.1.358 writes for a call that did not run or did not end.
+const REJECTED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)."
+for (const { name, answer, failed } of [
+  { name: 'a good end', answer: { text: 'ok' }, failed: 0 },
+  { name: 'an error', answer: { text: 'the tool said no', isError: true as const }, failed: 1 },
+  { name: 'a "No" with a comment', answer: { text: `${REJECTED} To tell you how to proceed, the user said:\nuse b`, isError: true as const }, failed: 1 },
+  { name: 'a plain "No"', answer: { text: `${REJECTED} STOP what you are doing and wait for the user to tell you how to proceed.`, isError: true as const }, failed: 0 },
+  { name: 'esc', answer: { text: '[Request interrupted by user for tool use]', isError: true as const }, failed: 0 },
+  { name: 'no answer', answer: {}, failed: 0 },
+]) {
+  test(`from the messages, a call with ${name} counts, with ${failed} failed`, () => {
+    const replayed: Replayed[] = [{ message: { role: 'assistant', text: '', toolUses: [{ tool_use_id: 'x', tool: 'mcp__a__t', input: {}, ...answer }] } }]
+    expect(usesFrom(replayed, new Set())).toEqual([use('mcp__a__t', { failed })])
+  })
+}
+
+test('the messages give the calls of MCP tools alone, with their agent, less the calls that ctui still counts', () => {
+  const said = (id: string, tool: string, agent?: string): Replayed => ({
+    message: { role: 'assistant', text: '', toolUses: [{ tool_use_id: id, tool, input: {}, text: 'ok' }] },
+    ...(agent && { agent }),
+  })
+  const replayed = [said('1', 'mcp__a__t'), said('2', 'Bash'), said('3', 'mcp__a__u', 'Explore'), said('4', 'mcp__a__t')]
+  expect(usesFrom(replayed, new Set(['4']))).toEqual([use('mcp__a__u', { agent: 'Explore' }), use('mcp__a__t')])
 })

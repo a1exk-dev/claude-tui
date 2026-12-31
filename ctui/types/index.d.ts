@@ -50,15 +50,20 @@ export type SpeedStep = {
 // The last turn, and the TG of each turn before it that has one, from the oldest.
 export type Speed = { older: number[]; last: SpeedStep }
 
-// One MCP server row: `tools` with `ok`, `since` (when it started) with `connecting`.
-export type McpRow = {
-  server: string // the tool-name segment, `mcp__<server>__<tool>`
-  label: string
+// An MCP server of the session, by its `/mcp` name, in the state that Claude Code gives it.
+export type McpServer = {
+  name: string
   source: string // `user`, `project`, `local`, `claude.ai`, a plugin's name, `managed`, `enterprise`, `dynamic`
-  state: 'ok' | 'auth' | 'connecting' | 'down' | 'off'
-  busy?: true // at least one call to the server is in flight; an overlay on the glyph cell, not a sixth state
-  tools?: number
-  since?: number
+  state: 'connected' | 'pending' | 'failed' | 'needs-auth' | 'disabled'
+  toolCount: number
+}
+
+// The calls of one MCP tool in the session.
+export type McpUse = {
+  tool: string // `mcp__<server>__<tool>`
+  count: number
+  failed: number
+  agent?: string // the agent type of the first subagent, while only subagents called it
 }
 
 // Which icon a skill's source has; `other` is a source that ctui does not name.
@@ -149,7 +154,8 @@ declare module 'claude-code' {
       speed?: Speed // kept with the conversation, as `context`; unset before the first reply
       speedLive?: SpeedStep | null // the running turn's last step, with TG as an estimate; null or unset while no turn runs
       month?: { month: string; session: string; usd: number } // the ended sessions' cost in the local month `2026-10`, the current session left out
-      mcp: McpRow[] // A–Z, off rows last
+      mcpServers?: McpServer[] | null // unset until read, null while Claude Code gives no list. 1.0.5 kept another shape as `mcp`
+      mcpUses?: McpUse[] // the newest call first, kept with the conversation; unset until read
       mcpObserved: Record<string, string> // tool segment → the source a run of its tool reported
       todo?: Todo
       usedSkills?: SkillUse[] // first load first, kept with the conversation; unset until read. 1.0.5 kept another shape as `skills`

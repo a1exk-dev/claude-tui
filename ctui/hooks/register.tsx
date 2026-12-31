@@ -4,7 +4,7 @@ import { plugins, sections } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
 import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
-import type { ContextFill, GitSnapshot, McpRow, Menu, SkillUse, Speed, Task, Todo, TodoItem, Turn, Usage, Work } from '../types'
+import type { ContextFill, GitSnapshot, McpUse, Menu, SkillUse, Speed, Task, Todo, TodoItem, Turn, Usage, Work } from '../types'
 import { build } from './build'
 import { type Config, isMonthly, readConfig } from './config'
 import { fillAfter, fillOf } from './context'
@@ -12,7 +12,8 @@ import { belowFloor, floorToast } from './floor'
 import { fitsPromptLine, formatReset, modelEffort, promptLabel, savedEffort } from './format'
 import { isWorktreeFile, parseGit, tildify } from './git'
 import { keep, type KeptValue } from './kept'
-import { type McpSources, mcpRows, segmentOf, serverName, serverOfTool, withBusy } from './mcp'
+import { mcpList, type McpSources, mcpServers, segmentOf } from './mcp'
+import { addFailure, addUse, type McpCall, usesFrom } from './mcp-calls'
 import {
   type Cached,
   COST_PREFIX,
@@ -68,7 +69,9 @@ const SPEED = { plugin: 'ctui', key: 'speed' } as const
 const SPEED_LIVE = { plugin: 'ctui', key: 'speedLive' } as const
 const NOW = { plugin: 'ctui', key: 'now' } as const
 const MONTH = { plugin: 'ctui', key: 'month' } as const
-const MCP = { plugin: 'ctui', key: 'mcp' } as const
+const ENGINE_SERVERS = { plugin: 'engine', key: 'servers' } as const // Claude Code's own list
+const MCP_SERVERS = { plugin: 'ctui', key: 'mcpServers' } as const
+const MCP_USES = { plugin: 'ctui', key: 'mcpUses' } as const
 const MCP_OBSERVED = { plugin: 'ctui', key: 'mcpObserved' } as const
 const TODO = { plugin: 'ctui', key: 'todo' } as const
 const USED_SKILLS = { plugin: 'ctui', key: 'usedSkills' } as const
@@ -141,28 +144,21 @@ let estimates: { cancel: () => void } | undefined // the timer of its estimate
 let speedSaved: Promise<unknown> = Promise.resolve() // the last step's write
 let lastScan = -Infinity // when the month total last scanned
 let mcpRunning = false
-let mcpTimeout: number | undefined // MCP_TIMEOUT, read once
-// `.claude.json`'s disabled list and its user and local MCP server names.
-type ClaudeJson = { path: string; project: string; mtimeMs?: number; disabled: string[]; user: string[]; local: string[] }
+// `.claude.json`'s user and local MCP server names.
+type ClaudeJson = { path: string; project: string; mtimeMs?: number; user: string[]; local: string[] }
 let claudeJson: ClaudeJson | undefined
 // The approved project, managed and enterprise MCP server names, read at start and on /cd.
 let mcpFiles: Pick<McpSources, 'project' | 'managed' | 'enterprise'> = { project: [], managed: [], enterprise: [] }
 // The sources tool runs reported, by segment, also kept in `$.state`: a reload
 // resets this, `/clear` and `/resume` empty that, and the servers outlive both.
 let mcpObserved: Record<string, string> = {}
-// Calls in flight per server segment, and every write of the MCP rows queued
-// behind the one before it (`writeMcpRows`). Module state, never `$.state`: a `/config` change reloads the mod
-// mid-session, so a call can start under one module and end under its
-// replacement, whose `finally` never runs. Here that reload drops the count
-// and the row settles at once — busy reads stale-cold for the rest of the
-// call and never stale-hot, where in `$.state` nothing would be left to
-// decrement it and the row would sweep forever.
-let mcpCalls: Record<string, number> = {}
-let mcpWrites: Promise<unknown> = Promise.resolve()
-let cwdMoved = false // since the last MCP tick: drop the old project's off rows
+// The calls of MCP tools that run, or whose end is not kept yet. Module state,
+// never `$.state`: a call can start under one module and end under the one that
+// a reload brings, which never sees its end. A reload thus drops the calls, and
+// no mark moves for good.
+let mcpCalls: McpUseCall[] = []
 let themeSeen: { path?: string; mtimeMs?: number } = {} // the active custom /theme file, last read
 let themeNames: ThemeName[] | undefined // every Theme's slug and name, read once
-const mcpNames: Record<string, string> = {} // segment → /mcp name, from `tool.describe`
 let todoRunning = false
 let todoAgain = false // a reload came while one ran: run once more after it
 const NO_CATALOG: Catalog = { commands: [], configDir: '' }
@@ -461,21 +457,19 @@ async function projectOf($: EngineInterface) {
   return cwd
 }
 
-// `projects[<project>].disabledMcpServers`, and the user (`mcpServers`) and
-// local (`projects[<project>].mcpServers`) server names, re-read when the
-// file's mtime changes. Claude Code keeps the file in CLAUDE_CONFIG_DIR when that is set.
+// The user (`mcpServers`) and local (`projects[<project>].mcpServers`) server
+// names, re-read when the file's mtime changes. Claude Code keeps the file in
+// CLAUDE_CONFIG_DIR when that is set.
 async function readClaudeJson($: EngineInterface) {
   const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (await $.env.get('HOME'))
-  claudeJson ??= { path: `${dir}/.claude.json`, project: await projectOf($), disabled: [], user: [], local: [] }
+  claudeJson ??= { path: `${dir}/.claude.json`, project: await projectOf($), user: [], local: [] }
   const file = claudeJson
   const stat = await $.fs.stat(file.path).catch(() => undefined)
   if (stat?.mtimeMs !== file.mtimeMs) {
     try {
       const json = stat ? JSON.parse(await $.fs.read(file.path)) : {}
-      const project = json.projects?.[file.project]
-      file.disabled = project?.disabledMcpServers ?? []
       file.user = Object.keys(json.mcpServers ?? {})
-      file.local = Object.keys(project?.mcpServers ?? {})
+      file.local = Object.keys(json.projects?.[file.project]?.mcpServers ?? {})
       file.mtimeMs = stat?.mtimeMs
     } catch {
       // Caught mid-write: the next tick reads it again.
@@ -493,8 +487,8 @@ async function serverNames($: EngineInterface, path: string) {
   }
 }
 
-// MEMORY.md "The `mcp` Sidebar plugin reads live tools and MCP config names;
-// it never probes": the approved project servers in `.mcp.json` from the cwd
+// MEMORY.md "The `mcp` Sidebar plugin joins Claude Code's server list with the
+// session's calls": the approved project servers in `.mcp.json` from the cwd
 // up to (not including) `/`, the policy's `managedMcpServers`, and the
 // enterprise `managed-mcp.json`.
 async function readMcpFiles($: EngineInterface, cwd?: string) {
@@ -558,63 +552,92 @@ async function refreshGlass($: EngineInterface) {
   if (value !== glass) await $.state.set(GLASS, glass)
 }
 
-// MEMORY.md "The `mcp` Sidebar plugin reads live tools and MCP config names; it never probes".
+// MEMORY.md "The `mcp` Sidebar plugin joins Claude Code's server list with the
+// session's calls": the tick's share.
 async function refreshMcp($: EngineInterface) {
   if (mcpRunning) return
   mcpRunning = true
   try {
-    mcpTimeout ??= Number(await $.env.get('MCP_TIMEOUT')) || 30_000
-    const timeoutMs = mcpTimeout // the closure below reads it after an await
-    const moved = cwdMoved
-    cwdMoved = false
-    const [tools, file, now, { value: observed = {} }] = await Promise.all([
+    const [{ value: listed }, tools, file, { value: observed = {} }, { value: held }] = await Promise.all([
+      $.state.get(ENGINE_SERVERS),
       $.tool.list(),
       readClaudeJson($),
-      $.clock.now(),
       $.state.get(MCP_OBSERVED),
+      $.state.get(MCP_SERVERS),
     ])
     const sources = { ...mcpFiles, user: file.user, local: file.local, observed: { ...mcpObserved, ...observed } }
-    await writeMcpRows($, (rows) =>
-      mcpRows({
-        rows: moved ? rows.filter((row) => row.state !== 'off') : rows,
-        tools,
-        disabled: file.disabled,
-        names: mcpNames,
-        now,
-        timeoutMs,
-        sources,
-        busy: mcpCalls,
-      }),
-    )
+    const servers = listed ? mcpServers(listed, tools, sources) : null
+    if (differs(servers, held ?? null)) await $.state.set(MCP_SERVERS, servers)
+    await refillMcpUses($)
   } finally {
     mcpRunning = false
   }
 }
 
-// The one writer of the MCP rows: both the 1 s tick and the `tool.call`
-// bracket go through it, one write at a time. It reads the rows `$.state`
-// holds, hands them to `derive` (the tick's own rows, or the rows as they
-// stand), applies the in-flight count **here**, and compares against the rows
-// it read itself.
-//
-// Doing all of that inside the queued callback is what keeps the row honest.
-// A write that computed its rows earlier and set them later would put back the
-// count as it stood then: a release landing in between would be overwritten
-// and the row would keep sweeping until the next tick — up to a second of a
-// row that says working when nothing is. Busy may read stale-cold, never
-// stale-hot, and it settles at once.
-//
-// The busy flag reaches the Sidebar through these rows, so the row redraws and
-// the sweep starts as the call crosses the wire and stops the instant the last
-// one ends, without waiting for a tick.
-function writeMcpRows($: EngineInterface, derive?: (rows: readonly McpRow[]) => readonly McpRow[]) {
-  const write = mcpWrites.then(async () => {
-    const { value: rows = [] } = await $.state.get(MCP)
-    const busy = withBusy(derive ? derive(rows) : rows, mcpCalls)
-    if (JSON.stringify(busy) !== JSON.stringify(rows)) await $.state.set(MCP, busy)
+function mcpUsesKey($: EngineInterface): KeptValue<McpUse[]> {
+  return {
+    session: () => $.session.id(),
+    later: (run) => $.clock.after(0, run),
+    read: () => $.state.get(MCP_USES),
+    write: (value, ifVersion) => $.state.set(MCP_USES, value, { ifVersion, lasts: 'transcript' }),
+  }
+}
+
+// With no kept value, reads the calls from the messages: a session from before
+// ctui kept them, or a rewind to before the first one. The messages can already
+// hold a call that ctui still adds itself.
+async function refillMcpUses($: EngineInterface) {
+  const [{ value }, session] = await Promise.all([$.state.get(MCP_USES), $.session.id()])
+  if (value) return
+  const replayed = await replaySession($)
+  await keep(mcpUsesKey($), session, (held) => {
+    const early = mcpCalls.filter(({ isCounted }) => !isCounted)
+    return held ?? usesFrom(replayed, new Set(early.map(({ id }) => id)))
   })
-  mcpWrites = write.catch(() => undefined)
-  return write
+}
+
+// A call with the session of its start, and the write of its count.
+type McpUseCall = McpCall & { session?: string; counted?: Promise<unknown> }
+
+function startMcpCall($: EngineInterface, { tool, tool_use_id: id, agentId }: { tool: string; tool_use_id: string; agentId?: string }): McpUseCall {
+  const call: McpUseCall = { id, tool, isRunning: true, isCounted: false }
+  mcpCalls = [...mcpCalls, call]
+  $.ui.invalidate('ui.render')
+  // A refusal costs the count of this call, never the call.
+  call.counted = countMcpCall($, call, agentId).catch(() => undefined)
+  return call
+}
+
+async function countMcpCall($: EngineInterface, call: McpUseCall, agentId: string | undefined) {
+  const [session, agent] = await Promise.all([$.session.id(), agentTypeOf($, agentId)])
+  call.session = session
+  await refillMcpUses($)
+  await keep(mcpUsesKey($), session, (held) => {
+    if (!held) return undefined
+    call.isCounted = true
+    return addUse(held, { tool: call.tool, ...(agent !== undefined && { agent }) })
+  })
+}
+
+// The mark stops at once. The call stands for its count until the kept uses have it.
+async function endMcpCall($: EngineInterface, call: McpUseCall, hasFailed: boolean) {
+  call.isRunning = false
+  $.ui.invalidate('ui.render')
+  try {
+    await call.counted
+    if (hasFailed) await keep(mcpUsesKey($), call.session, (held) => held && addFailure(held, call.tool))
+  } finally {
+    mcpCalls = mcpCalls.filter((held) => held !== call)
+    $.ui.invalidate('ui.render')
+  }
+}
+
+// The agent type of a subagent; none for the main conversation. Refused, or for
+// an agent that the list lacks, it is `subagent`.
+async function agentTypeOf($: EngineInterface, agentId: string | undefined) {
+  if (!agentId) return undefined
+  const agents = await $.agent.list().catch(() => [])
+  return agents.find(({ id }) => id === agentId)?.type ?? 'subagent'
 }
 
 // MEMORY.md "The `todo` Sidebar plugin turns the task tools on by default":
@@ -1171,9 +1194,7 @@ async function startSkillCall($: EngineInterface, given: string, agentId: string
   // Refused, the load moves its mark, but the list does not keep it.
   const session = await $.session.id().catch(() => undefined)
   const at = await $.clock.now().catch(() => 0)
-  // Refused, or for an agent that the list lacks, the row names no agent type.
-  const agents = agentId === undefined ? [] : await $.agent.list().catch(() => [])
-  const agent = agentId && (agents.find(({ id }) => id === agentId)?.type ?? 'subagent')
+  const agent = await agentTypeOf($, agentId)
   const call: SkillCall = { name: fullName(given, catalog ?? NO_CATALOG), at, state: 'loading', hints: {}, ...(session && { session }), ...(agent && { agent }) }
   skillCalls = [...skillCalls, call]
   $.ui.invalidate('ui.render')
@@ -1409,11 +1430,9 @@ export const register: Register = (on, given) => {
     return next(e)
   })
 
-  // Names a server's row as /mcp does, and with Task tools on keeps the tools
-  // that start and move a list in the prompt, so their own text nudges Claude to keep one.
+  // With Task tools on, keeps the tools that start and move a list in the
+  // prompt, so their own text nudges Claude to keep one.
   on('tool.describe', async ($, e, next) => {
-    const [segment, name] = serverName(e.tool, e.provider.plugin) ?? []
-    if (segment && name) mcpNames[segment] = name
     if (config.todo.tools && PINNED_TASK_TOOLS.has(e.tool)) {
       const described = { ...(await next(e)), isDeferred: false }
       return LIST_STARTERS.has(e.tool) ? { ...described, description: `${described.description}\n\n${LIST_RULE}` } : described
@@ -1434,11 +1453,10 @@ export const register: Register = (on, given) => {
     return text ? { sections: [...answer.sections, { id: 'ctui:todo', text, scope: 'session' }] } : answer
   })
 
-  // After /cd the disabled list is another project's: re-derive its key, and
-  // drop the off rows the old list made. Observe only.
+  // After /cd the local and project servers are another project's: read their
+  // names again. Observe only.
   on('classic.CwdChanged', ($, e, next) => {
     claudeJson = undefined
-    cwdMoved = true
     // Another directory's servers of the same names may come from elsewhere.
     mcpObserved = {}
     if (needs.has('mcp')) {
@@ -1461,22 +1479,17 @@ export const register: Register = (on, given) => {
   })
 
   on('tool.call', async ($, e, next) => {
-    // A call to an MCP server is bracketed here — counted before `next`,
-    // released in the `finally`, so an error and an abort both release it —
-    // and its row sweeps while the count is above zero. The event carries no
-    // provider, so the server comes from the tool name.
-    const server = needs.has('mcp') ? serverOfTool(e.tool) : undefined
-    if (server) {
-      mcpCalls = { ...mcpCalls, [server]: (mcpCalls[server] ?? 0) + 1 }
-      void writeMcpRows($).catch(() => undefined)
-    }
+    // A mod above can make its own call from this one, under the same id.
+    const isMcp = e.tool.startsWith('mcp__') && !mcpCalls.some(({ id }) => id === e.tool_use_id)
+    const call = isMcp ? startMcpCall($, e) : undefined
+    let hasFailed = true
     try {
-      return await next(e)
+      const done = await next(e)
+      hasFailed = done.deny !== undefined || done.isError === true
+      return done
     } finally {
-      if (server) {
-        mcpCalls = { ...mcpCalls, [server]: Math.max((mcpCalls[server] ?? 1) - 1, 0) }
-        void writeMcpRows($).catch(() => undefined)
-      }
+      // A plain "No" and Esc abort the call, and no such call failed.
+      if (call) void endMcpCall($, call, hasFailed && !next.signal.aborted).catch(() => undefined)
       if (needs.has('git') && GIT_TOOLS.has(e.tool)) void refreshGit($).catch(() => undefined)
     }
   })
@@ -1683,7 +1696,10 @@ export const register: Register = (on, given) => {
     stopEstimates()
     toasts = toasts.filter(isNotice)
     lostEnds.clear()
-    if (e.reason === 'clear' || e.reason === 'resume') skillCalls = []
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      skillCalls = []
+      mcpCalls = []
+    }
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
     if (tracking && (e.reason === 'clear' || e.reason === 'resume')) {
       const { value = {} } = await $.state.get(TASKS)
@@ -1768,7 +1784,7 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcp, todo, usedSkills, versions, tasks, work, glass, rowBackground] = await Promise.all([
+    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcpListed, mcpUses, todo, usedSkills, versions, tasks, work, glass, rowBackground] = await Promise.all([
       $.state.get(FOLDED),
       $.state.get(OPEN),
       $.state.get(SCROLL),
@@ -1779,7 +1795,8 @@ export const register: Register = (on, given) => {
       $.state.get(SPEED_LIVE),
       $.state.get(MONTH),
       $.state.get(NOW),
-      $.state.get(MCP),
+      $.state.get(MCP_SERVERS),
+      $.state.get(MCP_USES),
       $.state.get(TODO),
       $.state.get(USED_SKILLS),
       $.state.get(VERSIONS),
@@ -1806,7 +1823,7 @@ export const register: Register = (on, given) => {
         speedLive: speedLive.value,
         monthCost: month.value?.usd,
         now: now.value,
-        mcp: mcp.value,
+        mcp: mcpList(mcpListed.value ?? undefined, mcpUses.value ?? [], mcpCalls),
         todo: todo.value,
         skills: skillList(usedSkills.value ?? [], skillCalls.map((call) => loadOf(call, call.state)), catalog),
         versions: versions.value,

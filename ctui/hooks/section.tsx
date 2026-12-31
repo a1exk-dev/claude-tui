@@ -55,7 +55,7 @@ function termOf(value: CtuiValue, c: Colors): TallyTerm {
 function rowsOf(block: CtuiBlock, position: string, draw: SectionDraw): BodyRow[] {
   if (block.type === 'list' || block.type === 'closed-list') {
     const list = block.id ?? position
-    const entries = block.rows.map((row) => entryOf(draw, list, row))
+    const entries = block.rows.map((row) => entryOf(draw, list, row, block.limit))
     return block.type === 'list' ? longList(draw, list, entries, block.limit) : closedList(draw, list, block.text, entries, block.limit)
   }
   return nodesOf(block, draw).map((node) => ({ node }))

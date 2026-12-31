@@ -90,6 +90,24 @@ test('one text is open in a section at a time; its lists stay open, and a fold c
   expect(closeItems(open, 'skills')).toEqual({ mcp: ['more:0'] })
 })
 
+// cspell:ignore tooluser
+const TOOLS: CtuiRow[] = [{ id: 'x', name: 'x', detail: ['1 tool', 'user'], rows: named('a', 'b', 'c') }, { id: 'y', name: 'y', rows: [] }, ...named('z')]
+for (const { name, open, below } of [
+  { name: 'closed', open: [], below: [{ text: 'x1 tooluser+', item: 'rows:x' }] },
+  { name: 'open', open: ['rows:x'], below: [{ text: 'x1 tooluser−', item: 'rows:x' }, ...plain('a', 'b'), { text: '↓ more', item: 'more:rows:x' }] },
+  { name: 'open in full', open: ['rows:x', 'more:rows:x'], below: [{ text: 'x1 tooluser−', item: 'rows:x' }, ...plain('a', 'b', 'c'), { text: '↑ less', item: 'more:rows:x' }] },
+]) {
+  test(`a row with rows shows them as a Long list with the same limit: ${name}`, async ($, on) => {
+    expect(await rowsOf($, on, [{ type: 'list', rows: TOOLS, limit: 2 }], open)).toEqual([...below, ...plain('y '), MORE])
+  })
+}
+
+test('rows open side by side, and the rest of a Long list closes with its row', () => {
+  const open = toggleItem(toggleItem({ mcp: ['rows:x', 'more:0'] }, 'mcp', 'rows:y'), 'mcp', 'more:rows:x')
+  expect(open).toEqual({ mcp: ['rows:x', 'more:0', 'rows:y', 'more:rows:x'] })
+  expect(toggleItem(open, 'mcp', 'rows:x')).toEqual({ mcp: ['more:0', 'rows:y'] })
+})
+
 const TALLY: CtuiTally = {
   type: 'tally',
   items: [{ mark: 'in-progress', count: 1 }, { mark: 'failed', count: 0 }, { mark: 'off' }, { text: '×22', color: 'muted' }],

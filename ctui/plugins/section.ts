@@ -23,8 +23,16 @@ export type BarPart = { glyph: string; color: CtuiColor; value: number }
 // Internal.
 export type CtuiColumn = { value: string; label: string }
 
-// `in-progress` moves; `in-progress-still` is the same mark at rest.
-export type CtuiMark = 'done' | 'waiting' | 'failed' | 'off' | 'in-progress' | 'in-progress-still' | { glyph: string; color: CtuiColor }
+// `in-progress` moves; `in-progress-still` is the same mark at rest. Internal: `moves` is `in-progress` in another color.
+export type CtuiMark =
+  | 'done'
+  | 'waiting'
+  | 'failed'
+  | 'off'
+  | 'in-progress'
+  | 'in-progress-still'
+  | { glyph: string; color: CtuiColor }
+  | { moves: true; color: CtuiColor }
 
 export type CtuiRowLimit = RowLimit
 
@@ -42,6 +50,11 @@ export type CtuiRow = {
   // Internal. A click shows this text below the row. One is open in a section
   // at a time, so rows of 2 lists with one id open together.
   text?: string
+  // Internal. A click shows these rows below the row, as a Long list with the
+  // limit of the row's own list. More than one row can be open. `+` or `−` ends
+  // the row; with no rows it ends with a blank and has no click.
+  rows?: CtuiRow[]
+  detailGap?: number // Internal. The columns between two details, 2 by default.
 }
 
 // One item of a folded title. A mark with a count of 0 does not show.
