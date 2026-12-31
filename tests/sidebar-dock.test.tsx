@@ -216,10 +216,10 @@ test('the person can’t close the Sidebar; a plugin close passes', async () => 
 })
 
 test('a wheel tick scrolls the sections and the engine’s window stays', async ($, on) => {
-  // 6 body rows leave 4 for the 5 section headers once the padding takes 2.
+  // 6 body rows leave 2 for the sections: the padding takes 2, the gear's row and the gap above it 2.
   const pane = await $.ui.mount({ ...PANE, props: paneProps('dock', 6) })
-  expect(await pane.find({ text: '↓ more' })).toBeDefined()
-  expect(await pane.find({ text: '↑ more' })).toBeUndefined()
+  const bar = async () => (await pane.findAll({ type: 'Text', text: /^[┃│]$/ })).map(({ text }) => text).join('')
+  expect(await bar()).toBe('┃│')
   const moved = await $.ui.scroll({
     component: 'Pane',
     requestId: 'sidebar',
@@ -231,7 +231,7 @@ test('a wheel tick scrolls the sections and the engine’s window stays', async 
   })
   expect(moved).toEqual({})
   await pane.redraw()
-  expect(await pane.find({ text: '↑ more' })).toBeDefined()
+  expect((await sectionsOf(pane))[0]).toBe('limits')
 })
 
 test('a section starts from <id>_folded and folds on a press', { options: { mcp_folded: true } }, async ($) => {
@@ -264,12 +264,12 @@ test(
   },
 )
 
-test('a fold arrow draws muted, and accent under the pointer', async ($) => {
+test('a fold arrow draws muted, and main under the pointer', async ($) => {
   const pane = await $.ui.mount({ ...PANE, props: paneProps('dock') })
   const color = async () => (await pane.find({ in: 'fold-mcp' }))?.props.color
   expect(await color()).toBe('inactive')
   await pane.pointer({ type: 'enter', x: 0, y: 0, in: 'fold-mcp' })
-  expect(await color()).toBe('suggestion')
+  expect(await color()).toBe('text')
   await pane.pointer({ type: 'leave', x: 0, y: 0, in: 'fold-mcp' })
   expect(await color()).toBe('inactive')
 })
@@ -307,7 +307,7 @@ test('a Client placeholder nested in a title row draws as its Client in place', 
   const pane = await $.ui.mount({ ...PANE, props: paneProps('dock') })
   const [row] = (await pane.findAll({ type: 'Box' })).filter(({ children }) => JSON.stringify(children).includes('"foldrow-mcp"')).slice(-1)
   expect(row?.children).toMatchObject([
-    { type: 'Client', props: { key: 'fold-mcp', module: 'hooks/press.tsx', props: { label: '▼', scope: 'foldrow-mcp' } } },
+    { type: 'Client', props: { key: 'fold-mcp', module: 'hooks/press.tsx', props: { label: '▼', row: { scope: 'foldrow-mcp' } } } },
     { type: 'Client', props: { key: 'foldrow-mcp', module: 'hooks/foldrow.tsx', width: 37, flexGrow: 1, props: { title: 'MCP', scope: 'foldrow-mcp' } } },
   ])
 })
@@ -320,21 +320,22 @@ test('while the Sidebar holds the focus, the first click on a title row folds', 
   expect((await pane.find({ key: 'foldrow-todo' }))?.type).toBe('Client')
 })
 
-test('a title row lights in accent as one with its fold arrow, with no underline', async ($) => {
+test('the title row below the pointer takes the row background as one with its fold arrow, which turns main', async ($) => {
   const pane = await $.ui.mount({ ...PANE, props: paneProps('dock') })
   // The surface applies a `hover` while the pointer is anywhere in its scope.
   const scope = 'foldrow-mcp'
-  const row = (await pane.drawn({ in: 'foldrow-mcp' })) as { hover: unknown; children: { hover: unknown }[] }
+  const backgroundColor = 'userMessageBackgroundHover'
+  const row = (await pane.drawn({ in: 'foldrow-mcp' })) as { hover: unknown; children: { hover?: unknown }[] }
   expect(row).toMatchObject({
     type: 'Box',
     children: [{ type: 'Text', props: { bold: true, color: 'text' } }, { type: 'Box' }],
   })
-  expect(row.hover).toEqual({ scope })
-  expect(row.children[0]?.hover).toEqual({ scope, color: 'suggestion' })
+  expect(row.hover).toEqual({ scope, backgroundColor })
+  expect(row.children[0]?.hover).toBeUndefined()
   expect(await pane.drawn({ in: 'fold-mcp' })).toMatchObject({
     type: 'Text',
     props: { color: 'inactive' },
-    hover: { scope, color: 'suggestion' },
+    hover: { scope, color: 'text', backgroundColor },
   })
 })
 
@@ -362,6 +363,32 @@ test('after a wheel tick, a click on a moved title folds that section', async ($
   expect(folded.filter(([, arrow]) => arrow === '▶\uFE0E')).toEqual([['fold-limits', '▶\uFE0E']])
 })
 
+for (const { name, isFocused } of [
+  { name: 'at rest', isFocused: false },
+  { name: 'while the Sidebar holds the focus', isFocused: true },
+]) {
+  test(`a press on the gear opens the menu and waits for the open: ${name}`, async ($, on) => {
+    const clock = mock.clock(on)
+    const opens: PaneOpenArgs[] = []
+    on('ui.open', async (_, e) => {
+      opens.push(e)
+      await clock.sleep(100)
+      return { value: { isPlaced: true } }
+    })
+    const pane = await $.ui.mount({ ...PANE, props: paneProps('dock', 30, isFocused) })
+    let isDone = false
+    const press = pane.press({ key: 'gear' }).then(() => {
+      isDone = true
+    })
+    await clock.settle()
+    expect(opens).toMatchObject([{ id: 'ctui', focus: true }])
+    expect(isDone).toBe(false)
+    await clock.advance(100)
+    await press
+    expect(isDone).toBe(true)
+  })
+}
+
 const STATUS = [
   '# branch.oid c1e879e48fada468970e942e80559adfe77c8713',
   '# branch.head main',
@@ -371,15 +398,15 @@ const STATUS = [
 ].join('\n')
 
 // Answers the git runs, the cwd, HOME, the manifest read, the version and the usage beneath the plugin.
-function host(on: On, git: { runs: string[][]; status: string; exitCode?: number; slow?: () => Promise<void> }) {
+function host(on: On, git: { runs: string[][]; status: string; exitCode?: number; slow?: () => Promise<void>; file?: { path: string; text: string } }) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/home/a/Projects/x' }))
   on('env.get', () => ({ value: '/home/a' }))
   on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('agent.list', () => ({ value: [] }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000 }, rateLimits: [] } }))
-  on('fs.read', () => ({ value: '{}' }))
-  on('fs.exists', () => ({ value: false }))
+  on('fs.read', (_, e) => ({ value: e.path === git.file?.path ? git.file.text : '{}' }))
+  on('fs.exists', (_, e) => ({ value: e.path === git.file?.path }))
   on('fs.stat', () => {
     throw new Error('ENOENT')
   })
@@ -467,7 +494,7 @@ test('outside a repo the header is the path alone', async ($, on) => {
   expect(await pane.find({ text: /[\ue725\ue702\ue728]/ })).toBeUndefined()
 })
 
-test('on a detached HEAD the branch row shows the glyph and the short sha', async ($, on) => {
+test('on a detached HEAD the branch row shows the glyph, the short sha and detached in warning', async ($, on) => {
   const clock = mock.clock(on)
   const status = '# branch.oid 63568e2e396d887fc74b6f1d1f21f4c539c12044\n# branch.head (detached)'
   host(on, { runs: [], status })
@@ -475,6 +502,16 @@ test('on a detached HEAD the branch row shows the glyph and the short sha', asyn
   await clock.settle()
   const pane = await $.ui.mount({ ...PANE, props: paneProps('dock') })
   expect(await pane.find({ text: `${BRANCH} 63568e2` })).toBeDefined()
+  expect((await pane.find({ type: 'Text', text: 'detached' }))?.props.color).toBe('warning')
+})
+
+test('in a folder of a linked worktree the branch row shows its sign', async ($, on) => {
+  const clock = mock.clock(on)
+  host(on, { runs: [], status: STATUS, file: { path: '/home/a/Projects/.git', text: 'gitdir: /home/a/main/.git/worktrees/x\n' } })
+  await $.session.start({ cwd: '/home/a/Projects/x', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const pane = await $.ui.mount({ ...PANE, props: paneProps('dock') })
+  expect(await pane.find({ text: '\u{f0645} main' })).toBeDefined()
 })
 
 test('a clean repo with no upstream shows the branch row alone, with no lone glyph', async ($, on) => {

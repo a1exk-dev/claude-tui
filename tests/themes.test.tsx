@@ -87,14 +87,19 @@ test('with a Theme selected the Sidebar draws its role hexes', { options: { them
   expect(colors.filter((color) => keys.includes(color as string))).toEqual([])
 })
 
-test("with a Theme selected a title row hovers in the Theme's accent", { options: { theme: 'everforest' } }, async ($, on) => {
-  mock.clock(on)
-  files(on)
-  const { drawn } = await sidebar($)
-  const hover = { scope: 'foldrow-context', color: EVERFOREST.overrides.suggestion }
-  expect(await drawn.drawn({ in: 'foldrow-context' })).toMatchObject({ children: [{ type: 'Text', hover }, { type: 'Box' }] })
-  expect(await drawn.drawn({ in: 'fold-context' })).toMatchObject({ type: 'Text', hover })
-})
+for (const { name, env, backgroundColor } of [
+  { name: "12% of the Theme's text in its glass", env: {}, backgroundColor: '#494d4e' },
+  { name: 'a grey under tmux', env: { TMUX: '/tmp/tmux-1000/default,1,0' }, backgroundColor: '#4c4c4c' },
+]) {
+  test(`with a Theme selected the title row below the pointer has its own background: ${name}`, { options: { theme: 'everforest' } }, async ($, on) => {
+    mock.clock(on)
+    files(on, env)
+    const { drawn } = await sidebar($)
+    const scope = 'foldrow-context'
+    expect(await drawn.drawn({ in: 'foldrow-context' })).toMatchObject({ hover: { scope, backgroundColor } })
+    expect(await drawn.drawn({ in: 'fold-context' })).toMatchObject({ hover: { scope, color: EVERFOREST.overrides.text, backgroundColor } })
+  })
+}
 
 test('under inherit the Sidebar draws with key names', async ($, on) => {
   mock.clock(on)
@@ -181,7 +186,7 @@ function claudeHome(on: On, world: { theme: string; file: string; mtimeMs: numbe
   })
 }
 
-test('under inherit a custom /theme without a dock color paints its glass, and follows a switch', { options: OFF }, async ($, on) => {
+test('under inherit a custom /theme without a dock color paints its glass and the row below the pointer, and follows a switch', { options: OFF }, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const world = { theme: 'custom:omarchy', file: omarchy('#1a1b26', '#a9b1d6'), mtimeMs: 1 }
   claudeHome(on, world)
@@ -189,19 +194,25 @@ test('under inherit a custom /theme without a dock color paints its glass, and f
   await clock.settle()
   const drawn = await pane($, 'sidebar')
   const background = async () => ((await drawn.drawn()) as { props: { backgroundColor?: string } }).props.backgroundColor
+  // Skills stays on in OFF: its title row.
+  const rowBackground = async () =>
+    ((await drawn.drawn({ in: 'foldrow-skills' })) as { hover?: { backgroundColor?: string } }).hover?.backgroundColor
   expect(await background()).toBe('#232431')
+  expect(await rowBackground()).toBe('#333545')
 
   // An Omarchy switch to Everforest rewrites the file.
   Object.assign(world, { file: omarchy('#2d353b', '#d3c6aa'), mtimeMs: 2 })
   await clock.advance(1000)
   await drawn.redraw()
   expect(await background()).toBe('#373e42')
+  expect(await rowBackground()).toBe('#4a4e4e')
 
   // A built-in /theme pick: Claude Code's dock, no paint.
   world.theme = 'dark'
   await clock.advance(1000)
   await drawn.redraw()
   expect(await background()).toBeUndefined()
+  expect(await rowBackground()).toBe('userMessageBackgroundHover')
 })
 
 test('under tmux a custom /theme without a dock color paints its glass as a grey', { options: OFF }, async ($, on) => {

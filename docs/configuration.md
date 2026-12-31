@@ -80,15 +80,16 @@ ctui draws with Claude Code's theme colors, so it follows the theme you pick in 
 
 | Key | Where ctui uses it |
 |---|---|
-| `text` | The Sidebar's main text: the path, the branch, `↑N ↓N`, section titles, bar percents, the Limits labels, MCP names, skill names, the task in progress, agent names, the versions. |
+| `text` | The Sidebar's main text: the path, the branch, `↑N ↓N`, section titles, the fold arrow and the gear below the pointer, bar percents, the Limits labels, MCP names, skill names, the task in progress, agent names, the versions. |
 | `success` | Git `+staged` and `+added` lines, a bar's fill below 50%, MCP `●`, a finished agent or shell `󰄳`. |
-| `warning` | Git `!modified`, a bar's fill from 50% to 85%, MCP `!` and `◐`, the in-progress task's `󰪞…󰪥` spinner, the `󰪞…󰪥` of a running agent or shell and of a folded title, an interrupted tool row. |
+| `warning` | Git `!modified` and `detached`, a bar's fill from 50% to 85%, MCP `!` and `◐`, the in-progress task's `󰪞…󰪥` spinner, the `󰪞…󰪥` of a running agent or shell and of a folded title, an interrupted tool row. |
 | `error` | Git `-removed` lines, a bar's fill from 85%, MCP `✕`, a failed agent or shell `󰅙`, a failed tool row. |
 | `suggestion` | Git `≡stashes`. |
-| `inactive` | The Git glyphs leading the branch, changeset and lines-changed rows, Git `?untracked` and "lines changed", the fold arrows, section counts and folded summaries, tokens, cost and reset times, MCP sources, `·`, `N tools` and `off`, skill sources and their icons, done tasks and pending task text, agent details and elapsed times, `▸ N more` and `↑ more`/`↓ more`, the versions labels. |
-| `subtle` | The `─` rules between Sidebar sections and the `═` rule under the git header, the empty `─` part of each bar, MCP `○`, a stopped agent or shell `󰍷`, `no skills used yet`, the pending task `󰄰`, the `│` in the versions footer. |
+| `inactive` | The Git glyphs leading the branch, changeset and lines-changed rows, Git `?untracked` and "lines changed", the fold arrows, section counts and folded summaries, tokens, cost and reset times, MCP sources, `·`, `N tools` and `off`, skill sources and their icons, done tasks and pending task text, agent details and elapsed times, `▸ N more`, the thumb of the scroll bar, the versions labels and the gear. |
+| `subtle` | The `─` rules between Sidebar sections and the `═` rule under the git header, the empty `─` part of each bar, MCP `○`, a stopped agent or shell `󰍷`, `no skills used yet`, the pending task `󰄰`, the `│` in the versions footer, the track of the scroll bar. |
 | `promptBorder` | The `┃` bar beside your prompts in the transcript. Claude Code also colors the prompt's `─` rules with it. |
 | `userMessageBackground` | The panel behind your prompts in the transcript. |
+| `userMessageBackgroundHover` | The background of a Sidebar title row and of the gear below the pointer, when ctui does not know the hex of both the Sidebar's background and `text`, for example with a built-in theme. With both, ctui mixes 12% of `text` into the background. |
 | `composerSidebarBackground` | The Sidebar's background. Claude Code paints the dock with it, and only a theme picked in `/theme` sets it. |
 
 `base` supplies every key the file leaves out. Keys outside this list (`claude`, `diffAdded`, ...) color the rest of Claude Code; add them to the same `overrides` if you want.

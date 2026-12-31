@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Live checks
 
-38 **checks** over 7 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
+40 **checks** over 7 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
 costs — so every resize, `/theme`, `setopt` and fold happens inside its session. You are the **lead**: run the
 gate, spawn one subagent per scenario, merge the rows they return into one report, print its path.
 
@@ -78,12 +78,12 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 | Prefix | Section | Checks |
 |---|---|---|
 | `docking/` | Sidebar docking | 6 |
-| `layout/` | Sidebar layout and scroll | 3 |
+| `layout/` | Sidebar layout and scroll | 4 |
 | `mcp/` | MCP | 3 |
 | `rewrites/` | Render-site rewrites | 2 |
 | `toasts/` | Toasts | 1 |
 | `themes/` | Themes | 9 |
-| `menu/` | The `/ctui` menu | 2 |
+| `menu/` | The `/ctui` menu | 3 |
 | `skills/` | Skills | 1 |
 | `todo/` | Todo | 6 |
 | `agents/` | Agents & shells | 3 |
@@ -92,7 +92,7 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 Write `$RUN/report.md` in this shape and print its path as the last thing you say:
 
 ```markdown
-## ctui live checks — PASS (38/38)
+## ctui live checks — PASS (40/40)
 
 plugin ctui v0.6.0-12-gda270ab
 engine @anthropic-ai/claude-code 2.1.300
@@ -109,7 +109,7 @@ run dir /tmp/ctui-live-checks-7Qa1Zx
 ### Themes
 | check | expected | measured | |
 |---|---|---|---|
-| themes/hover-colors | arrow and title in `suggestion` on hover | suggestion on cols 110-147 | PASS |
+| themes/hover-colors | the title row's background and a main arrow on hover | #d6d3ca on cols 110-147, arrow #100f0f | PASS |
 ```
 
 Write `cost` and `wall` as `—`: you can measure neither, since the cost lives in the result your caller reads and
@@ -119,7 +119,7 @@ session's. The block carries no turn count: `num_turns` counts only your own tur
 the pass's, so write none.
 
 The heading counts the passes. Under the sections, list each kept config dir as `scenario <name>: <path>` so a
-FAIL's config, transcript and settings are still readable at a named path. All 38 rows appear in every report,
+FAIL's config, transcript and settings are still readable at a named path. All 40 rows appear in every report,
 whatever the run found: one shape, always complete, is what makes it attachable.
 
 ## Driving a scenario
@@ -148,7 +148,7 @@ A step that throws prints `!! …` and leaves the session up, so a mistyped step
 stops a session that will not quit, and only this scenario's: it reads the `cfg` and `pid` files written above,
 since a shell variable does not survive from one Bash call to the next.
 
-## Scenario 1: `default-150` — 15 checks, 6 model turns
+## Scenario 1: `default-150` — 17 checks, 6 model turns
 
 Seed a scratch repo in `$S/repo` first — `git init`, a bare repo as `origin` with an upstream branch, one staged,
 one modified and one untracked file, one stash, and a project skill at `$S/repo/.claude/skills/ctuicheck/SKILL.md`
@@ -161,7 +161,7 @@ session does start as well as what it does not. Seed `--settings
 to read, and without the `env` every Agent call runs in the background, because the seeded session has no
 `web-fetch` agent, and `agents/foreground-end` has no foreground agent to read.
 
-At 150×45 the sections window ends at Skills, so **MCP and Agents start below it**, under `↓ more`. Scroll
+At 150×45 the sections window ends at Skills, so **MCP and Agents start below it**, and a scroll bar shows at col 149. Scroll
 them into view with three `wheel 120 20 down` notches before the first check that reads either section, and
 `grep` the title row again after any fold: folding a section lifts the rows under it, so the cell that folded
 it is not the cell that unfolds it.
@@ -178,7 +178,9 @@ it is not the cell that unfolds it.
 | `agents/glyph-columns` | one prompt asking Claude to start a background Explore agent that lists the folder; `watch 30 Agents`, `grep` the agent's own row, then `cells <row> 112 118` over it | the `circle_slice` codepoint at content column 0 (or `checkbox_marked_circle` once the agent has ended), its `fg`, the two gap cells, and the agent's name at content column 3 |
 | `agents/foreground-end` | one prompt asking Claude to start one `general-purpose` agent in the foreground, described as `foreground probe`, that runs `timeout 10 tail -f /dev/null` with Bash and then replies ok; `watch 30 general-purpose ·` for its row, `grep general-purpose ·` and `cells <row> 112 118` over it; then `watch 60 General-purpose done` for the toast and, in the same send, `grep general-purpose ·` | the row's glyph while the agent runs, one of `circle_slice_1..8`, then `checkbox_marked_circle` on the same row. Why the row ends: MEMORY.md, "Task ends come from notifications and the agent list; running tasks carry across `/clear` and `/resume`". The ended row leaves after 8 s, hence the one send. A row still running once the Agent call has returned is a FAIL |
 | `agents/fold-line-animates` | one prompt asking Claude to run `sleep 600` with Bash in the background and not wait; `watch 60 1 running`, `grep shells:` for the title row and `grep shell ·` for the row itself, then `anim 2 0.3 shell · `, `click 113 <the title row>` to fold, `anim 2 0.3 shells:`, then `grep shells:` again and click that row to unfold | the folded `Agents & shells:` row's in-progress term in each of its two samples, which **differ**, as the shell row's own glyph does in its two. A background shell, not the Explore agent above: that agent ends in about 3 s and its row is then dropped, leaving nothing to sample, while a shell holds the section in progress for as long as its command runs. The shell is the same state, not a stand-in for one: a running row sweeps whatever its kind (MEMORY.md, "Agent and shell events go to toasts, the live list goes to the sidebar"). A row that ended before the second folded sample is a FAIL naming what the row showed |
-| `layout/frame-and-footer` | `grep claude cli:`, `runs` the footer rows and the `│` column, at 53 and again at 42 | one footer row at 53 and two at 42, the `│` on every body row at the dock's left edge with the colours its cells carry, no update icon |
+| `layout/frame-and-footer` | `grep claude cli:`, `runs` the footer rows and the `│` column, at 53 and again at 42 | one footer row at 53 and two at 42, the gear U+F013 at the right edge of the last one (col 167 at 53, col 147 at 42) in `inactive`, the `│` on every body row at the dock's left edge with the colours its cells carry, no update icon |
+| `layout/scroll-bar` | at 150×45 with the sections taller than the window, `cells <row> 147 149` on the window's first and last rows; three `wheel 120 20 down`, the same cells again; `wheel` to the end; then fold every section, `dump` | the bar at col 149 only, `┃` in `inactive` and `│` in `subtle`, its thumb at the top, then lower, then at the last row; the path on its own row at each step; no `↑ more` or `↓ more`; no bar once the rows fit |
+| `menu/gear-opens-at-120` | `resize 120 45`, `grep claude cli:`; `click` the gear at col 117 on the footer's last row, `wait 2`, `dump`, `key \e`; then `key \x18\t`, `key \t` until `runs` shows the gear inverted, `key \r`, `wait 2`, `dump`, `key \e`; `resize 150 45` | the menu's `Settings` tab with its first row after the click and after Enter, each time without a prompt first |
 | `layout/no-child-processes` | `sh for i in $(seq 10); do pstree -a -p $(pgrep -n -f 'claude --plugin-dir'); sleep 1; done \| sort -u` | the distinct child commands seen over the 10 s: the seeded `ctuistub` server and short `git` runs, and no `claude -p` or `claude mcp list` |
 | `rewrites/rule-gutter` | one prompt: a wrapped several-line ask for a reply that ends with a 200-character unbroken token, plus a long `Bash` run; then `dump` | the rightmost text column the prompt panel, the reply and the `$ Bash` row each reach, none of them at 105 or right of it, with the reply's forced token wrapping at 104 and cols 105–106 blank; and, as the control, the rightmost column the prompt box's own border rule reaches, which ctui does not pad |
 | `skills/glyph-columns` | `type /ctuicheck`, `enter`, `wait 10`; `grep ctuicheck` for its Skills row, then `cells <row> 112 118` over that row | the icon of the skill's source at content column 0: U+F0256 for `project`, U+F0013 for `user`, whichever the row names at its right, its `fg`, the two gap cells, and the skill name's first text cell at content column 3 |
@@ -218,7 +220,7 @@ never run `omarchy theme set`** — nothing here assumes the operator's desktop,
 | `themes/latte-body` | `setopt theme="catppuccin-latte"` on `dark`, then `/theme` → `Catppuccin Latte`; `dumpbg` and the frame cells each time | `#e5e7ed` on the body both times, the frame differing then matching |
 | `themes/inherit-no-paint` | `setopt theme="inherit"` with `/theme` on `dark`; `dumpbg` the body and the frame | the same color on body and frame |
 | `themes/omarchy-mix` | `/theme` → `Live Check Fixture` under `inherit`; `dumpbg` | the body's flat color against the fixture's `inverseText` `#2d353b` mixed 6% toward its `text` `#d3c6aa`, which is `#373e42`. The id keeps its name because the rule exists for Omarchy's template, which writes a theme's background to `inverseText` |
-| `themes/hover-colors` | `setopt theme="flexoki-light"`; `move` onto a title row's blank middle, `runs` that row; `move` off the Sidebar, `runs` again | the arrow, title and `:` in `suggestion` on the row; `inactive` and bold `text` off it |
+| `themes/hover-colors` | `setopt theme="flexoki-light"`; `move` onto a title row's blank middle, `runs` that row; `move` off the Sidebar, `runs` again | one background run from the arrow to the count (cols 110–147), 12% of `text` in the glass, with the arrow in `text` on the row; the glass alone, with the arrow in `inactive`, off it. The title stays bold `text`. HARNESS.md holds the hexes |
 | `themes/focus-arrows` | `key \x18\t`, `runs` an arrow row; `key \t`; `key \r`; `key \e`, `runs` again | the arrows in the `/theme`'s grey while focused, the first inverted after Tab, its section folded after Enter, `#706e69` after Esc |
 | `themes/theme-list-from-ctui` | `type /theme`, `wait 2`, `dump` (scroll the list) | the 22 ctui Themes A–Z from `Catppuccin` to `White`, each tagged `from ctui`. The seeded `Live Check Fixture` is a custom theme, not one of the 22 |
 | `themes/dock-tint` | pick `Everforest`, then `Catppuccin Latte` in `/theme`; `dumpbg` the whole screen each time | the transcript and dock recolored in one step, the dock one flat `#363d41` then `#e5e7ed` |

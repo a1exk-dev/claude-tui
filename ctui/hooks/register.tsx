@@ -9,7 +9,7 @@ import { build } from './build'
 import { type Config, isMonthly, readConfig } from './config'
 import { belowFloor, floorToast } from './floor'
 import { fitsPromptLine, formatReset, modelEffort, promptLabel, savedEffort } from './format'
-import { parseGit, tildify } from './git'
+import { isWorktreeFile, parseGit, tildify } from './git'
 import { type McpSources, mcpRows, segmentOf, serverName, serverOfTool, withBusy } from './mcp'
 import {
   type Cached,
@@ -23,7 +23,7 @@ import {
   staleTranscripts,
   type Transcript,
 } from './month'
-import { grey, inheritGlass, themeFile } from './glass'
+import { grey, inheritGlass, rowBackgroundOf, themeFile } from './glass'
 import { addSkill, dirSource, type SkillHints, skillDirs, skillName, skillsFromMessages, sourceOf, stated } from './skills'
 import { failedText, HOTKEYS, isMonthlyKey, KEYS, MENU_START, monthlyKey, type Setting, settingKey, settingRows, menuView, moveId, NO_CONFIG, PARENT, rowId, rowKey, takenBy, themeSlug, type ThemeName, topKey, type TopPick, topPick } from './menu'
 import { inTurn, type Saved, savedOf, saveEntry, type StoreKey } from './settings'
@@ -70,6 +70,7 @@ const MODEL = { plugin: 'ctui', key: 'model' } as const
 const EFFORT = { plugin: 'ctui', key: 'effort' } as const
 const TURNS = { plugin: 'ctui', key: 'turns' } as const
 const GLASS = { plugin: 'ctui', key: 'glass' } as const
+const ROW_BACKGROUND = { plugin: 'ctui', key: 'rowBackground' } as const
 
 // The dock docks from 110 terminal columns; the Sidebar asks 42, or 53 from 160.
 const DOCK_COLUMNS = 110
@@ -169,6 +170,12 @@ async function ownCall<R extends { deny?: string; isError?: true; result?: unkno
   return ran.deny !== undefined || ran.isError ? ran : ({ result: ran.result } as R)
 }
 
+// Whether the cwd is in a linked worktree, whose `.git` is a file that names it.
+// Reading the folder of a main working tree throws.
+async function isWorktree($: EngineInterface) {
+  return isWorktreeFile(await $.fs.read(`${await projectOf($)}/.git`))
+}
+
 // A run still going takes this refresh as one more run after it ends.
 async function refreshGit($: EngineInterface) {
   if (gitRunning) {
@@ -185,12 +192,13 @@ async function refreshGit($: EngineInterface) {
       .catch(() => undefined)
     if (status?.exitCode === 0) {
       // On an unborn branch the numstat fails: it counts as 0.
-      const [stash, numstat] = await Promise.all([
+      const [stash, numstat, worktree] = await Promise.all([
         $.process.run(['git', '--no-optional-locks', 'stash', 'list']).catch(() => undefined),
         $.process.run(['git', '--no-optional-locks', 'diff', '--numstat', 'HEAD']).catch(() => undefined),
+        isWorktree($).catch(() => false),
       ])
       const out = (result: typeof stash) => (result?.exitCode === 0 ? result.stdout : '')
-      git.repo = parseGit(status.stdout, out(stash), out(numstat))
+      git.repo = { ...parseGit(status.stdout, out(stash), out(numstat)), ...(worktree && { worktree }) }
     }
     const { value } = await $.state.get(GIT)
     if (JSON.stringify(value) !== JSON.stringify(git)) await $.state.set(GIT, git)
@@ -438,13 +446,19 @@ async function refreshGlass($: EngineInterface) {
   const { value } = await $.state.get(GLASS)
   if (value !== undefined && path === themeSeen.path && stat?.mtimeMs === themeSeen.mtimeMs) return
   let glass: string | null
+  let rowBackground: string | null
   try {
-    glass = (path && stat && inheritGlass(JSON.parse(await $.fs.read(path)).overrides ?? {})) || null
+    const overrides = path && stat ? (JSON.parse(await $.fs.read(path)).overrides ?? {}) : {}
+    glass = inheritGlass(overrides) ?? null
+    rowBackground = rowBackgroundOf(overrides.composerSidebarBackground ?? glass, overrides.text) ?? null
   } catch {
     return // Caught mid-write: the next tick reads it again.
   }
   if (glass) glass = await paintable($, glass)
+  if (rowBackground) rowBackground = await paintable($, rowBackground)
   themeSeen = { path, mtimeMs: stat?.mtimeMs }
+  // The glass goes last: once it is there, no tick writes the row again.
+  if ((await $.state.get(ROW_BACKGROUND)).value !== rowBackground) await $.state.set(ROW_BACKGROUND, rowBackground)
   // A state value is never undefined: null clears the paint.
   if (value !== glass) await $.state.set(GLASS, glass)
 }
@@ -752,10 +766,15 @@ async function dropClick($: EngineInterface, id: string) {
 // The Sidebar's role colors and background: under `inherit` each role's theme
 // key and no background, else the selected Theme's overrides and its glass,
 // from `themes/<slug>.json`.
-async function themeLook($: EngineInterface, theme: string): Promise<Pick<SidebarInput, 'colors' | 'background'>> {
+async function themeLook($: EngineInterface, theme: string): Promise<Pick<SidebarInput, 'colors' | 'background'> & { rowBackground?: string }> {
   if (theme === 'inherit') return { colors: colors() }
   const { overrides } = JSON.parse(await $.fs.read(`${$.plugin.root}/themes/${theme}.json`))
-  return { colors: colors(overrides), background: await paintable($, overrides.composerSidebarBackground) }
+  const row = rowBackgroundOf(overrides.composerSidebarBackground, overrides.text)
+  return {
+    colors: colors(overrides),
+    background: await paintable($, overrides.composerSidebarBackground),
+    ...(row && { rowBackground: await paintable($, row) }),
+  }
 }
 
 // The manifest's `theme` options: under `claude -p` no `/config` row lists them.
@@ -806,6 +825,12 @@ async function openMenu($: EngineInterface) {
   // As wide as the Sidebar it docks over; inline ignores it, and fits the
   // menu's content up to `rows`.
   await $.ui.open({ id: MENU_PANE, title: 'Settings', focus: true, closeOnEscape: true, columns: requested ?? widthFor(DOCK_COLUMNS), rows: 24 })
+}
+
+// `/ctui`, and the gear in the Sidebar's footer.
+async function startMenu($: EngineInterface) {
+  await setMenu($, MENU_START)
+  await openMenu($)
 }
 
 async function menuOf($: EngineInterface): Promise<Menu> {
@@ -1386,7 +1411,7 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, expanded, scroll, git, usage, month, now, mcp, todo, skills, versions, tasks, glass] = await Promise.all([
+    const [folded, expanded, scroll, git, usage, month, now, mcp, todo, skills, versions, tasks, glass, rowBackground] = await Promise.all([
       $.state.get(FOLDED),
       $.state.get(EXPANDED),
       $.state.get(SCROLL),
@@ -1400,6 +1425,7 @@ export const register: Register = (on, given) => {
       $.state.get(VERSIONS),
       $.state.get(TASKS),
       $.state.get(GLASS),
+      $.state.get(ROW_BACKGROUND),
     ])
     // After `/clear` the engine redraws at once; the tick would refill up to 1 s later.
     if (needs.has('usage') && !usage.value) {
@@ -1423,6 +1449,7 @@ export const register: Register = (on, given) => {
         tasks: tasks.value,
       },
       config,
+      rowBackground: (inherit && rowBackground.value) || 'userMessageBackgroundHover',
       ...(await (look ??= themeLook($, config.theme))),
       // Under `inherit`, the active custom `/theme`'s glass, when it has no dock color.
       ...(inherit && glass.value && { background: glass.value }),
@@ -1431,6 +1458,7 @@ export const register: Register = (on, given) => {
       scroll: scroll.value ?? 0,
       focused: e.props.isFocused,
       onControl: (control) => void toggle($, control).catch(() => undefined),
+      onGear: () => startMenu($),
     })
     maxScroll = drawn.maxScroll
     // Each Client placeholder the Sidebar left is built as its Client here, in
@@ -1567,8 +1595,7 @@ export const register: Register = (on, given) => {
   // Text after `/ctui` is ignored: `/config` is the way to type a value.
   on('command.run', { command: 'ctui' }, async ($) => {
     if (!(await hasConfig($))) return { text: NO_CONFIG }
-    await setMenu($, MENU_START)
-    await openMenu($)
+    await startMenu($)
     return {}
   })
 

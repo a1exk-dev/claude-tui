@@ -49,7 +49,7 @@ Every setting, the sidebar sections and their options, an example Claude Code th
 
 ## Settings
 
-`/ctui` opens ctui's settings menu at once, even while Claude is replying.
+`/ctui` opens ctui's settings menu at once, even while Claude is replying. A click on the gear in the sidebar's footer opens it too.
 
 ![The Plugins screen of the /ctui menu](https://raw.githubusercontent.com/a1exk-dev/claude-tui/main/docs/design/menu-2-plugins.png)
 
@@ -87,7 +87,8 @@ What ctui reads:
 - `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), for the MCP section. That file also holds your sign-in and account data; ctui keeps only the names of your MCP servers (your own and this project's) and the project's list of servers you turned off, never a server's config, which can hold secrets.
 - The `.mcp.json` files from the working directory up, and the managed `managed-mcp.json`: server names only.
 - Your Claude Code settings, for which project MCP servers you approved and the model's effort, and the managed settings, for the names of managed MCP servers.
-- With the `inherit` theme and a custom Claude Code theme, that theme's file from `~/.claude/themes/`, to tint the sidebar.
+- With the `inherit` theme and a custom Claude Code theme, that theme's file from `~/.claude/themes/`, to tint the sidebar and its row below the pointer.
+- In a git repository, the `.git` file of the working tree, which says whether it is a linked worktree. ctui looks for it from the working directory up.
 - The session's messages: to rebuild the skills section when it starts empty (a new process, `/clear` or `/resume`), and, on a model with TodoWrite instead of the Task tools, to fill the todo section. ctui keeps only the names of the skills and commands used, whether each skill's folder is yours or the project's, and the last TodoWrite call's list.
 - This month's transcripts' cost lines, only while **Limits cost** is on, through the `grep` under [What ctui watches](#what-ctui-watches).
 
@@ -115,7 +116,8 @@ Its `tool.describe` hook changes what Claude reads about its tools in two ways. 
 These hooks change what Claude Code draws or does:
 
 - **Closing the sidebar.** You can't close the sidebar yourself (`ui.close`); only ctui's own close passes.
-- **Scrolling the sidebar.** ctui takes the sidebar's scroll (`ui.scroll`) and moves its sections itself; Claude Code's own scroll never runs.
+- **Scrolling the sidebar.** ctui takes the sidebar's scroll (`ui.scroll`) and moves its sections itself, below a header that stays; Claude Code's own scroll never runs.
+- **The gear** in the sidebar's footer opens the `/ctui` menu.
 - **The `/ctui` menu.** Its hidden hotkeys are denied focus, so the keyboard stays on the rows (`ui.focus`). Esc in a submenu goes back a level instead of closing the menu (`ui.close`); at the top, Esc closes it. A key press on a row (`ui.press`) and text in the Monthly cost field or the Themes filter (`ui.input`) pass on to Claude Code first; ctui then opens the screen, saves the setting in its own store, moves a section in the order or filters the Themes they ask for.
 - **Tool groups** are drawn expanded, so each call shows as its own row.
 - **Transcript rows** are restyled: Claude's replies, your own prompts, the Read, Edit, Write and Bash rows, the line under the prompt (`model · effort` added) and each turn's footer (its mode and model added).
