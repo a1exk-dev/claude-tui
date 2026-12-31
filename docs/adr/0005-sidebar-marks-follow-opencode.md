@@ -10,7 +10,7 @@ The Sidebar takes its marks and its motion from [opencode-status-sidebar](https:
 - The mark also moves in a folded title. The title row is one `Client`, and it can run its own frame timer. A live check must confirm the motion and the click first. If the check fails, the folded mark stays still.
 - A Todo mark moves only while the main turn runs. A subagent in the background does not count, because ctui cannot know which item it works on. When the main turn does not run, the item has the still mark, `U+F0AA3` in `warning`.
 - A skill moves while it loads. The mark says that the skill loads, not that Claude works with it, because Claude Code does not tell when the work with a skill ends. A skill that a person types as `/name` appears only after its load.
-- With the reduced-motion setting of Claude Code, each moving mark becomes the still mark. This part goes away if a mod cannot read the setting.
+- With the reduced-motion setting of Claude Code, each moving mark becomes the still mark. A live check confirmed that a `Client` reads the setting, also after a change during the session.
 
 ## Marks
 
