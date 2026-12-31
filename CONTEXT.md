@@ -35,6 +35,10 @@ A list in a **Sidebar plugin** that shows some of its rows and hides the rest: i
 
 A second list in a **Sidebar plugin** for the items of less interest, for example ended subagents. It starts with no item visible: one row with a text such as `2 ended`, and `+` at the right edge. A click shows the items and changes the sign to `−`. An open Closed list can itself be a **Long list**. In the code, `skills`, `mcp` and `agents` have one.
 
+## View
+
+The pane of **ctui** that shows one background shell or one subagent over the whole window: the live output of the shell, or the messages of the subagent. A click on a row of Agents & shells opens it, and `esc` closes it. It only reads, so it never stops the shell or the subagent. It is not Claude Code's own view of a subagent (`$.ui.view`), where `esc` stops a running subagent. It is also not the `view` function of a **Sidebar plugin** that draws itself.
+
 ## Theme
 
 A `ctui/themes/<slug>.json` file in Claude Code's theme format, selected in the `/ctui` menu's Themes screen, that recolors the **Sidebar** and paints its background. ctui bundles one per built-in Omarchy theme, generated from that theme's palette. Claude Code also lists each file in `/theme`, where it recolors all of Claude Code and the Sidebar's dock. `inherit`, the default, means no file: the Sidebar uses the user's current Claude Code theme and paints no background.

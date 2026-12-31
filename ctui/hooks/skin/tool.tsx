@@ -70,7 +70,10 @@ function firstErrorLine(output: unknown): string | undefined {
 }
 
 // The row for a call, or undefined for a tool ctui leaves to Claude Code.
-export function toolLine(props: RenderPropsOf['ToolUse'], where: Where): ToolLine | undefined {
+export function toolLine(
+  props: Pick<RenderPropsOf['ToolUse'], 'tool' | 'input' | 'isRunning' | 'isErrored' | 'isInterrupted' | 'output'>,
+  where: Where,
+): ToolLine | undefined {
   const glyph = GLYPHS.get(props.tool)
   if (!glyph) return undefined
   const line: ToolLine = { glyph, tool: props.tool, subject: subject(props.tool, (props.input ?? {}) as Record<string, unknown>, where) }

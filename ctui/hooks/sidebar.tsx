@@ -36,6 +36,7 @@ export type SidebarInput = {
   scroll: number
   focused: boolean // the Pane's `isFocused`
   onControl: (control: Control) => Promise<unknown> | void
+  onOpen: (section: SidebarId, row: string) => Promise<unknown> // opens the view of a row
   onGear: () => Promise<unknown> // opens the `/ctui` menu
 }
 
@@ -140,6 +141,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
       colors: c,
       rowBackground: input.rowBackground,
       open: input.open[plugin.id] ?? [],
+      onOpen: (row) => input.onOpen(plugin.id, row),
     }
     let drawn: DrawnSection
     let failure: string | undefined

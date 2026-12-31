@@ -93,6 +93,7 @@ async function draw($: Engine, on: On, input: Partial<SidebarInput> = {}, column
       focused: false,
       rowBackground: 'userMessageBackgroundHover',
       onControl: () => {},
+      onOpen: async () => {},
       onGear: async () => {},
       ...input,
     }).tree
