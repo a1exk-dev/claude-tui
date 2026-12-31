@@ -3,18 +3,20 @@ import type { ElementTable, RenderElement, RenderNode } from 'claude-code'
 import type { SectionConfig } from '../hooks/config'
 import type { FoldRowProps, TallyTerm } from '../hooks/foldrow'
 import type { PressProps } from '../hooks/press'
-import type { ContextFill, GitSnapshot, McpRow, SkillRow, Task, Todo, Usage, Versions } from '../types'
+import type { ContextFill, GitSnapshot, McpRow, SkillRow, Speed, SpeedStep, Task, Todo, Usage, Versions } from '../types'
 import type { Colors } from './colors'
 import type { CtuiSection } from './section'
 import type { SpinnerProps } from '../hooks/spinner'
 
-export type SidebarId = 'git' | 'context' | 'limits' | 'todo' | 'skills' | 'mcp' | 'agents' | 'versions'
+export type SidebarId = 'git' | 'context' | 'speed' | 'limits' | 'todo' | 'skills' | 'mcp' | 'agents' | 'versions'
 
 // What register.tsx loads for the enabled plugins' `needs`.
 export type SidebarData = {
   git?: GitSnapshot
   usage?: Usage
   context?: ContextFill
+  speed?: Speed
+  speedLive?: SpeedStep | null
   monthCost?: number // the ended sessions' cost this month, without the live session's
   now?: number
   mcp?: McpRow[]

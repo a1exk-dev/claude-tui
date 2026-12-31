@@ -209,7 +209,7 @@ test('/ctui opens the focused menu at its top level, whatever follows it', { opt
   expect(seen.opens).toEqual([OPEN])
   const pane = await menu($)
   expect(await pane.find({ type: 'Text', text: /^Settings/ })).toMatchObject({ text: 'Settings', props: { bold: true } })
-  expect(await rowsOf(pane)).toEqual(['Sidebar plugins 5/6 ›', 'Sequence default ›', 'Themes Tokyo Night ›', 'Sidebar on', 'Reset all 0 changed'])
+  expect(await rowsOf(pane)).toEqual(['Sidebar plugins 6/7 ›', 'Sequence default ›', 'Themes Tokyo Night ›', 'Sidebar on', 'Reset all 0 changed'])
   expect(await selectedOf(pane)).toEqual(['row-plugins'])
   expect(await hintsOf(pane)).toBe('↑↓ select  enter/←→ open/change  r reset  esc close')
   expect(seen.store.settings).toBeUndefined()
@@ -238,7 +238,7 @@ test('/ctui opens while a reply streams, and the reply keeps streaming', async (
   expect(await run($)).toEqual({})
   expect(seen.opens).toEqual([OPEN])
   const pane = await menu($)
-  expect(await textAt(pane, 'row-plugins')).toBe('Sidebar plugins 6/6 ›')
+  expect(await textAt(pane, 'row-plugins')).toBe('Sidebar plugins 7/7 ›')
 
   const second = await stream.next()
   if (!second.done) push(second.value)
@@ -384,7 +384,7 @@ test('in a low pane, the wheel scrolls the list and keeps the selection on a vis
   expect((await rowsOf(pane)).map((row) => row.slice(2, 5))).toEqual(['Lim', 'Tod', 'Ski'])
   expect(await selectedOf(pane)).toEqual(['plugin-skills'])
   await $.ui.scroll({ component: 'Pane', requestId: 'ctui', offset: 0, by: -1, bodyRows: 17, contentRows: 17, origin: { kind: 'person' } })
-  expect((await rowsOf(pane)).map((row) => row.slice(2, 5))).toEqual(['Con', 'Lim', 'Tod'])
+  expect((await rowsOf(pane)).map((row) => row.slice(2, 5))).toEqual(['Spe', 'Lim', 'Tod'])
   expect(await selectedOf(pane)).toEqual(['plugin-todo'])
 })
 
@@ -515,6 +515,7 @@ test('Plugins lists each section in the saved order: an eye, its title, its star
   expect(await rowsOf(pane)).toEqual([
     `${EYE} MCP ▲ ▼ last ›`,
     `${EYE} Context last ›`,
+    `${EYE} Speed last ›`,
     `${EYE} Limits folded ›`,
     `${EYE_SLASH} Todo last ›`,
     `${EYE} Skills last ›`,
@@ -546,23 +547,23 @@ test('a click on ▼ moves the row, saving each move, and keeps the ring on it',
     await clickText(pane, 'plugin-context', '▼')
     await clock.advance(100)
   }
-  expect(await titlesOf(pane)).toEqual(['Limits', 'Todo', 'Context', 'Skills', 'MCP', 'Agents & shells'])
+  expect(await titlesOf(pane)).toEqual(['Speed', 'Limits', 'Context', 'Todo', 'Skills', 'MCP', 'Agents & shells'])
   expect(await selectedOf(pane)).toEqual(['plugin-context'])
   expect(seen.focuses.at(-1)).toBe('plugin-context')
-  expect(seen.store.settings).toEqual({ order: ['limits', 'todo', 'context', 'skills', 'mcp', 'agents'] })
+  expect(seen.store.settings).toEqual({ order: ['speed', 'limits', 'context', 'todo', 'skills', 'mcp', 'agents'] })
 })
 
 test('a move keeps the saved ids ctui does not know, which have no row', async ($, on) => {
   const clock = mock.clock(on)
-  const seen = host(on, { saved: { order: ['context', 'acme.weather', 'limits', 'todo', 'skills', 'mcp', 'agents'] } })
+  const seen = host(on, { saved: { order: ['context', 'acme.weather', 'speed', 'limits', 'todo', 'skills', 'mcp', 'agents'] } })
   await start($)
   const pane = await openTop($, 'sequence')
-  expect(await titlesOf(pane)).toEqual(['Context', 'Limits', 'Todo', 'Skills', 'MCP', 'Agents & shells'])
+  expect(await titlesOf(pane)).toEqual(['Context', 'Speed', 'Limits', 'Todo', 'Skills', 'MCP', 'Agents & shells'])
   await focus($, 'plugin-limits')
   await pane.redraw()
   await clickText(pane, 'plugin-limits', '▲')
   await clock.advance(100)
-  expect(seen.store.settings).toEqual({ order: ['limits', 'context', 'acme.weather', 'todo', 'skills', 'mcp', 'agents'] })
+  expect(seen.store.settings).toEqual({ order: ['context', 'acme.weather', 'limits', 'speed', 'todo', 'skills', 'mcp', 'agents'] })
 })
 
 // One plugin.
@@ -667,7 +668,7 @@ test('Reset all asks, then deletes the saved settings and keeps the saved fold s
   await clock.settle()
   expect(seen.store).toEqual({ settings: {}, folded: { mcp: true } })
   expect(await textAt(pane, 'row-reset')).toBe('Reset all 0 changed')
-  expect(await textAt(pane, 'row-plugins')).toBe('Sidebar plugins 6/6 ›')
+  expect(await textAt(pane, 'row-plugins')).toBe('Sidebar plugins 7/7 ›')
   // With nothing saved, Enter asks nothing.
   await pane.press({ key: 'row-reset' })
   expect(await textAt(pane, 'row-reset')).toBe('Reset all 0 changed')
@@ -843,7 +844,7 @@ const SAVES: { name: string; menu: MenuState; keys: string[]; saved?: Record<str
   { name: '← turns a flag', menu: at('plugin', 'setting-agents_toasts', 'agents'), keys: ['left'], expected: { agents_toasts: false } },
   { name: '← steps the Cost back', menu: at('plugin', 'setting-limits_cost', 'limits'), keys: ['left', 'left'], expected: { limits_cost: 'auto' } },
   { name: 'x turns a plugin off', menu: at('plugins', 'plugin-todo'), keys: ['x'], expected: { todo_enable: false } },
-  { name: 'j moves a plugin down at each press', menu: at('plugins', 'plugin-context'), keys: ['j', 'j'], expected: { order: ['limits', 'todo', 'context', 'skills', 'mcp', 'agents'] } },
+  { name: 'j moves a plugin down at each press', menu: at('plugins', 'plugin-context'), keys: ['j', 'j'], expected: { order: ['speed', 'limits', 'context', 'todo', 'skills', 'mcp', 'agents'] } },
   { name: 'k at the top saves nothing', menu: at('plugins', 'plugin-context'), keys: ['k'], expected: {} },
   { name: 'r deletes one saved value', menu: at('plugin', 'setting-mcp_row_limit', 'mcp'), keys: ['r'], saved: { mcp_row_limit: 8, acme: 1 }, expected: { acme: 1 } },
   { name: 'r on a plugin resets only its on and off', menu: at('plugins', 'plugin-mcp'), keys: ['r'], saved: { mcp_enable: false, mcp_row_limit: 9 }, expected: { mcp_row_limit: 9 } },

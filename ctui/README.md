@@ -1,6 +1,6 @@
 # ctui
 
-ctui is a [mod](https://code.claude.com/docs/en/plugins/mods/overview) for Claude Code: a plugin that changes how Claude Code looks and behaves. It docks a sidebar beside the transcript with git, context, limits, todo, skills, MCP, and agents-and-shells sections, and it restyles the lines under the prompt input. It also raises short toasts when a subagent or a background shell starts, finishes, or fails.
+ctui is a [mod](https://code.claude.com/docs/en/plugins/mods/overview) for Claude Code: a plugin that changes how Claude Code looks and behaves. It docks a sidebar beside the transcript with git, context, speed, limits, todo, skills, MCP, and agents-and-shells sections, and it restyles the lines under the prompt input. It also raises short toasts when a subagent or a background shell starts, finishes, or fails.
 
 Needs Claude Code 2.1.346 or later. Tested with 2.1.358.
 
@@ -98,6 +98,8 @@ What ctui stores, and for how long:
 - **Sidebar and menu state**: the folds you click in a session, scroll, what each section lists, the turn footers' mode and model, and where you are in the `/ctui` menu. Claude Code holds these for the session only, ctui writes none of them to disk, and `/clear` empties them.
 - **The last reply's token counts**, for the context section: how many tokens came from the cache, how many were new and how many the reply had, or that a compaction came after it. ctui keeps them with the conversation, also while the section is off, so that `/resume`, `/branch` and a rewind bring them back. Claude Code writes them into the session's transcript file under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`), where Claude can read them with its tools, and deletes them with that file. A session after `/clear` starts without them.
 
+- **The speed of the last 30 turns**, for the speed section: for the last turn its id, the time of its last request, the time to its first token, how fast the model read the prompt, and how many tokens it wrote in how much time; for each turn before it, one number, its tokens per second. ctui keeps them with the conversation in the same way and in the same file as the token counts, also while the section is off. While a turn runs, ctui also holds an estimate for the session only.
+
 What ctui reads:
 
 - `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), for the MCP section. That file also holds your sign-in and account data; ctui keeps only the names of your MCP servers (your own and this project's) and the project's list of servers you turned off, never a server's config, which can hold secrets.
@@ -112,7 +114,7 @@ What ctui reads:
 
 ctui runs as a mod in every Claude Code session where the plugin is enabled. It watches Bash tool calls and subagent events to show background shells and agents, Claude's task tool calls for the todo section, and which skills and commands the chat invokes, with Claude Code's skill and command lists, for the skills section. Once you turn on **Cost** in `/ctui`, or **Limits cost** in `/config` (it is off by default), and while the Limits cost row shows, it also searches this month's Claude Code transcripts under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) for their cost lines, reads only those lines, and keeps each session's dollar total to add up the month. Set **Limits cost** back to off to stop it. [Privacy and data](#privacy-and-data) lists every file and message ctui reads, what it keeps from each, and for how long.
 
-Some of its hooks run in every session. A submitted prompt and a finished turn give the hook only their permission mode, for the turn footer; a finished tool call gives it only the server the call came from (`mcp_server`), while the `mcp` section is on; and `tool.call` gives it the tool name, to count MCP calls in flight and refresh `git`. Each of these events passes on unchanged, and ctui keeps nothing else from them.
+Some of its hooks run in every session. A submitted prompt and a finished turn give the hook only their permission mode, for the turn footer, and the end of a turn also ends the estimate of the speed section; a finished tool call gives it only the server the call came from (`mcp_server`), while the `mcp` section is on; and `tool.call` gives it the tool name, to count MCP calls in flight and refresh `git`. Each of these events passes on unchanged, and ctui keeps nothing else from them.
 
 The programs ctui runs are these four, and nothing else:
 
@@ -148,7 +150,7 @@ These hooks read their event and pass it on unchanged:
 - Task notifications (`prompt.submit` and `session.append`): their text is parsed for the task's id, status and summary, to end its row and raise its toast, which names the task and its time or its failure reason. Only tasks ctui already shows are matched.
 - A subagent's start and failure (`agent.spawn`, `StopFailure`): its type, description and error word. A `TaskStop` or `TodoWrite` result: the task's id, or the list.
 - An invoked skill or command: its name, its source, and the folder line its text opens with.
-- Each model step and `/effort`: the model and effort level, for the line under the prompt. A step of the main conversation also gives its token counts and whether it ended normally, for the context section.
+- Each model step and `/effort`: the model and effort level, for the line under the prompt. A step of the main conversation also gives its token counts and whether it ended normally, for the context and speed sections. For the speed section, ctui also takes the time of the first and the last piece of the reply as it streams, and counts the characters of its text and thinking. It passes each piece on unchanged, and keeps none of the text.
 - A compaction (`PostCompact`): only that it happened, for the context section. ctui does not read its summary.
 - A `/cd`: the new working directory.
 - A prompt you type: it reopens the sidebar when an earlier open waited for room.
