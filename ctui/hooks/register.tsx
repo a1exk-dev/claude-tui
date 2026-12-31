@@ -76,7 +76,7 @@ const MCP_USES = { plugin: 'ctui', key: 'mcpUses' } as const
 const MCP_OBSERVED = { plugin: 'ctui', key: 'mcpObserved' } as const
 const TODO = { plugin: 'ctui', key: 'todo' } as const
 const USED_SKILLS = { plugin: 'ctui', key: 'usedSkills' } as const
-const ACTIVE_FORMS = { plugin: 'ctui', key: 'activeForms' } as const
+const MAIN_TURN = { plugin: 'ctui', key: 'mainTurn' } as const
 const TODO_ENV_SET = { plugin: 'ctui', key: 'todoEnvSet' } as const
 const TASKS = { plugin: 'ctui', key: 'tasks' } as const
 const MODEL = { plugin: 'ctui', key: 'model' } as const
@@ -678,9 +678,8 @@ async function setTodo($: EngineInterface, todo: Todo) {
 }
 
 // The list as the session's task tools hold it (the map decision for #10).
-// `TaskList` covers a reload, `--resume` and compaction; it lacks `activeForm`,
-// kept from the TaskCreate/TaskUpdate inputs. `TodoWrite` takes the last call's
-// list from the transcript. A run still going takes this load as one more run.
+// `TaskList` covers a reload, `--resume` and compaction. `TodoWrite` takes the
+// last call's list from the transcript. A run still going takes this load as one more run.
 async function loadTodo($: EngineInterface) {
   if (todoRunning) {
     todoAgain = true
@@ -694,15 +693,9 @@ async function loadTodo($: EngineInterface) {
       // TaskList throws when the tool isn't listed, as after a `/model` switch.
       const listed = await $.tool.call({ tool: 'TaskList' }).catch(() => undefined)
       if (!listed?.result || listed.isError) return
-      const { value: forms = {} } = await $.state.get(ACTIVE_FORMS)
       // Rows leave out `deleted`, which 2.1.288's TaskList type doesn't list.
       const shown = listed.result.tasks.filter(({ status }) => TODO_STATUSES.has(status))
-      items = shown.map(({ id, subject, status }) => ({
-        id,
-        subject,
-        status,
-        ...(forms[id] !== undefined && { activeForm: forms[id] }),
-      }))
+      items = shown.map(({ id, subject, status }) => ({ id, subject, status }))
     } else if (tools === 'todowrite') {
       const uses = (await $.session.messages()).flatMap((message) => message.toolUses)
       const last = uses.findLast((use) => use.tool === 'TodoWrite' && !use.isError)
@@ -721,7 +714,7 @@ async function loadTodo($: EngineInterface) {
 // A TodoWrite list: its `todos` input, or its `newTodos` result.
 function todoWriteItems(todos: unknown): TodoItem[] {
   if (!Array.isArray(todos)) return []
-  return todos.map(({ content, status, activeForm }) => ({ subject: content, status, activeForm }))
+  return todos.map(({ content, status }) => ({ subject: content, status }))
 }
 
 // Reloads the list when the session's task tools change: a `/model` switch,
@@ -731,11 +724,9 @@ async function refreshTodo($: EngineInterface) {
   if (todoToolsOf(tools.map((tool) => tool.name)) !== value?.tools) await loadTodo($)
 }
 
-// Keeps a Task's `activeForm`, which TaskList lacks.
-async function keepActiveForm($: EngineInterface, id: string, activeForm: string | undefined) {
-  if (activeForm === undefined) return
-  const { value = {} } = await $.state.get(ACTIVE_FORMS)
-  if (value[id] !== activeForm) await $.state.set(ACTIVE_FORMS, { ...value, [id]: activeForm })
+// Records that the main turn runs. A step of a turn finds it recorded from the second on.
+async function startMainTurn($: EngineInterface) {
+  if (!(await $.state.get(MAIN_TURN)).value) await $.state.set(MAIN_TURN, true)
 }
 
 // Applies `change` to the session's tasks, one change at a time. `change`
@@ -1453,8 +1444,7 @@ export const register: Register = (on, given) => {
     const done = hidesList(e.agentId) ? await ownCall($.tool.call(e)) : await next(e)
     if (needs.has('todo') && done.result && !done.isError) {
       // Once ctui's own call has replaced `next`, nothing later may throw: the
-      // engine would run the tool again. A refusal costs the row its activeForm.
-      await keepActiveForm($, done.result.task.id, e.activeForm).catch(() => undefined)
+      // engine would run the tool again.
       void loadTodo($).catch(() => undefined)
     }
     return done
@@ -1464,8 +1454,7 @@ export const register: Register = (on, given) => {
     const done = hidesList(e.agentId) ? await ownCall($.tool.call(e)) : await next(e)
     if (needs.has('todo') && done.result && !done.isError) {
       // Once ctui's own call has replaced `next`, nothing later may throw: the
-      // engine would run the tool again. A refusal costs the row its activeForm.
-      await keepActiveForm($, e.taskId, e.activeForm).catch(() => undefined)
+      // engine would run the tool again.
       void loadTodo($).catch(() => undefined)
     }
     return done
@@ -1719,7 +1708,7 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcpListed, mcpUses, todo, usedSkills, versions, tasks, glass, rowBackground] = await Promise.all([
+    const [folded, open, scroll, git, usage, context, speed, speedLive, month, now, mcpListed, mcpUses, todo, mainTurn, usedSkills, versions, tasks, glass, rowBackground] = await Promise.all([
       $.state.get(FOLDED),
       $.state.get(OPEN),
       $.state.get(SCROLL),
@@ -1733,6 +1722,7 @@ export const register: Register = (on, given) => {
       $.state.get(MCP_SERVERS),
       $.state.get(MCP_USES),
       $.state.get(TODO),
+      $.state.get(MAIN_TURN),
       $.state.get(USED_SKILLS),
       $.state.get(VERSIONS),
       $.state.get(TASKS),
@@ -1759,6 +1749,7 @@ export const register: Register = (on, given) => {
         now: now.value,
         mcp: mcpList(mcpListed.value ?? undefined, mcpUses.value ?? [], mcpCalls),
         todo: todo.value,
+        mainTurn: mainTurn.value,
         skills: skillList(usedSkills.value ?? [], skillCalls.map((call) => loadOf(call, call.state)), catalog),
         versions: versions.value,
         tasks: tasks.value,
@@ -1843,6 +1834,7 @@ export const register: Register = (on, given) => {
   on('turn.step', async function* ($, e, next) {
     if (e.agentId !== undefined) return yield* next(e)
     stepModel = e.model
+    void startMainTurn($).catch(() => undefined)
     // A numeric budget has no level to show: the label keeps the last.
     if (typeof e.effort !== 'number') await setEffort($, e.effort ?? null)
     // Refused, the step's counts are lost, and Context keeps the last ones.
@@ -1897,6 +1889,7 @@ export const register: Register = (on, given) => {
       // A skill that the person added in the session shows from the next turn.
       if (needs.has('skills')) void loadCatalog($).catch(() => undefined)
       void endEstimates($).catch(() => undefined)
+      void $.state.set(MAIN_TURN, false).catch(() => undefined)
       const model = stepModel
       stepModel = undefined
       if (e.reason !== 'aborted' && mode && model) {

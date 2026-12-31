@@ -253,31 +253,6 @@ test('a long list caps at 4 rows', async ($, on) => {
 const failedServers = (length: number) =>
   mcpList(Array.from({ length }, (_, i) => ({ name: `server ${i}`, source: 'user', state: 'failed' as const, toolCount: 0 })), [], [])
 
-// 9 Todo tasks and 5 MCP servers, both expanded.
-const CAPS: SidebarData = {
-  todo: { tools: 'task', items: Array.from({ length: 9 }, (_, i) => ({ id: `${i}`, subject: `task ${i}`, status: 'pending' as const })) },
-  mcp: failedServers(5),
-}
-const capsPlugins = ['git', 'todo', 'mcp', 'versions'].map((id) => plugins.find((plugin) => plugin.id === id)!)
-const tasksOf = (sizes: (string | number)[]) => sizes.filter((size) => typeof size === 'string' && size.startsWith('󰄰  '))
-
-test('Todo caps at its own 8 rows; another list section keeps 4', async ($, on) => {
-  const sizes = layout((await draw($, on, { plugins: capsPlugins, data: CAPS, bodyRows: 60 })).tree)
-  const tasks = tasksOf(sizes)
-  expect(tasks).toEqual(Array.from({ length: 8 }, (_, i) => `󰄰  task ${i}`))
-  expect(sizes[sizes.indexOf(tasks[7]!) + 1]).toBe('↓ more')
-  const servers = sizes.filter((size) => typeof size === 'string' && size.startsWith('󰅙  server'))
-  expect(servers).toHaveLength(4)
-  expect(sizes[sizes.indexOf(servers[3]!) + 1]).toBe('↓ more')
-})
-
-test('an expanded Todo shows every task and ↑ less', async ($, on) => {
-  const sizes = layout((await draw($, on, { plugins: capsPlugins, data: CAPS, bodyRows: 60, open: { todo: ['more:0'] } })).tree)
-  const tasks = tasksOf(sizes)
-  expect(tasks).toHaveLength(9)
-  expect(sizes[sizes.indexOf(tasks[8]!) + 1]).toBe('↑ less')
-})
-
 test('an expanded list shows every row and ↑ less', async ($, on) => {
   const open = await draw($, on, { plugins: [list('mcp', 6)], open: { mcp: ['more:0'] } })
   expect(rows(open.tree).map((row) => row.text).slice(-5)).toEqual(['mcp 6', '↑ less', '', '', GEAR])
@@ -423,7 +398,7 @@ const BUSY_ORDER = ['git', 'context', 'limits', 'mcp', 'todo', 'agents', 'versio
 const busyPlugins = BUSY_ORDER.map((id) => plugins.find((plugin) => plugin.id === id)!)
 const busy = ($: Engine, on: On, scroll: number) => draw($, on, { plugins: busyPlugins, data: BUSY, bodyRows: 34, scroll })
 
-test("#85's busy data at 34 body rows: 43 section rows overflow 22 free rows", async ($, on) => {
+test("#85's busy data at 34 body rows: 40 section rows overflow 22 free rows", async ($, on) => {
   const top = await busy($, on, 0)
   const window = windowOf(layout(top.tree))
   // A 4-row header (path, blank row, branch, counts) and the 2-row footer
@@ -432,16 +407,16 @@ test("#85's busy data at 34 body rows: 43 section rows overflow 22 free rows", a
   expect(height(window)).toBe(22)
   expect(window.filter((size) => size === B)).toHaveLength(5)
   expect(window.filter((size) => size === R)).toHaveLength(2)
-  // One stop per row: from MCP's third row (stop 14) the rest, 21 rows (Todo's
-  // 8 whole) and the last blank row, fills the 22.
-  expect(top.maxScroll).toBe(14)
+  // One stop per row, but MCP's title is one with its 3 rows above and below. From
+  // MCP's first row (stop 12) the rest fits: 20 rows and the last blank row.
+  expect(top.maxScroll).toBe(12)
 })
 
 test("#85's busy data scrolled to the end", async ($, on) => {
   const window = windowOf(layout((await busy($, on, 99)).tree))
-  expect(window[0]).toBe('󰅙  server 2failed ')
+  expect(window[0]).toBe('󰅙  server 0failed ')
   expect(window.slice(-2)).toEqual(['󰪞  planPlan · 0s', B])
-  expect(height(window)).toBe(22)
+  expect(height(window)).toBe(21)
 })
 
 const NAMES = ['a', 'b', 'c', 'd', 'e', 'f']

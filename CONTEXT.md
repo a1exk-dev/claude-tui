@@ -10,7 +10,7 @@ A pure module in `ctui/plugins/<id>/` that draws one foldable block of the **Sid
 
 ## External Sidebar plugin
 
-A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. The code does not have this design yet. In ctui, Context, Speed, Limits, Skills and MCP already give plain data in the internal form of this contract, and each other section still draws itself.
+A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. The code does not have this design yet. In ctui, Context, Speed, Limits, Todo, Skills and MCP already give plain data in the internal form of this contract, and each other section still draws itself.
 
 ## Start state
 
@@ -25,11 +25,11 @@ The one state that the **Sidebar** draws motion for. A row is in progress in 4 c
 - An `mcp` server is in progress when it has one or more calls in flight.
 - A `skills` row is in progress when Claude loads that skill through the `Skill` tool. The load includes the time that the skill waits for approval. After the load, the row only tells that the session used the skill.
 
-An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice. One part of that design is not in the code yet: the mark of a `todo` item in progress also moves when the main turn does not run.
+An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice.
 
 ## Long list
 
-A list in a **Sidebar plugin** that shows some of its rows and hides the rest: its first rows, or in `todo` the last done item, the items in progress and the next 2 waiting items. `↓ more` at the right edge opens it, and `↑ less` closes it. The two texts name only this list, never hidden scroll rows. Compare **Closed list**, which shows no item until a click. The code does not have the `todo` form yet: `todo` shows its first 8 rows.
+A list in a **Sidebar plugin** that shows some of its rows and hides the rest: its first rows, or in `todo` the last done item, the items in progress and the next 2 waiting items. `↓ more` at the right edge opens it, and `↑ less` closes it. The two texts name only this list, never hidden scroll rows. Compare **Closed list**, which shows no item until a click.
 
 ## Closed list
 

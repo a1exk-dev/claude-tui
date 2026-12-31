@@ -7,6 +7,7 @@ import { chartRows } from './chart'
 import type { FoldRowProps, TallyTerm } from './foldrow'
 import { barCells, level, wrapped } from './format'
 import { type BodyRow, closedList, entryOf, longList, markOf, runOf, type SectionDraw } from './list'
+import { planRows } from './plan'
 
 // The right side of a section's title, and the rows of its body.
 export type DrawnSection = Pick<FoldRowProps, 'right' | 'short'> & { body: readonly BodyRow[] }
@@ -58,10 +59,11 @@ function rowsOf(block: CtuiBlock, position: string, draw: SectionDraw): BodyRow[
     const entries = block.rows.map((row) => entryOf(draw, list, row, block.limit))
     return block.type === 'list' ? longList(draw, list, entries, block.limit) : closedList(draw, list, block.text, entries, block.limit)
   }
+  if (block.type === 'plan') return planRows(draw, block.id ?? position, block)
   return nodesOf(block, draw).map((node) => ({ node }))
 }
 
-function nodesOf(block: Exclude<CtuiBlock, { type: 'list' | 'closed-list' }>, { ui, width, colors: c }: SectionDraw): RenderNode[] {
+function nodesOf(block: Exclude<CtuiBlock, { type: 'list' | 'closed-list' | 'plan' }>, { ui, width, colors: c }: SectionDraw): RenderNode[] {
   const { Box, Text } = ui
   switch (block.type) {
     case 'text':
