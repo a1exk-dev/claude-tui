@@ -1,6 +1,6 @@
 import type { McpRow } from '../../types'
 import type { Role } from '../colors'
-import { frozenSweep, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from '../marks'
+import { IN_PROGRESS, lead, type Mark, MARKS, sweeping, tally } from '../marks'
 import type { SidebarPlugin } from '../plugin'
 
 // Each state's mark from the Sidebar's shared circle vocabulary
@@ -59,15 +59,12 @@ const plugin: SidebarPlugin = {
   count: ({ mcp = [] }) => `${mcp.filter((row) => row.state === 'ok').length}/${mcp.length}`,
   // Folded, a tally of the connection states in the same order, each mark
   // then its count; a state with no servers is left out, so the terms sum to
-  // the listed servers. The busy term leads, drawing the frozen sweep frame
-  // (a fold line never animates) and always in `warning` however the busy
-  // servers' own states differ: folded, the term claims only that something is
-  // working. A busy server leaves its state term, so the terms still sum.
-  summary: ({ mcp = [] }, { Text }, _cfg, _width, c) =>
+  // the listed servers. The busy term leads; a busy server also keeps its
+  // state term, so the state terms still sum.
+  summary: ({ mcp = [] }, _ui, _cfg, _width, c) =>
     tally(
-      Text,
       [
-        { mark: frozenSweep(SWEEP_ROLE), count: mcp.filter((row) => row.busy).length },
+        { mark: IN_PROGRESS, count: mcp.filter((row) => row.busy).length },
         ...ORDER.map((state) => ({ mark: STATES[state].mark, count: mcp.filter((row) => row.state === state).length })),
       ],
       c,

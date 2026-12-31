@@ -1,6 +1,6 @@
 import type { Todo, TodoItem } from '../../types'
 import type { Role } from '../colors'
-import { frozenSweep, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from '../marks'
+import { IN_PROGRESS, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from '../marks'
 import type { SidebarPlugin } from '../plugin'
 
 // A done or waiting item's mark from the Sidebar's shared circle vocabulary
@@ -64,18 +64,15 @@ const plugin: SidebarPlugin = {
     })
   },
   count: ({ todo }) => done(todo),
-  // Folded, how much is done rather than what is happening: a tally of the
-  // three states, its in-progress term the frozen sweep (a fold line never
-  // animates).
-  summary: ({ todo }, { Text }, _cfg, _width, c) => {
+  // Folded, a tally of the three states, the work in progress first.
+  summary: ({ todo }, _ui, _cfg, _width, c) => {
     const items = listed(todo)
     if (!items) return undefined
     const count = (status: TodoItem['status']) => items.filter((item) => item.status === status).length
     return tally(
-      Text,
       [
+        { mark: IN_PROGRESS, count: count('in_progress') },
         { mark: STATUSES.completed.mark, count: count('completed') },
-        { mark: frozenSweep(SWEEP_ROLE), count: count('in_progress') },
         { mark: STATUSES.pending.mark, count: count('pending') },
       ],
       c,

@@ -5,7 +5,7 @@ import { register } from '../hooks/register'
 import agents from '../plugins/agents'
 import { colors } from '../plugins/colors'
 import type { Task } from '../types'
-import { clientsAsTrees } from './clients'
+import { clientsAsTrees, titleRow } from './clients'
 
 // The `agents` Sidebar plugin and the toasts: the view with sample tasks, and
 // scenarios through register.tsx's hooks, from spawns and background shells
@@ -26,10 +26,11 @@ const PANE = {
 
 // The Sidebar's shared circle vocabulary as `agents` draws it
 // (`plugins/marks.tsx`): the sweep's first frame while a row runs, the tick
-// when it completed and the cross for every other end.
+// when it completed, the cross when it failed and the grey minus for a stop.
 const SWEEP = '\u{f0a9e}'
 const DONE = '\u{f0133}'
 const GONE = '\u{f0159}'
+const STOPPED = '\u{f0377}'
 
 const task = (fields: Partial<Task> & Pick<Task, 'id'>): Task => ({
   kind: 'agent',
@@ -61,7 +62,7 @@ const rowsOf = async (pane: Awaited<ReturnType<typeof draw>>) =>
 // Each row's right half, `<kind> · <elapsed>`.
 const kindsOf = async (pane: Awaited<ReturnType<typeof draw>>) => textsOf(pane, / · \d+[smh]/)
 
-test('rows: a sweep, two ended marks, and the kind as a word at the right', async ($, on) => {
+test('rows: a sweep, three ended marks, and the kind as a word at the right', async ($, on) => {
   const tasks = Object.fromEntries(
     [
       task({ id: 'a1', type: 'general-purpose', label: 'audit', startedAt: 0 }),
@@ -89,7 +90,7 @@ test('rows: a sweep, two ended marks, and the kind as a word at the right', asyn
     `${SWEEP}  review`,
     `${DONE}  list work dir`,
     `${GONE}  list work dir · model not found`,
-    `${GONE}  npm test · killed`,
+    `${STOPPED}  npm test · killed`,
   ])
   // A subagent says its type, a shell and a Workflow run say what they are.
   expect(await kindsOf(pane)).toEqual([
@@ -104,7 +105,8 @@ test('rows: a sweep, two ended marks, and the kind as a word at the right', asyn
     (await pane.findAll({ type: 'Text', text: new RegExp(`^${text}$`, 'u') })).map((found) => found.props.color)
   expect(await glyph(SWEEP)).toEqual(['warning', 'warning', 'warning'])
   expect(await glyph(DONE)).toEqual(['success'])
-  expect(await glyph(GONE)).toEqual(['error', 'error'])
+  expect(await glyph(GONE)).toEqual(['error'])
+  expect(await glyph(STOPPED)).toEqual(['subtle'])
 })
 
 // The row lays out the name and the right-hand slot with a gap, and only the
@@ -128,21 +130,19 @@ test('empty: nothing running, expanded and folded; the header counts running row
   expect(agents.summary?.({ tasks: {} }, ui, cfg, 36, colors())).toBe('nothing running')
 })
 
-// Folded, the section tallies every state it holds, its running term the
-// frozen sweep frame (a fold line never animates), and the word `running` is
-// gone from it.
-test('folded, the tally counts running, completed and every other end', async ($, on) => {
+// Folded, the section tallies every state it holds, the running one first.
+test('folded, the tally counts running, completed, failed and stopped', async ($, on) => {
   let tasks: Record<string, Task> = {}
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     const ui = clientsAsTrees($.ui.resolve(e))
     const right = agents.summary?.({ tasks }, ui, { enable: true }, 36, colors())
-    return <ui.Box>{typeof right === 'string' ? <ui.Text>{right}</ui.Text> : right}</ui.Box>
+    return <ui.Box>{titleRow(ui, right)}</ui.Box>
   })
   const pane = await $.ui.mount({ ...PANE, plugin: 'test', requestId: 'unit' })
   const summary = async (next: Record<string, Task>) => {
     tasks = next
     await pane.redraw()
-    return (await pane.find({ type: 'Text' }))?.text
+    return (await pane.findAll({ type: 'Text' }))[1]?.text
   }
   const held = {
     a: task({ id: 'a' }),
@@ -151,9 +151,8 @@ test('folded, the tally counts running, completed and every other end', async ($
     d: task({ id: 'd', status: 'failed', endedAt: 1 }),
     e: task({ id: 'e', status: 'killed', endedAt: 1 }),
   }
-  // The frozen frame is circle_slice_6, the part-filled shape no state draws.
-  expect(await summary(held)).toBe(`\u{f0aa3}  2  ${DONE}  1  ${GONE}  2`)
-  expect(await summary({ a: held.a, c: held.c })).toBe(`\u{f0aa3}  1  ${DONE}  1`)
+  expect(await summary(held)).toBe(`${SWEEP}  2  ${DONE}  1  ${GONE}  1  ${STOPPED}  1`)
+  expect(await summary({ a: held.a, c: held.c })).toBe(`${SWEEP}  1  ${DONE}  1`)
   expect(await summary({})).toBe('nothing running')
 })
 
@@ -319,6 +318,7 @@ test('agent.spawn gives a row and a start toast; the list turning completed give
   expect(sweep?.props.module).toBe('hooks/spinner.tsx')
   expect(sweep?.props.props).toEqual({
     frames: Array.from({ length: 8 }, (_, i) => String.fromCodePoint(0xf0a9e + i)),
+    still: '\u{f0aa3}',
     ms: 100,
     color: 'warning',
   })
@@ -464,14 +464,14 @@ const ENDS: End[] = [
     name: 'an interrupt',
     readMs: 3000,
     events: ($) => turnEnds($, 'a1', 'aborted'),
-    row: `${GONE}  read the docs · interrupted`,
+    row: `${STOPPED}  read the docs · interrupted`,
     toasts: [],
   },
   {
     name: 'an interrupt before the first list read',
     readMs: 0,
     events: ($) => turnEnds($, 'a1', 'aborted'),
-    row: `${GONE}  read the docs · interrupted`,
+    row: `${STOPPED}  read the docs · interrupted`,
     toasts: [],
   },
   {
@@ -570,7 +570,7 @@ test('a TaskStop after the aborted turn still gives killed, with no toast', asyn
   world.agents[0]!.status = 'killed'
   await clock.advance(3000)
   const { rows } = await sidebarOf($)
-  expect(await rows()).toEqual([`${GONE}  list work dir · killed`])
+  expect(await rows()).toEqual([`${STOPPED}  list work dir · killed`])
   expect(world.toasts).toEqual(['Explore started: list work dir'])
 })
 
@@ -586,7 +586,7 @@ test('an interrupted agent the list calls running again runs, and its next end i
   world.agents = []
   await clock.advance(1000)
   const { rows } = await sidebarOf($)
-  expect(await rows()).toEqual([`${GONE}  read the docs · interrupted`])
+  expect(await rows()).toEqual([`${STOPPED}  read the docs · interrupted`])
   world.agents = held
   await clock.advance(1000)
   expect(await rows()).toEqual(['  read the docs'])
@@ -650,7 +650,7 @@ test('a queued_command kill and a TaskStop give killed and no toast', async ($, 
   await $.tool.call({ tool: 'TaskStop', task_id: 'b-60' })
   await clock.advance(2100)
   const { rows } = await sidebarOf($)
-  expect(await rows()).toEqual([`${GONE}  sleep 300 · killed`, `${GONE}  sleep 60 · killed`])
+  expect(await rows()).toEqual([`${STOPPED}  sleep 300 · killed`, `${STOPPED}  sleep 60 · killed`])
   expect(world.toasts).toEqual([
     '2 shells started: sleep 300, …',
   ])
