@@ -358,7 +358,7 @@
       crumbs: ['Plugins'],
       rows: PLUGINS.map(({ title, start = 'last', off, changed }, index) => menuRow({
         label: title,
-        eye: off ? span('f', '\u{f070} ') : span('g', '\u{f06e} '),
+        eye: off ? span('f', '\u{f070}  ') : span('g', '\u{f06e}  '),
         right: `${index ? '' : '▲ ▼  '}${changed ? CHANGED : ''}${span('m', `${start} ›`)}`,
         selected: index === 0,
       })),
