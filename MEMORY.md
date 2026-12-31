@@ -406,6 +406,22 @@ Guidance:
 
 Reason: The human asked on 2026-10-10 to ship the skills this repo uses with the repo, as `streaming` does. This repo's glossary is `CONTEXT.md`, while upstream names `GLOSSARY.md`, and the CLI overwrites local edits when it updates a skill. `live-checks` is ctui's own operator tooling (#280, the live-checks map #266), so a lock entry would hand it to the CLI, which overwrites or drops what it can no longer match upstream. `claude plugin validate .` never reads `.claude/skills/`: the repo root holds a marketplace manifest, not a plugin.
 
+## Live session values: which ones to trust, and when
+
+Applies when: reading token counts, stream times, tool results, reduced motion or `lasts: 'transcript'` values in a Sidebar plugin.
+
+Guidance:
+- First token: take the time of the last `engine` chunk of `turn.step` before the first `thinking`, `text` or `tool` chunk. Hidden thinking sends `thinking` chunks with empty text, the first one 0.1 s to 0.6 s late.
+- Count a step's `usage` only when it has a `stopReason`. Esc during the text gives `stopReason: null` with a wrong `output_tokens`, and `apiUsage` repeats that number. Esc during a tool leaves the counts correct.
+- A call failed when its `tool.call` result has `isError` and `next.signal.aborted` is false. `classic.PostToolUseFailure` misses denied calls and an unknown skill, and its `is_interrupt` reads false for an interrupted Bash call.
+- `lasts: 'transcript'` follows a rewind, `/resume`, `/branch`, `--resume` and a compaction, also for a write after the end of a turn. Before a delayed write, compare `$.session.id()` with the id from its start: after `/clear` the write lands in the new session.
+- Detect a compaction by `classic.PostCompact`: "Summarize from here" raises no `session.compact`. After that summary, `$.session.messages()` repeats the kept rows until a restart, so count tool calls by `tool_use_id`.
+- A rewind leaves the task list as it is, and `/branch` starts with an empty one.
+- Read reduced motion in a `Client` from `surface.isMotionReduced`: it follows a change of the setting live.
+- Take the output file of a background shell from `result.backgroundOutputPath`.
+
+Reason: Live sessions on 2.1.346 and 2.1.358 gave the same results for #524 (`prototype/live-data` has the probe). The typings do not say these things, and three of them contradict the obvious reading.
+
 ## Engine-pinned expectations hold only on the pinned Claude Code version
 
 Applies when: writing, converting or re-running a live check, recording a finding a live run or a read of the engine produced, or moving to a new Claude Code version.
