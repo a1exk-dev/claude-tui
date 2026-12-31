@@ -114,7 +114,7 @@ let tick: { cancel: () => void } | undefined
 let gitRunning = false
 let gitAgain = false // a refresh came while git ran: run once more after it
 let checking = false // a viewport check is queued
-let waiting = false // opened unasked and not placed: open again on the person's prompt
+let waiting = false // open but not placed: open again on the person's prompt
 let requested: number | undefined // the columns last asked for
 let maxScroll = 0 // the sections window's last offset, as last drawn
 let monthRunning = false
@@ -1323,11 +1323,13 @@ export const register: Register = (on, given) => {
       checking = true
       $.clock.after(0, async () => {
         try {
-          // Open or waiting: the pane is placed, or the engine places it as the terminal widens.
+          // The engine keeps the pane over a reload of this module, which resets
+          // `waiting`, so `waiting` is read back from the pane.
           const pane = (await $.ui.panes()).find((pane) => pane.id === SIDEBAR)
           // Closed or waiting, it isn't docked, and its last docked columns go.
           if (!pane?.isPlaced) setDock($, 0)
-          if (!pane) await openSidebar($, widthFor(viewport.columns))
+          if (pane) waiting = !pane.isPlaced
+          else await openSidebar($, widthFor(viewport.columns))
         } finally {
           checking = false
         }
