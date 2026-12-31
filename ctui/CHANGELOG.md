@@ -7,6 +7,7 @@ _This release needs Claude Code 2.1.346 or later: update Claude Code before you 
 ### Changed
 
 - **Breaking:** Raise the lowest supported version of Claude Code from 2.1.292 to 2.1.346 ([`f5043d5`](https://github.com/a1exk-dev/claude-tui/commit/f5043d5)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- **Breaking:** Support only the Claude Code CLI: `/ctui` opens no menu in VS Code and the mobile apps, and tells you to use the CLI ([`183131b`](https://github.com/a1exk-dev/claude-tui/commit/183131b)) ([#575](https://github.com/a1exk-dev/claude-tui/pull/575)) (Aliaksandr Katkou)
 - Rebuild the `/ctui` menu with 4 levels, mouse control, a start state and a row limit for sections, a reset for one or all settings, and a switch for the sidebar ([`624b3f6`](https://github.com/a1exk-dev/claude-tui/commit/624b3f6)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
 - Apply each change in `/ctui` at once, with no reload of ctui, and keep the folded sections after a restart ([`ab1f1f5`](https://github.com/a1exk-dev/claude-tui/commit/ab1f1f5)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
 - Keep the header at the top of the sidebar, and show a scroll bar, a footer button for `/ctui`, a sign for a linked worktree, and `detached` for a detached HEAD ([`b4422e3`](https://github.com/a1exk-dev/claude-tui/commit/b4422e3)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)

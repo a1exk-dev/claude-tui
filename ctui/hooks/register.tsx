@@ -1,4 +1,4 @@
-import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, TurnStepResult } from 'claude-code'
+import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, RenderSurface, TurnStepResult } from 'claude-code'
 
 import { plugins } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
@@ -32,8 +32,8 @@ import { grey, inheritGlass, rowBackgroundOf, themeFile } from './glass'
 import { closeItems, toggleItem } from './list'
 import { replay } from './replay'
 import { addLoad, type Catalog, fullName, type SkillHints, skillDirs, skillList, type SkillLoad, skillName, skillsFrom, sourceOf } from './skills'
-import { ESC_KEY, keyOfItem, menuView, type MenuWindow, partOfAction } from './menu'
-import { type Change, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, type MenuFacts, monthlyKey, NO_CONFIG, PARENT, type Part, rowKey, selectedOf, settingKey, stopsOf, takenBy, type ThemeName, topKey, windowFrom, withSelected } from './menu-rows'
+import { ESC_KEY, keyOfItem, menuView, type MenuWindow } from './menu'
+import { type Change, CLI_ONLY, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, type MenuFacts, monthlyKey, NO_CONFIG, PARENT, type Part, rowKey, selectedOf, settingKey, stopsOf, takenBy, type ThemeName, topKey, windowFrom, withSelected } from './menu-rows'
 import type { MenuRowPost } from './menurow'
 import { inTurn, type Saved, savedOf, saveEntry, saveRecord, type StoreKey } from './settings'
 import { type Control, controlOf, sidebar, type SidebarInput } from './sidebar'
@@ -2286,6 +2286,9 @@ export const register: Register = (on, given) => {
   // MEMORY.md "`/ctui` is one instant menu; it saves in `$.store`".
   // Text after `/ctui` is ignored: `/config` is the way to type a value.
   on('command.run', { command: 'ctui' }, async ($) => {
+    // Refused, the menu opens, and VS Code and mobile show the text in its pane.
+    const surfaces = await $.session.surfaces().catch((): readonly RenderSurface[] => [])
+    if (surfaces.length > 0 && !surfaces.includes('terminal') && !surfaces.includes('desktop')) return { text: CLI_ONLY }
     if (!(await hasConfig($))) return { text: NO_CONFIG }
     await startMenu($)
     return {}
@@ -2300,7 +2303,15 @@ export const register: Register = (on, given) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
-    const { Box, Text, Button, Input } = $.ui.resolve(e)
+    if (e.surface !== 'terminal' && e.surface !== 'desktop') {
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box>
+          <Text>{CLI_ONLY}</Text>
+        </Box>
+      )
+    }
+    const { Box, Text, Button, Input, Client } = $.ui.resolve(e)
     isMenuDocked = e.props.placement !== 'inline'
     const drawn = menuView({
       ui: { Box, Text, Button, Input },
@@ -2310,11 +2321,8 @@ export const register: Register = (on, given) => {
       bodyColumns: e.props.bodyColumns,
       menu: await menuOf($),
       facts: await menuFacts($),
-      hasClient: e.surface === 'terminal' || e.surface === 'desktop',
     })
     menuWindow = drawn.window
-    if (e.surface !== 'terminal' && e.surface !== 'desktop') return drawn.tree
-    const { Client } = $.ui.resolve(e)
     // As in the Sidebar's hook: each Client is built in this hook's own body.
     const ready = new Map<MenuPlaceholder, RenderElement>()
     for (const held of placeholdersIn<MenuPlaceholder>(drawn.tree)) {
@@ -2336,18 +2344,10 @@ export const register: Register = (on, given) => {
     return result
   })
 
-  // Enter on the ring, or a click on a row's `›`. The surfaces with no Client
-  // have a Button for each row, for Esc and for the keys.
+  // Enter on the ring, or a click on a row's `›`.
   on('ui.press', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
     const result = await next(e)
-    if (e.element === ESC_KEY) {
-      const menu = await menuOf($)
-      if (!(await goBack($, menu))) await $.ui.close({ id: MENU_PANE })
-      return result
-    }
-    const part = partOfAction(e.element)
-    const key = part ? menuWindow.selected : e.element
-    if (key) await act($, key, part ?? 'enter')
+    await act($, e.element, 'enter')
     return result
   })
 
