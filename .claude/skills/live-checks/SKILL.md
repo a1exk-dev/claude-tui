@@ -32,7 +32,7 @@ expensive to spend on a checkout that does not pass.
 Then collect the version block's facts:
 
 ```bash
-git describe --tags
+git describe --tags --match 'v*'
 node -p "require('./package.json').devDependencies['@anthropic-ai/claude-code']"
 ```
 
