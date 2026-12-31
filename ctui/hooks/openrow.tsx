@@ -24,7 +24,8 @@ export function openRows(draw: SectionDraw, list: string, id: string, { lead, ma
       <Box width={width} height={1} hover={{ scope: key, backgroundColor: rowBackground }}>
         {before}
         <Box width={width - cells} height={1} flexShrink={0}>
-          <Button key={buttonKey} plain onPress={onPress}>
+          {/* Claude Code inverts a Button below the pointer, and each run then has its own background. */}
+          <Button key={buttonKey} plain hover={{ scope: key, inverse: false }} onPress={onPress}>
             {runs.map(run)}
           </Button>
         </Box>
