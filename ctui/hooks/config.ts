@@ -65,13 +65,18 @@ function authorValue(setting: CtuiSetting, value: unknown): CtuiSettingValue {
 export const sectionConfig = (config: Config, id: string): SectionConfig => config.external[id] ?? config[id as SidebarId]
 
 // The sections' order from the listed ids: repeated ids and the fixed header
-// and footer dropped, missing sections appended in registry order, then the new
-// `external` ones A–Z. An unknown id stays, so an absent External Sidebar plugin
-// keeps its position.
+// and footer dropped. A missing section goes directly after the section before
+// it in registry order, the first one to the start. New `external` ones come last, A–Z.
+// An unknown id stays, so an absent External Sidebar plugin keeps its position.
 function sectionOrder(listed: readonly string[], external: readonly string[]): string[] {
   const fixed = plugins.filter((plugin) => plugin.slot !== 'section').map((plugin): string => plugin.id)
-  const ids = listed.map((id) => id.trim()).filter((id) => id && !fixed.includes(id))
-  return [...new Set([...ids, ...sections.map((plugin) => plugin.id), ...[...external].sort()])]
+  const ids = [...new Set(listed.map((id) => id.trim()).filter((id) => id && !fixed.includes(id)))]
+  let next = 0
+  for (const { id } of sections) {
+    if (!ids.includes(id)) ids.splice(next, 0, id)
+    next = ids.indexOf(id) + 1
+  }
+  return [...new Set([...ids, ...[...external].sort()])]
 }
 
 // Regroups the settings: for each one, the first correct value of the store,

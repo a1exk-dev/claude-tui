@@ -352,7 +352,7 @@ test('while the Sidebar has the keyboard, one Button on ↓ more opens the list'
   expect((await rows()).at(-1)).toBe('↑ less')
 })
 
-test('each line of a long name is one row for the scroll', { options: { order: 'todo' } }, async ($, on) => {
+test('each line of a long name is one row for the scroll', { options: { order: 'todo,context' } }, async ($, on) => {
   // A window too low for the section.
   const { pane, lines } = await plan($, on, PLAN_TASKS, { scroll: { offset: 0, bodyRows: 14 } })
   const firstLines: (string | undefined)[] = []
