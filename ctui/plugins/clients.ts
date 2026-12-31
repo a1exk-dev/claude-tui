@@ -59,7 +59,7 @@ export const placeholdersIn = <P extends AnyPlaceholder = ClientPlaceholder>(nod
 
 // `node`'s tree with each placeholder swapped for the element the render hook
 // built for it. Keyed by the placeholder itself: two sections can leave the
-// same key (`spinner-1` from Todo and from MCP).
+// same key.
 export const withClients = (node: RenderElement, ready: ReadonlyMap<AnyPlaceholder, RenderElement>): RenderElement => {
   const held = placeholderOf(node)
   if (held) return ready.get(held) ?? node

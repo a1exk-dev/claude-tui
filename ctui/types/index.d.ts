@@ -85,7 +85,6 @@ export type TodoItem = {
   id?: string
   subject: string
   status: 'pending' | 'in_progress' | 'completed'
-  activeForm?: string // shown while in progress
 }
 
 // The list and which tools feed it: `none` when the session has no task tools.
@@ -158,8 +157,8 @@ declare module 'claude-code' {
       mcpUses?: McpUse[] // the newest call first, kept with the conversation; unset until read
       mcpObserved: Record<string, string> // tool segment → the source a run of its tool reported
       todo?: Todo
+      mainTurn?: boolean // the main turn runs; false or unset while it does not
       usedSkills?: SkillUse[] // first load first, kept with the conversation; unset until read. 1.0.5 kept another shape as `skills`
-      activeForms: Record<string, string> // Task id → activeForm, from TaskCreate/TaskUpdate inputs
       todoEnvSet?: boolean // ctui set CLAUDE_CODE_ENABLE_TODO_TOOLS
       versions?: Versions
       tasks: Record<string, Task> // what runs, and the subagents and Workflow runs that ended since the last change of the session

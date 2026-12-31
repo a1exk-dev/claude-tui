@@ -33,14 +33,15 @@ export function closeItems(open: OpenItems, section: string): OpenItems {
 }
 
 // The key of a row's `Client`, whose click arrives with it at `ui.message`. The
-// id of a section holds no `/`.
-export const itemKey = (section: string, item: string) => `row-${section}/${item}`
+// id of a section holds no `/` and no `#`. `line` tells the rows of one item apart.
+export const itemKey = (section: string, item: string, line?: number) => `row-${section}${line === undefined ? '' : `#${line}`}/${item}`
 export function itemOfKey(key: string): { section: string; item: string } | undefined {
-  const [, section, item] = /^row-([^/]+)\/(.+)$/s.exec(key) ?? []
+  const [, section, item] = /^row-([^/#]+)(?:#\d+)?\/(.+)$/s.exec(key) ?? []
   return section !== undefined && item !== undefined ? { section, item } : undefined
 }
 
-// One row of a section's body. `item` is there when the row has a click.
+// One row of a section's body. `item` is there when the row takes the keyboard
+// for its click.
 export type BodyRow = { node: RenderNode; item?: string }
 
 // What a section's rows draw with. `width` is a body row's width in cells.
@@ -54,7 +55,7 @@ export type SectionDraw = {
 }
 
 // The columns that a mark and its gap take: a text below a row starts under its name.
-const MARK_COLUMNS = 3
+export const MARK_COLUMNS = 3
 
 const NAMED: Record<Exclude<CtuiMark, 'in-progress' | object>, Mark> = {
   done: MARKS.checkbox_marked_circle,
@@ -90,14 +91,18 @@ const clickRow = ({ ui, section, width, rowBackground }: SectionDraw, item: stri
   node: ui.row(itemKey(section, item), width, { ...props, background: rowBackground }),
 })
 
+// The last row of a list that hides some of its rows.
+export function moreRow(draw: SectionDraw, item: string, isOpen: boolean): BodyRow {
+  return clickRow(draw, item, { name: [], detail: [{ text: isOpen ? '↑ less' : '↓ more', color: draw.colors.muted }] })
+}
+
 // `entries` with a last row that opens and closes the rest when there are more
 // than `limit`. An entry is one item of the list with the rows below it.
 export function longList(draw: SectionDraw, list: string, entries: readonly (readonly BodyRow[])[], limit: CtuiRowLimit = ROW_LIMIT): BodyRow[] {
   if (limit === 'all' || entries.length <= limit) return entries.flat()
   const item = `more:${list}`
   const isOpen = draw.open.includes(item)
-  const text = { text: isOpen ? '↑ less' : '↓ more', color: draw.colors.muted }
-  return [...(isOpen ? entries : entries.slice(0, limit)).flat(), clickRow(draw, item, { name: [], detail: [text] })]
+  return [...(isOpen ? entries : entries.slice(0, limit)).flat(), moreRow(draw, item, isOpen)]
 }
 
 // A blank row, then a row with `text` and a sign, whose click shows `entries`.

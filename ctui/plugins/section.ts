@@ -63,6 +63,13 @@ export type CtuiTallyItem = CtuiText | { mark: CtuiMark; count?: number }
 // `short` takes the place of `items` in a title too narrow for them.
 export type CtuiTally = { type: 'tally'; items: CtuiTallyItem[]; short?: CtuiTallyItem[] }
 
+// Internal. One part of the strip of a plan.
+export type PlanPart = 'done' | 'in-progress' | 'waiting'
+
+// Internal. One row of a plan. With `wraps`, the name has as many rows as it
+// needs; else it gets shorter.
+export type PlanRow = { mark: CtuiMark; name: CtuiText; wraps?: true }
+
 export type CtuiBlock =
   | { type: 'text'; text: string } // muted, and wraps
   | { type: 'blank' } // internal, 1 row
@@ -71,6 +78,10 @@ export type CtuiBlock =
   | { type: 'list'; id?: string; rows: CtuiRow[]; limit?: CtuiRowLimit }
   // A Closed list: a muted text, and its rows after a click. With no rows it draws nothing.
   | { type: 'closed-list'; id?: string; text: CtuiText | CtuiText[]; rows: CtuiRow[]; limit?: CtuiRowLimit }
+  // Internal. A strip with one part for each item, a blank row, then `rows`.
+  // `all` is there when `rows` hides an item: a click on each row of the block
+  // then shows `all` in place of `rows`.
+  | { type: 'plan'; id?: string; parts: PlanPart[]; rows: PlanRow[]; all?: PlanRow[] }
   // Internal. With a `label`, the bar leaves columns for the label and the
   // percentage; with none, it takes the full row. `under` is a muted row below it.
   | { type: 'bar'; parts: BarPart[]; limit: number; label?: string; percentage?: CtuiPercentage; under?: string }
