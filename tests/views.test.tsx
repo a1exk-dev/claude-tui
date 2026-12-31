@@ -20,6 +20,7 @@ type World = {
   calls: string[]
   opens: PaneOpenArgs[]
   reads: string[]
+  duringRead?: () => Promise<unknown> // runs one time, in the middle of a read of the output
 }
 const worldOf = (fields: Partial<World> = {}): World => ({ outputPath: OUTPUT, file: '', panes: new Map([['sidebar', 'Sidebar']]), calls: [], opens: [], reads: [], ...fields })
 
@@ -48,9 +49,12 @@ function host(on: On, world: World) {
     if (e.path !== OUTPUT || world.file === undefined) throw new Error('ENOENT')
     return { value: { kind: 'file' as const, size: bytesOf(world.file).length, mtimeMs: 1, isLink: false } }
   })
-  on('fs.read', (_, e) => {
+  on('fs.read', async (_, e) => {
     if (e.path !== OUTPUT) return { value: '{}' }
     world.reads.push(e.path)
+    const run = world.duringRead
+    delete world.duringRead
+    await run?.()
     const { offset = 0, length = Infinity } = e as { offset?: number; length?: number }
     return { value: new TextDecoder().decode(bytesOf(world.file ?? '').slice(offset, offset + length)) }
   })
@@ -184,6 +188,46 @@ test('a long output shows its last 64 KiB, from a read of the end of the file', 
   const world = worldOf({ file: `${'a'.repeat(200_000)}\n${'b'.repeat(64 * 1024)}` })
   const { view } = await shellView($, on, world)
   expect((await textsOf(view)).slice(-2)).toEqual(['Earlier output omitted · showing recent output', 'b'.repeat(64 * 1024)])
+})
+
+const lines = (from: number, to: number) => Array.from({ length: to - from }, (_, n) => `line ${from + n} ${'x'.repeat(90)}\n`).join('')
+const personScrolls = ($: Engine, offset: number, by: number) =>
+  $.ui.scroll({ component: 'Pane', requestId: 'view', offset, by, bodyRows: 40, contentRows: 100, origin: { kind: 'person' } })
+
+test('while the person reads older output, the text keeps its first line and grows below, until the last row', async ($, on) => {
+  const world = worldOf({ file: lines(0, 1000) })
+  on('ui.scroll', () => ({}))
+  const { clock, view } = await shellView($, on, world)
+  const before = (await textsOf(view)).at(-1)!
+  await personScrolls($, 57, -3)
+  world.file += lines(1000, 1100)
+  await clock.advance(1000)
+  expect((await textsOf(view)).at(-1)).toBe(before + lines(1000, 1100))
+  // More than 64 KiB: the text stops at the limit, and the end of the shell still shows.
+  world.file += `${lines(1100, 2000)}[exited with code 3]\n`
+  await clock.advance(2000)
+  const texts = await textsOf(view)
+  expect(texts.at(-1)).toBe((before + lines(1000, 2000)).slice(0, 98_000))
+  expect(texts[1]).toBe('Exited · code 3')
+  await personScrolls($, 60, 3)
+  await clock.settle()
+  const last = await textsOf(view)
+  expect(last[1]).toBe('Exited · code 3')
+  expect(last.at(-1)).toMatch(/line 1999 x+$/)
+  expect(last.at(-1)!.length).toBeLessThanOrEqual(64 * 1024)
+})
+
+test('a scroll up during a read keeps the first line of the text', async ($, on) => {
+  const world = worldOf({ file: lines(0, 1000) })
+  on('ui.scroll', () => ({}))
+  const { clock, view } = await shellView($, on, world)
+  const before = (await textsOf(view)).at(-1)!
+  world.file += lines(1000, 1100)
+  world.duringRead = () => personScrolls($, 57, -3)
+  await clock.advance(1000)
+  expect((await textsOf(view)).at(-1)).toBe(before)
+  await clock.advance(1000)
+  expect((await textsOf(view)).at(-1)).toBe(before + lines(1000, 1100))
 })
 
 test('ctui reads the output only when it changed, and only while the view is open', async ($, on) => {

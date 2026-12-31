@@ -6,11 +6,11 @@ disable-model-invocation: true
 
 # Live checks
 
-48 **checks** over 8 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
+49 **checks** over 8 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
 costs — so every resize, `/theme`, `setopt` and fold happens inside its session. You are the **lead**: run the
 gate, spawn one subagent per scenario, merge the rows they return into one report, print its path.
 
-One run spends 8 boots, 14 model turns (a floor, not an estimate) and about 550 MB of
+One run spends 8 boots, 15 model turns (a floor, not an estimate) and about 550 MB of
 temp churn. The model and effort it runs on, and which pull request runs it, are the operator's call:
 `CONTRIBUTING.md` holds both, and the report's version block records what this run used.
 
@@ -88,13 +88,13 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 | `todo/` | Todo | 6 |
 | `agents/` | Agents & shells | 4 |
 | `cost/` | Cost | 2 |
-| `views/` | Views of shells and subagents | 3 |
+| `views/` | Views of shells and subagents | 4 |
 | `external/` | External Sidebar plugins | 1 |
 
 Write `$RUN/report.md` in this shape and print its path as the last thing you say:
 
 ```markdown
-## ctui live checks — PASS (48/48)
+## ctui live checks — PASS (49/49)
 
 plugin ctui v0.6.0-12-gda270ab
 engine @anthropic-ai/claude-code 2.1.300
@@ -121,7 +121,7 @@ session's. The block carries no turn count: `num_turns` counts only your own tur
 the pass's, so write none.
 
 The heading counts the passes. Under the sections, list each kept config dir as `scenario <name>: <path>` so a
-FAIL's config, transcript and settings are still readable at a named path. All 48 rows appear in every report,
+FAIL's config, transcript and settings are still readable at a named path. All 49 rows appear in every report,
 whatever the run found: one shape, always complete, is what makes it attachable.
 
 ## Driving a scenario
@@ -302,7 +302,7 @@ The fixture is 800 transcripts and 381 MiB, so keep ~400 MB free and run `teardo
 | `cost/cold-cache-total` | the `grep` above, against the generator's printed total | the `cost` bar with its percent (`█`, `░`), the total on the row below it, and the printed one |
 | `cost/cold-cache-arrival` | the `watch` above, which finds the row below the bar | the ms it reports, passing under 3 s and reported whichever way it goes. The 2026-10-12 baseline on this pin was 1.5 s, of which the grep was 0.4 s |
 
-## Scenario 8: `views` — 3 checks, 3 model turns
+## Scenario 8: `views` — 4 checks, 4 model turns
 
 Boot at 150×45. Send one prompt for each check, and wait for its row before the click. At 150 columns the rows of
 the Sidebar have their name from content column 3, col 113 on. Click there, not on the mark. Agents & shells starts below the window: fold and scroll as "Rows below the window" tells. After each view, `key \e`
@@ -311,5 +311,6 @@ and `grep claude cli:` show that the Sidebar is back.
 | Check | Drive | `measured` carries |
 |---|---|---|
 | `views/shell-output-live` | one prompt asking Claude to run `for i in $(seq 40); do echo tick $i; sleep 1; done; exit 3` with Bash in the background, then `sleep 600` with Bash in the background, then `timeout 45 tail -f /dev/null` in the foreground, and then to stop the `sleep 600` shell with TaskStop. `watch 60 2 running`, `grep for i in` and click that row, `wait 2`, `dump`, `wait 3`, `dump`, `watch 60 Exited`, `dump`, `key \e`. When the `sleep 600` row still runs, click it, `dump`, `watch 60 Killed`, `key \e` | the tabs `Shell output` and `Main session` on row 0; the title `Shell output` and the command, with `Running` at the right; the last `tick` number in the first two dumps, the second one higher; then `Exited · code 3` with `tick 40` as the last row and no `[exited with code 3]`; then `Running` and `Killed` for the second shell. If the turn ended before the second click, repeat the stop with a prompt of its own. `Timed out` has no row here, because an interactive session has no time limit for a background shell |
+| `views/shell-scrolled-up-stays` | one prompt asking Claude to run `for i in $(seq 700); do printf 'row %05d %090d\n' $i 0; done; sleep 40; for i in $(seq 701 2000); do printf 'row %05d %090d\n' $i 0; done; sleep 30; exit 3` with Bash in the background. `watch 60 1 running`, `grep for i in` and click that row, `wait 2`, `wheel 60 20 up` three times, `dump`, `wait 45`, `dump`, `watch 60 Exited`, `dump`, `key \x1b[F`, `wait 2`, `dump`, `key \e` | the first and the last `row` number of the screen, the same in the first three dumps, with a higher `↓ N more` in the second one; `Exited · code 3` in the third; no `more characters, not drawn`; then `row 02000` as the last row after `End` |
 | `views/subagent-esc-keeps-running` | one prompt asking Claude to start a background `general-purpose` agent, described as `view probe`, that runs `timeout 40 tail -f /dev/null` with Bash in the foreground and then replies ok. `watch 60 view probe`, `wait 5`, click that row, `wait 2`, `dump`, `key \e`, `wait 2`, `grep view probe`, `watch 60 General-purpose done` | the tabs `Subagent` and `Main session` on row 0; the title `Subagent`, the prompt of the agent and its `$ Bash` row in the view; after `esc`, the running row with a higher time, and then the toast. `interrupted` or `stopped` anywhere is a FAIL |
 | `views/opens-over-focused-sidebar` | `resize 120 45`; one prompt asking Claude to run `sleep 500` with Bash in the background; `watch 60 sleep 500`; `key \x18\t`, then `key \t` until `runs` shows the Button of that row with the focus, `key \r`, `wait 2`, `dump`, `key \e`, `wait 2`, `dump`. Then `type hello` with no Enter, click the `sleep 500` row, `wait 2`, `dump` | the view over the whole window after Enter, and the Sidebar beside the transcript after `esc`; then, with text in the prompt, the view in the dock and `hello` still in the prompt |
