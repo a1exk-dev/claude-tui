@@ -43,13 +43,26 @@ test('the blocks that Claude Code writes for the model do not show', () => {
   expect(partsOf(said('user', notice), said('user', `<system-reminder>x</system-reminder>\nGo on.`))).toEqual([{ type: 'prompt', text: 'Go on.' }])
 })
 
+test('a held transcript keeps its first part, and new parts come below it up to a limit', () => {
+  const messages = Array.from({ length: 4 }, (_, n) => said('assistant', `${n}`.repeat(25_000)))
+  const held = transcriptOf(messages, WHERE)
+  const initials = ({ parts }: typeof held) => parts.map((part) => part.type === 'answer' && part.text[0])
+  expect(initials(held)).toEqual(['2', '3'])
+  messages.push(said('assistant', '4'.repeat(25_000)), said('assistant', '5'.repeat(25_000)))
+  const grown = transcriptOf(messages, WHERE, held)
+  expect(initials(grown)).toEqual(['2', '3', '4'])
+  expect(grown.isCut).toBe(true)
+  // A compaction removed the first part.
+  expect(initials(transcriptOf(messages.slice(4), WHERE, held))).toEqual(['4', '5'])
+})
+
 test('a long transcript keeps its newest parts, below the 100,000 characters of one drawing', () => {
   const messages = Array.from({ length: 5 }, (_, n) => said('assistant', `${n}`.repeat(20_000)))
   const { parts, isCut } = transcriptOf(messages, WHERE)
   expect(isCut).toBe(true)
   expect(parts.map((part) => part.type === 'answer' && part.text[0])).toEqual(['3', '4'])
   const long = transcriptOf([said('assistant', 'x'.repeat(200_000))], WHERE)
-  expect(long).toEqual({ parts: [{ type: 'answer', text: `${'x'.repeat(60_000)}…` }], isCut: true })
+  expect(long).toEqual({ parts: [{ type: 'answer', text: `${'x'.repeat(60_000)}…` }], isCut: true, start: { message: 0, part: 0 } })
   const short = transcriptOf(Array.from({ length: 2000 }, () => said('assistant', 'x')), WHERE)
   expect(short.parts).toHaveLength(594)
 })

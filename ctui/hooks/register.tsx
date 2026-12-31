@@ -37,7 +37,7 @@ import { type Change, CLI_ONLY, failedText, FILTER, isMonthlyKey, levelRows, MEN
 import type { MenuRowPost } from './menurow'
 import { inTurn, type Saved, savedOf, saveEntry, saveRecord, type StoreKey } from './settings'
 import { type Control, controlOf, sidebar, type SidebarInput } from './sidebar'
-import { endOfNote, outputOf, READ_BYTES } from './shell-output'
+import { END_BYTES, endOfNote, HELD_READ_BYTES, outputOf, READ_BYTES, shownStart } from './shell-output'
 import { addStep, counted, estimated, measured, meterOf, type StepMeter } from './speed'
 import { assistantMessage } from './skin/assistant'
 import { promptLabelRow } from './skin/prompt'
@@ -1195,13 +1195,19 @@ async function refreshView($: EngineInterface) {
       await $.ui.close({ id: VIEW_PANE })
       return
     }
-    if (viewed?.id !== view.id) viewed = { id: view.id }
+    if (viewed?.id !== view.id) viewed = { id: view.id, isHeld: false }
     const held = viewed
+    const { isHeld } = held
     const before = JSON.stringify([held.isFailed, held.isSteady])
     let isRead = false
     try {
-      isRead = await (view.kind === 'shell' ? readShell($, view.outputPath, held) : readAgent($, view.id, held))
+      const read = await (view.kind === 'shell' ? readShell($, view.outputPath, held) : readAgent($, view.id, held))
       held.isFailed = false
+      // After a scroll during the read, its text can have the wrong start. The next beat reads again.
+      if (held.isHeld === isHeld) {
+        Object.assign(held, read)
+        isRead = read.isStale === false
+      }
     } catch {
       held.isFailed = true
     }
@@ -1211,27 +1217,37 @@ async function refreshView($: EngineInterface) {
   }
 }
 
-// Reads the end of the output file when the file changed. True when it read.
-async function readShell($: EngineInterface, path: string, held: Viewed) {
+// Reads the output file when it changed: its end, or while the person reads
+// older output, the text from the same start.
+async function readShell($: EngineInterface, path: string, held: Viewed): Promise<Partial<Viewed>> {
   const { size } = await $.fs.stat(path)
-  held.isSteady = held.size === size
-  if (held.isSteady) return false
-  const offset = Math.max(0, size - READ_BYTES)
-  held.output = outputOf(await $.fs.read(path, { offset, length: READ_BYTES }), offset > 0)
-  held.size = size
-  return true
+  const isSteady = held.size === size
+  if (isSteady && !held.isStale) return { isSteady }
+  const read = { isSteady, isStale: false, size }
+  const readEnd = async (length: number) => {
+    const offset = Math.max(0, size - length)
+    return { offset, raw: await $.fs.read(path, { offset, length }) }
+  }
+  if (held.isHeld && held.from) {
+    const { offset, start } = held.from
+    const output = outputOf(await $.fs.read(path, { offset, length: HELD_READ_BYTES }), offset > 0, start)
+    // This end can be past the shown text, so its line is not in that text.
+    const { ending } = outputOf((await readEnd(END_BYTES)).raw, true)
+    return { ...read, output: { ...(ending && { ending: { ...ending, line: '' } }), ...output } }
+  }
+  const { offset, raw } = await readEnd(READ_BYTES)
+  const start = shownStart(raw)
+  return { ...read, from: { offset, start }, output: outputOf(raw, offset > 0, start) }
 }
 
 // Reads the messages of a subagent while it runs, and one time after its end.
-async function readAgent($: EngineInterface, id: string, held: Viewed) {
+async function readAgent($: EngineInterface, id: string, held: Viewed): Promise<Partial<Viewed>> {
   const { value: tasks } = await $.state.get(TASKS)
   const isRunning = tasks?.[id]?.status === 'running'
-  if (!isRunning && held.isSteady) return false
+  if (!isRunning && held.isSteady && !held.isStale) return {}
   const [messages, cwd, home] = await Promise.all([$.session.messages({ agentId: id }), $.session.cwd(), $.env.get('HOME')])
   if ('deny' in messages) throw new Error(messages.deny)
-  held.transcript = transcriptOf(messages, { cwd, home })
-  held.isSteady = !isRunning
-  return true
+  return { isSteady: !isRunning, isStale: false, transcript: transcriptOf(messages, { cwd, home }, held.isHeld ? held.transcript : undefined) }
 }
 
 // Keeps the end of the shell in the view, which `tasks` drops.
@@ -2163,10 +2179,18 @@ export const register: Register = (on, given) => {
     })
   })
 
-  // At its last row, the window follows the new rows again.
+  // At its last row, the window follows the new rows again. Above it, the text
+  // keeps its start: Claude Code holds the offset of the window, not its rows.
   on('ui.scroll', { component: 'Pane', requestId: VIEW_PANE }, async ($, e, next) => {
+    if (e.origin.kind !== 'person') return next(e)
+    const isAtEnd = e.offset + e.bodyRows >= e.contentRows
+    const held = viewed
+    const isBack = isAtEnd && held?.isHeld
+    if (held) held.isHeld = !isAtEnd
+    if (isBack) held.isStale = true
     const moved = await next(e)
-    if (e.origin.kind === 'person' && e.by > 0 && e.offset + e.bodyRows >= e.contentRows) void followEnd($).catch(() => undefined)
+    if (isBack) void refreshView($).then(() => followEnd($)).catch(() => undefined)
+    else if (isAtEnd) void followEnd($).catch(() => undefined)
     return moved
   })
 

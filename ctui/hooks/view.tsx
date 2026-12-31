@@ -16,6 +16,9 @@ export type Viewed = {
   id: string
   output?: ShellOutput
   size?: number // of the output file, in bytes
+  from?: { offset: number; start: number } // where `output` starts: the offset of its read, and the index in that read
+  isHeld: boolean // the person reads older rows, so the first row stays the same
+  isStale?: boolean // the person came back to the last row, and no read came after that
   isSteady?: boolean // the last read found nothing new, or the subagent ended
   transcript?: Transcript
   isFailed?: boolean // the last read failed
