@@ -11,12 +11,16 @@ export type TranscriptPart =
   // `code` stands below the row: the first lines of a Bash output, or the diff of an edit.
   | { type: 'tool'; line: ToolLine; code?: { source: string; format?: 'diff'; path?: string } }
 
-/** The newest parts, and whether older ones stay out. */
-export type Transcript = { parts: TranscriptPart[]; isCut: boolean }
+/** The place of a part: the index of its message, and its index in that message. */
+type Place = { message: number; part: number }
+
+/** The newest parts, and whether older ones stay out. `start` is the place of the first part. */
+export type Transcript = { parts: TranscriptPart[]; isCut: boolean; start: Place }
 
 // Claude Code draws at most 100,000 characters in one drawing. Each part counts
 // for some more than its text, so that many short parts also have a limit.
 const MAX_CHARS = 60_000
+const HELD_CHARS = 90_000 // while the person reads older messages, so that new ones have room
 const PART_CHARS = 100
 
 const CODE_LINES = 10
@@ -73,19 +77,40 @@ function partsOf({ role, text, toolUses }: SessionMessage, where: Where): Transc
 
 const sizeOf = (part: TranscriptPart) => PART_CHARS + (part.type === 'tool' ? part.line.subject.length + (part.code?.source.length ?? 0) : part.text.length)
 
-export function transcriptOf(messages: readonly SessionMessage[], where: Where): Transcript {
+const cut = (part: TranscriptPart): TranscriptPart =>
+  part.type !== 'tool' && sizeOf(part) > MAX_CHARS ? { ...part, text: `${part.text.slice(0, MAX_CHARS)}…` } : part
+
+/** The newest parts, or with `held`, the parts from its first one on. */
+export function transcriptOf(messages: readonly SessionMessage[], where: Where, held?: Transcript): Transcript {
+  // A compaction can leave fewer messages.
+  if (held && held.start.message < messages.length) return { ...held, parts: partsFrom(messages, where, held.start) }
   const parts: TranscriptPart[] = []
+  let first = { message: 0, part: 0 }
   let left = MAX_CHARS
-  for (const message of messages.toReversed()) {
-    for (const part of partsOf(message, where).toReversed()) {
-      left -= sizeOf(part)
-      if (left >= 0) parts.unshift(part)
-      else {
+  for (let message = messages.length - 1; message >= 0; message--) {
+    const own = partsOf(messages[message]!, where)
+    for (let part = own.length - 1; part >= 0; part--) {
+      left -= sizeOf(own[part]!)
+      if (left < 0) {
         // One message can be longer than the limit: its start then shows.
-        if (!parts.length && part.type !== 'tool') parts.push({ ...part, text: `${part.text.slice(0, MAX_CHARS)}…` })
-        return { parts, isCut: true }
+        if (!parts.length && own[part]!.type !== 'tool') return { parts: [cut(own[part]!)], isCut: true, start: { message, part } }
+        return { parts, isCut: true, start: first }
       }
+      parts.unshift(own[part]!)
+      first = { message, part }
     }
   }
-  return { parts, isCut: false }
+  return { parts, isCut: false, start: first }
+}
+
+function partsFrom(messages: readonly SessionMessage[], where: Where, start: Place): TranscriptPart[] {
+  const parts: TranscriptPart[] = []
+  let left = HELD_CHARS
+  for (const part of messages.slice(start.message).flatMap((message) => partsOf(message, where)).slice(start.part)) {
+    const shown = cut(part)
+    left -= sizeOf(shown)
+    if (left < 0) break
+    parts.push(shown)
+  }
+  return parts
 }
