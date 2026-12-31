@@ -1,7 +1,7 @@
-import type { EngineInterface, PluginOptions, Register, RenderElement } from 'claude-code'
+import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement } from 'claude-code'
 
 import { plugins, sections } from '../plugins'
-import { type ClientPlaceholder, clientPlaceholders, placeholdersIn, withClients } from '../plugins/clients'
+import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
 import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
 import type { GitSnapshot, McpRow, Menu, SkillRow, Task, Todo, TodoItem, Turn, Usage } from '../types'
@@ -25,8 +25,10 @@ import {
 } from './month'
 import { grey, inheritGlass, rowBackgroundOf, themeFile } from './glass'
 import { addSkill, dirSource, type SkillHints, skillDirs, skillName, skillsFromMessages, sourceOf, stated } from './skills'
-import { failedText, HOTKEYS, isMonthlyKey, KEYS, MENU_START, monthlyKey, type Setting, settingKey, settingRows, menuView, moveId, NO_CONFIG, PARENT, rowId, rowKey, takenBy, themeSlug, type ThemeName, topKey, type TopPick, topPick } from './menu'
-import { inTurn, type Saved, savedOf, saveEntry, type StoreKey } from './settings'
+import { ESC_KEY, keyOfItem, menuView, type MenuWindow } from './menu'
+import { type Change, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, type MenuFacts, monthlyKey, NO_CONFIG, PARENT, type Part, rowKey, selectedOf, settingKey, stopsOf, takenBy, type ThemeName, topKey, windowFrom, withSelected } from './menu-rows'
+import type { MenuRowPost } from './menurow'
+import { inTurn, type Saved, savedOf, saveEntry, saveRecord, type StoreKey } from './settings'
 import { type Control, controlKey, foldRowKey, sidebar, type SidebarInput } from './sidebar'
 import { assistantMessage } from './skin/assistant'
 import { promptLabelRow } from './skin/prompt'
@@ -118,6 +120,9 @@ let checking = false // a viewport check is queued
 let waiting = false // open but not placed: open again on the person's prompt
 let requested: number | undefined // the columns last asked for
 let maxScroll = 0 // the sections window's last offset, as last drawn
+let isStoreRead = false // since the load: until then, `config` holds no value of the store
+let menuWindow: MenuWindow = { from: 0, room: 0, keys: [] } // the menu's list, as last drawn
+let isMenuDocked = false // the menu's place, as last drawn
 let monthRunning = false
 let lastScan = -Infinity // when the month total last scanned
 let mcpRunning = false
@@ -811,8 +816,8 @@ async function registerMenu($: EngineInterface) {
   }
 }
 
-// CONTEXT.md "Support floor": one toast per session on an older engine. On
-// 2.1.284 and older the hooks module never loads, so this reaches 2.1.285 to 2.1.345.
+// CONTEXT.md "Support floor": one toast per session on an older engine. The
+// module loads only on an engine that has `ui.key`, so this reaches 2.1.333 to 2.1.345.
 async function checkFloor($: EngineInterface) {
   const { version } = await $.session.version()
   if (!belowFloor(version) || (await $.state.get(FLOOR_TOASTED)).value) return
@@ -820,17 +825,95 @@ async function checkFloor($: EngineInterface) {
   showToast($, { notice: floorToast(version) })
 }
 
-// Opens the menu with the keys: a first open, or one taking them back after Esc's deny.
-async function openMenu($: EngineInterface) {
-  // As wide as the Sidebar it docks over; inline ignores it, and fits the
-  // menu's content up to `rows`.
-  await $.ui.open({ id: MENU_PANE, title: 'Settings', focus: true, closeOnEscape: true, columns: requested ?? widthFor(DOCK_COLUMNS), rows: 24 })
+// The menu's pane, with the keys. As wide as the Sidebar it docks over; inline
+// ignores the width, and fits the menu's content up to `rows`.
+const menuPane = (): PaneOpenArgs => ({
+  id: MENU_PANE,
+  title: 'Settings',
+  focus: true,
+  closeOnEscape: true,
+  columns: requested ?? widthFor(DOCK_COLUMNS),
+  rows: 24,
+})
+
+// Opens a pane of ctui in front of the Sidebar. While the Sidebar has the
+// keyboard, a new pane opens as a tab behind it, so the Sidebar closes first
+// and opens again behind the pane. From a Button, `onPress` returns this
+// promise: without it, no pane docks below 144 columns.
+async function openInFront($: EngineInterface, pane: PaneOpenArgs) {
+  // A refused read costs only the front position.
+  const panes = await $.ui.panes().catch(() => [])
+  if (!panes.some(({ id, isFocused }) => id === SIDEBAR && isFocused)) {
+    await $.ui.open(pane)
+    return
+  }
+  // No viewport check sees the closed Sidebar: it would open it too early.
+  checking = true
+  try {
+    await $.ui.close({ id: SIDEBAR })
+    await $.ui.open(pane)
+  } finally {
+    checking = false
+    await openSidebar($, requested ?? widthFor(DOCK_COLUMNS))
+  }
 }
 
-// `/ctui`, and the gear in the Sidebar's footer.
+// `/ctui`, its key, and the gear in the Sidebar's footer.
 async function startMenu($: EngineInterface) {
   await setMenu($, MENU_START)
-  await openMenu($)
+  await openInFront($, menuPane())
+}
+
+// What the menu shows, from the settings in force.
+async function menuFacts($: EngineInterface): Promise<MenuFacts> {
+  return { config, options, saved, themes: await themeNamesOf($) }
+}
+
+// Selects a row or a field: the ring follows once the redraw has drawn it.
+async function select($: EngineInterface, menu: Menu, key: string, from = menuWindow.from) {
+  await setMenu($, withSelected(menu, key, from))
+  await $.ui.focus({ requestId: MENU_PANE, key }).catch(() => undefined)
+}
+
+// Does what `part` of the menu's row `key` stands for: opens its level, asks,
+// or saves. The change is made from the settings in force when its turn comes,
+// so two quick presses never save one stale value.
+async function act($: EngineInterface, key: string, part: Part) {
+  const menu = withSelected(await menuOf($), key, menuWindow.from)
+  const facts = await menuFacts($)
+  const actionNow = () => levelRows(menu, { ...facts, config, options, saved }).find((row) => row.key === key)?.act(part)
+  const action = actionNow()
+  if (!action) return
+  if ('ask' in action) return setMenu($, { ...menu, asking: true })
+  if ('open' in action) {
+    const picks = menu.level === 'top' ? { ...menu.picks, top: key } : menu.picks
+    const next: Menu = { level: action.open, filter: '', picks, ...(action.plugin && { focus: action.plugin }) }
+    await setMenu($, next)
+    // The ring keeps its place from the level above: start it on the first stop.
+    const first = stopsOf(next, levelRows(next, facts))[0]
+    if (first) focusLater($, first)
+    return
+  }
+  const { asking: _, ...answered } = menu
+  await setMenu($, answered)
+  const isSaved = await save($, () => {
+    const change = actionNow()
+    return change && ('set' in change || 'reset' in change) ? change : undefined
+  })
+  // The ring keeps its place in the list while the row moves.
+  if (part === 'up' || part === 'down') focusLater($, key)
+  if (isMonthlyKey(key) && isSaved) await renewMonthly($)
+}
+
+// Draws a new Monthly cost field with the value in force. The ring leaves for
+// Cost and comes back after it, at #240's probe timing, so the engine puts the
+// cursor after the value, not where the old text ended.
+async function renewMonthly($: EngineInterface) {
+  const menu = await menuOf($)
+  const entry = (menu.entry ?? 0) + 1
+  await setMenu($, { ...menu, entry, ring: monthlyKey(entry) })
+  focusLater($, settingKey('limits_cost'))
+  focusLater($, monthlyKey(entry), 150)
 }
 
 async function menuOf($: EngineInterface): Promise<Menu> {
@@ -964,10 +1047,19 @@ function setDock($: EngineInterface, dock: number) {
 }
 
 async function openSidebar($: EngineInterface, columns: number) {
+  if (!config.sidebar) return
   requested = columns
   const opened = await $.ui.open({ id: SIDEBAR, title: 'Sidebar', columns })
   waiting = !opened.isPlaced
   if (waiting) setDock($, 0)
+}
+
+// Closes the Sidebar of a session whose `sidebar` setting is off. Claude Code's
+// own task list shows again, since ctui hides it only beside the Sidebar.
+async function closeSidebar($: EngineInterface) {
+  waiting = false
+  setDock($, 0)
+  if ((await $.ui.panes()).some(({ id }) => id === SIDEBAR)) await $.ui.close({ id: SIDEBAR })
 }
 
 // Puts `values`, what the store holds, in force over `/config`'s, with no reload.
@@ -992,6 +1084,7 @@ async function useSaved($: EngineInterface, values: Saved) {
 // At the session's start and after each change of the settings: loads the data
 // they need and draws again.
 async function load($: EngineInterface) {
+  if (!config.sidebar) await closeSidebar($).catch(() => undefined)
   // A refusal costs Claude the Task tools, not the session its Sidebar.
   await setTodoEnv($, config.todo.tools).catch(() => undefined)
   // `tool.describe` answers are cached for the session: re-ask them, so the pin follows `todo_tools`.
@@ -1014,6 +1107,7 @@ const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify
 // the values in force, `/config`'s at the start.
 function readStore($: EngineInterface) {
   return inTurn(async () => {
+    isStoreRead = true // or refused: `/config`'s values then stand
     const [settings, folds] = await Promise.all([$.store.get('settings'), $.store.get('folded')])
     if (differs(savedOf(folds), savedFolds)) {
       savedFolds = savedOf(folds)
@@ -1029,23 +1123,37 @@ async function followStore($: EngineInterface) {
   if (await readStore($)) await load($)
 }
 
-// Saves the setting `pick` names from the settings in force, and applies it.
+// Saves the change `pick` names from the settings in force, and applies it.
 // A failed save toasts, even with `agents_toasts` off, and changes nothing.
-function save($: EngineInterface, pick: () => Setting | undefined) {
+function save($: EngineInterface, pick: () => Change | undefined) {
   return inTurn(async () => {
-    const set = pick()
-    if (!set) return true
-    const result = await saveEntry(settingsKey($), set.key, set.value)
+    const change = pick()
+    if (!change) return true
+    const before = saved
+    const wasOn = config.sidebar
+    const result = await saveRecord(settingsKey($), (held) => changed(held, change))
     if ('failure' in result) {
-      showToast($, { notice: failedText(set, result.failure) })
+      showToast($, { notice: failedText(change, result.failure) })
       return false
     }
-    const section = /^(.+)_start_state$/.exec(set.key)?.[1]
-    if (section) await dropClick($, section)
+    // A section whose start state changed shows it, over an earlier click.
+    for (const { id } of sections) {
+      const key = `${id}_start_state`
+      if (differs(before[key], result.saved[key])) await dropClick($, id)
+    }
     await useSaved($, result.saved)
+    // Opened here, the Sidebar counts as asked by the person, so it docks at once.
+    if (config.sidebar && !wasOn && isMenuDocked) await openSidebar($, requested ?? widthFor(DOCK_COLUMNS)).catch(() => undefined)
     await load($)
     return true
   })
+}
+
+// The saved settings after `change`.
+function changed(held: Saved, change: Change): Saved {
+  if ('set' in change) return { ...held, [change.set.key]: change.set.value }
+  const { reset } = change
+  return reset === 'all' ? {} : Object.fromEntries(Object.entries(held).filter(([key]) => !reset.includes(key)))
 }
 
 export const register: Register = (on, given) => {
@@ -1348,6 +1456,8 @@ export const register: Register = (on, given) => {
       checking = true
       $.clock.after(0, async () => {
         try {
+          // The first draw can come before `session.start`: read whether the Sidebar is on.
+          if (!isStoreRead) await readStore($).catch(() => undefined)
           // The engine keeps the pane over a reload of this module, which resets
           // `waiting`, so `waiting` is read back from the pane.
           const pane = (await $.ui.panes()).find((pane) => pane.id === SIDEBAR)
@@ -1599,94 +1709,124 @@ export const register: Register = (on, given) => {
     return {}
   })
 
+  // `ctrl+x` then `k` opens the menu, and closes it.
+  on('ui.key', { key: 'ctrl+x k' }, async ($) => {
+    const panes = await $.ui.panes().catch(() => [])
+    if (panes.some(({ id }) => id === MENU_PANE)) await $.ui.close({ id: MENU_PANE })
+    else await startMenu($)
+    return {}
+  })
+
   on('ui.render', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
-    const ui = $.ui.resolve(e)
-    // Destructured first: on the pin's types every surface has `Input`, so `ui` is `never` in the branch.
-    const { Box } = ui
-    if (!('Input' in ui)) return <Box />
-    const menu = await menuOf($)
-    const plugins = config.order.flatMap((id) => {
-      const plugin = sections.find((section) => section.id === id)
-      return plugin ? [{ id: plugin.id, title: plugin.title, enable: config[plugin.id].enable, startState: config[plugin.id].startState ?? 'last' }] : []
-    })
-    const open = sections.find((section) => section.id === menu.focus)
-    const { value: glass } = await $.state.get(GLASS)
-    return menuView({
-      ui,
-      // The Sidebar's roles and background.
+    if (e.surface !== 'terminal' && e.surface !== 'desktop') {
+      const { Box } = $.ui.resolve(e)
+      return <Box />
+    }
+    const { Box, Text, Button, Input, Client } = $.ui.resolve(e)
+    const [{ value: glass }, { value: rowBackground }] = await Promise.all([$.state.get(GLASS), $.state.get(ROW_BACKGROUND)])
+    isMenuDocked = e.props.placement !== 'inline'
+    const drawn = menuView({
+      ui: { Box, Text, Button, Input },
+      // The Sidebar's roles and backgrounds.
+      rowBackground: (inherit && rowBackground) || 'userMessageBackgroundHover',
       ...(await (look ??= themeLook($, config.theme))),
       ...(inherit && glass && { background: glass }),
       placement: e.props.placement,
       bodyRows: e.props.scroll.bodyRows,
       bodyColumns: e.props.bodyColumns,
-      menu,
-      themes: await themeNamesOf($),
-      theme: config.theme,
-      plugins,
-      settings: open ? settingRows(open.id, config) : [],
-      ...(open?.id === 'limits' && { monthly: config.limits.monthly }),
+      menu: await menuOf($),
+      facts: await menuFacts($),
     })
+    menuWindow = drawn.window
+    // As in the Sidebar's hook: each Client is built in this hook's own body.
+    const ready = new Map<MenuPlaceholder, RenderElement>()
+    for (const held of placeholdersIn<MenuPlaceholder>(drawn.tree)) {
+      if (held.client === 'press') ready.set(held, <Client key={held.key} module="./press.tsx" props={held.props} />)
+      else ready.set(held, <Client key={held.key} module="./menurow.tsx" width={held.width} props={held.props} />)
+    }
+    return withClients(drawn.tree, ready)
   })
 
-  // The ring is tracked so a redraw and a reload keep it; on a Plugins row it
-  // names the plugin `x`, `k` and `j` act on. The hidden hotkeys never take
-  // it, so Down stops on the last row. Each hook lets the element's handler
-  // run before a write redraws it away.
+  // The person's moves of the ring select. ctui's own moves follow a selection
+  // that is already set, so a late one never puts back an old row.
   on('ui.focus', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
-    if (e.element && HOTKEYS.includes(e.element)) return { deny: 'The ring stays on the rows' }
-    const result = await next(e)
-    const id = rowId(e.element)
-    const menu = await menuOf($)
-    if (menu.ring !== e.element || (id && menu.focus !== id)) await setMenu($, { ...menu, ring: e.element, ...(id && { focus: id }) })
-    return result
-  })
-
-  // Enter on a top row opens its screen. Enter on a Theme row saves it.
-  // Enter on a Plugins row opens its plugin's screen, even when it's off; `x`
-  // flips it; `k`/`j` move it and keep the ring on it. On a plugin's screen,
-  // Enter on a setting saves its next value. Each save applies at once.
-  on('ui.press', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
+    // The element's handler runs before a write redraws it away.
     const result = await next(e)
     const menu = await menuOf($)
-    const shown = sections.map((section): string => section.id)
-    const section = sections.find(({ id }) => id === (menu.focus ?? config.order.find((held) => shown.includes(held))))
-    const opened = sections.find(({ id }) => id === rowId(e.element))
-    const top = topPick(e.element)
-    const slug = themeSlug(e.element)
-    if (top) {
-      const { ring: _, ...rest } = menu
-      await setMenu($, { ...rest, level: top, filter: '', picks: { ...menu.picks, top } })
-      // The ring keeps its index from the top level: start it on the filter.
-      if (top === 'themes') focusLater($, KEYS.filter)
-    } else if (slug) {
-      await save($, () => (slug === config.theme ? undefined : { key: 'theme', value: slug }))
-    } else if (opened) {
-      const { ring: _, ...rest } = menu
-      await setMenu($, { ...rest, level: 'plugin', focus: opened.id })
-      // The ring keeps its place from the list: start it on the first setting.
-      const [setting] = settingRows(opened.id, config)
-      if (setting) focusLater($, settingKey(setting.option))
-    } else if (section && e.element === KEYS.toggle) {
-      await save($, () => ({ key: `${section.id}_enable`, value: !config[section.id].enable }))
-    } else if (section && (e.element === KEYS.up || e.element === KEYS.down)) {
-      const by = e.element === KEYS.up ? -1 : 1
-      await setMenu($, { ...menu, focus: section.id })
-      await save($, () => {
-        const moved = moveId(config.order, section.id, by, shown)
-        return moved.join() === config.order.join() ? undefined : { key: 'order', value: moved } // at an end
-      })
-      focusLater($, rowKey(section.id))
-    } else if (section && menu.level === 'plugin') {
-      await save($, () => {
-        const setting = settingRows(section.id, config).find(({ option }) => settingKey(option) === e.element)
-        return setting && { key: setting.option, value: setting.next }
-      })
+    if (e.element && e.origin.kind === 'person' && menu.ring !== e.element) {
+      await setMenu($, withSelected(menu, e.element, menuWindow.from))
     }
     return result
   })
 
-  // Limits' Monthly cost saves a number on Enter. Text that isn't one toasts;
-  // the redraw shows the saved value again.
+  // Enter on the ring, or a click on a row's `›`.
+  on('ui.press', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
+    const result = await next(e)
+    await act($, e.element, 'enter')
+    return result
+  })
+
+  // The engine moves the ring between the rows it has drawn. ctui moves it around
+  // at the ends, and to a row outside the list window.
+  on('ui.key', { component: 'Pane', requestId: MENU_PANE, key: ['up', 'down'] }, async ($, e, next) => {
+    const menu = await menuOf($)
+    const rows = levelRows(menu, await menuFacts($))
+    const stops = stopsOf(menu, rows)
+    const to = stops.indexOf(selectedOf(menu, rows) ?? '') + (e.key === 'up' ? -1 : 1)
+    const key = stops[(to + stops.length) % stops.length]
+    const { from, room } = menuWindow
+    const row = rows.findIndex((held) => held.key === key)
+    const isDrawn = row < 0 || (row >= from && row < from + room)
+    if (!key || (key === stops[to] && isDrawn)) return next(e)
+    await setMenu($, withSelected(menu, key, from))
+    focusLater($, key)
+    return {}
+  })
+
+  const PARTS: Record<string, Part> = { space: 'enter', left: 'prev', right: 'next', x: 'toggle', k: 'up', j: 'down', r: 'reset' }
+  on('ui.key', { component: 'Pane', requestId: MENU_PANE, key: Object.keys(PARTS) }, async ($, e, next) => {
+    const menu = await menuOf($)
+    const key = selectedOf(menu, levelRows(menu, await menuFacts($)))
+    const part = PARTS[e.key]
+    if (!key || !part || e.ctrl || e.meta || key === FILTER) return next(e)
+    // A cost has no letters, so `r` is free there; the field keeps its other keys.
+    if (isMonthlyKey(key) && part !== 'reset') return next(e)
+    const done = act($, key, part).catch(() => undefined)
+    // A key not answered in 50 ms goes on to the engine, so no save holds it.
+    // Only the Sidebar's own open waits, because the person must have asked for it.
+    if (key === topKey('sidebar')) await done
+    return {}
+  })
+
+  // The pointer selects a row, and a click acts on the part below it.
+  on('ui.message', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
+    if (e.element === ESC_KEY) {
+      await $.ui.close({ id: MENU_PANE })
+      return {}
+    }
+    const key = keyOfItem(e.element)
+    if (key === undefined) return {}
+    const post = e.data as MenuRowPost
+    await select($, await menuOf($), key)
+    if ('click' in post) await act($, key, post.click)
+    return {}
+  })
+
+  // The wheel moves the list window; the selection stays on a visible row.
+  on('ui.scroll', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
+    const { from: was, room, keys, selected } = menuWindow
+    const from = windowFrom(keys.length, room, was + e.by, -1)
+    if (from === was) return {}
+    const menu = await menuOf($)
+    const at = keys.indexOf(menu.ring ?? selected ?? '')
+    const key = keys[Math.min(Math.max(at, from), from + room - 1)]
+    // The Themes' filter keeps the ring.
+    if (at < 0 || !key) await setMenu($, { ...menu, from })
+    else await select($, menu, key, from)
+    return {}
+  })
+
+  // Limits' Monthly cost saves a number on Enter. Text that isn't one toasts.
   on('ui.input', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
     const result = await next(e)
     if (!isMonthlyKey(e.element) || e.kind !== 'submit') return result
@@ -1695,48 +1835,43 @@ export const register: Register = (on, given) => {
     const set = { key: 'limits_cost_monthly', value }
     let isSaved = false
     if (text === '' || !isMonthly(value)) {
-      showToast($, { notice: failedText(set, `"${e.value}" isn't a number of 0 or more`) })
+      showToast($, { notice: failedText({ set }, `"${e.value}" isn't a number of 0 or more`) })
     } else if (value !== config.limits.monthly) {
-      isSaved = await save($, () => set)
+      isSaved = await save($, () => ({ set }))
     }
     // A save draws the new value; otherwise a new field shows the saved one.
-    // The ring leaves for Cost and comes back after it, at #240's probe timing,
-    // so the engine puts the cursor after the value, not where the text ended.
-    if (!isSaved) {
-      const menu = await menuOf($)
-      const entry = (menu.entry ?? 0) + 1
-      await setMenu($, { ...menu, entry })
-      focusLater($, settingKey('limits_cost'))
-      focusLater($, monthlyKey(entry), 150)
+    if (!isSaved) await renewMonthly($)
+    return result
+  })
+
+  on('ui.input', { plugin: 'ctui', element: FILTER }, async ($, e, next) => {
+    const result = await next(e)
+    if (e.kind === 'change') {
+      const { from: _, ...menu } = await menuOf($)
+      await setMenu($, { ...menu, filter: e.value })
     }
     return result
   })
 
-  on('ui.input', { plugin: 'ctui', element: KEYS.filter }, async ($, e, next) => {
-    const result = await next(e)
-    if (e.kind === 'change') await setMenu($, { ...(await menuOf($)), filter: e.value })
-    return result
-  })
-
-  // Esc in a submenu goes back a level: the deny keeps the pane but hands the
-  // keys to the prompt, so the menu opens again to take them. At the top it
-  // closes.
+  // Esc ends the question of `Reset all`, and goes back a level in a submenu:
+  // the deny keeps the pane but hands the keys to the prompt, so the menu opens
+  // again to take them. At the top it closes.
   on('ui.close', { id: MENU_PANE }, async ($, e, next) => {
     // A refused read reads as the start, whose level has no parent, so Esc
     // closes the menu: what a skipped hook did, now ctui's stated choice. The
     // person loses the step back to the screen above; refusing instead would
     // trap them in a pane whose state can't be read, and whose reopen would
     // fail too.
-    const menu = await menuOf($).catch(() => MENU_START)
+    const { asking, from: _, ...menu } = await menuOf($).catch(() => MENU_START)
     const up = PARENT[menu.level]
-    if (e.origin.kind !== 'person' || !up) return next(e)
+    if (e.origin.kind !== 'person' || (!up && !asking)) return next(e)
     // The ring goes back to the row just left.
-    const ring = up === 'top' ? topKey(menu.level as TopPick) : menu.focus && rowKey(menu.focus)
-    await setMenu($, { ...menu, level: up, filter: '', ring })
+    const ring = !up ? topKey('reset') : up === 'top' ? menu.picks.top : menu.focus && rowKey(menu.focus)
+    await setMenu($, { ...menu, level: up ?? menu.level, filter: '', ring })
     // Take the keys back. The ring keeps its index through the redraw and the
     // open, so move it too.
     $.clock.after(0, async () => {
-      await openMenu($)
+      await $.ui.open(menuPane())
       if (ring) focusLater($, ring)
     })
     return { deny: 'Back one level in the ctui menu' }

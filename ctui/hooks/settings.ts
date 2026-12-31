@@ -15,14 +15,14 @@ export type StoreKey = {
 export const savedOf = (value: unknown): Saved =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {}
 
-// Sets one entry of the key's record. Another session can write between the
-// read and the write: the save then reads again and repeats one time.
-export async function saveEntry(key: StoreKey, entry: string, value: unknown): Promise<{ saved: Saved } | { failure: string }> {
+// Writes what `change` makes of the key's record. Another session can write
+// between the read and the write: the save then reads again and repeats one time.
+export async function saveRecord(key: StoreKey, change: (held: Saved) => Saved): Promise<{ saved: Saved } | { failure: string }> {
   let failure = ''
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const held = await key.read()
-      const saved = { ...savedOf(held.value), [entry]: value }
+      const saved = change(savedOf(held.value))
       if ((await key.write(saved, held.version)).isSet) return { saved }
       failure = 'another session saved at the same time'
     } catch (error) {
@@ -32,6 +32,9 @@ export async function saveEntry(key: StoreKey, entry: string, value: unknown): P
   }
   return { failure }
 }
+
+// Sets one entry of the key's record.
+export const saveEntry = (key: StoreKey, entry: string, value: unknown) => saveRecord(key, (held) => ({ ...held, [entry]: value }))
 
 let turns: Promise<unknown> = Promise.resolve()
 

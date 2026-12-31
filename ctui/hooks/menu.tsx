@@ -1,334 +1,193 @@
-import type { ElementTable, RenderElement, RenderSurface } from 'claude-code'
+import type { ElementTable, RenderElement } from 'claude-code'
 
-import type { SidebarId } from '../plugins/plugin'
+import { clientPlaceholders, menuRow } from '../plugins/clients'
 import type { Colors } from '../plugins/colors'
-import type { Menu, MenuLevel as Level } from '../types'
-import type { Config, StartState } from './config'
+import type { Menu, MenuLevel } from '../types'
+import { crumbsOf, FILTER, levelRows, type MenuFacts, type Part, type Row, selectedOf, type Tone, windowFrom } from './menu-rows'
 
-// The `/ctui` menu (MEMORY.md "`/ctui` is one instant menu; it saves in `$.store`"):
-// its model, kept in `$.state` so a reload keeps the open menu,
-// and its pane body. register.tsx handles the picks, the filter and Esc.
-
-export const MENU_START: Menu = { level: 'top', filter: '', picks: {} }
-
-// Where Esc goes from each level; none at the top, where it closes the menu.
-export const PARENT: Record<Level, Level | undefined> = { top: undefined, plugins: 'top', plugin: 'plugins', themes: 'top' }
-
-// The keys of the menu's elements: the `ui.input`, `ui.press` and `ui.focus`
-// matchers' `element`. A top row is `row-<level>`, a plugin's row `plugin-<id>`,
-// a Theme's row `theme-<slug>`.
-export const KEYS = {
-  filter: 'menu-filter',
-  monthly: 'menu-monthly',
-  toggle: 'menu-toggle',
-  up: 'menu-up',
-  down: 'menu-down',
-} as const
-// A row's key, and what a key names: a Plugins row's plugin, a top row's
-// screen, a Theme row's slug. Keys join with `+`, not a template: the directory
-// reads a substituted template as a command assembled at run time.
-const named = (prefix: string, key: string | undefined) => (key?.startsWith(prefix) ? key.slice(prefix.length) : undefined)
-export const rowKey = (id: string) => 'plugin-' + id
-export const rowId = (key: string | undefined) => named('plugin-', key)
-export type TopPick = 'plugins' | 'themes'
-export const topKey = (level: TopPick) => 'row-' + level
-export const topPick = (key: string) => named('row-', key) as TopPick | undefined
-export const themeKey = (slug: string) => 'theme-' + slug
-export const themeSlug = (key: string) => named('theme-', key)
-// The Plugins screen's hidden hotkeys: the ring never lands on them.
-export const HOTKEYS: readonly string[] = [KEYS.toggle, KEYS.up, KEYS.down]
-
-// `order` with `id` moved past its neighbour in `shown`, up or down, held at
-// either end. The ids the menu doesn't show keep their places.
-export function moveId(order: readonly string[], id: string, by: -1 | 1, shown: readonly string[]): string[] {
-  const listed = order.filter((held) => shown.includes(held))
-  const neighbour = listed[listed.indexOf(id) + by]
-  if (!listed.includes(id) || neighbour === undefined) return [...order]
-  const moved = order.filter((held) => held !== id)
-  moved.splice(moved.indexOf(neighbour) + (by > 0 ? 1 : 0), 0, id)
-  return moved
-}
-
-// A Theme: the `theme` setting's slug and its file's `name`, as `/theme` lists it.
-export type ThemeName = { slug: string; name: string }
-
-// `inherit` first, then the Themes by name A–Z; the filter matches a name
-// anywhere, any case.
-export function themeRows(themes: readonly ThemeName[], filter: string): ThemeName[] {
-  const named = [...themes].filter(({ slug }) => slug !== 'inherit').sort((a, b) => a.name.localeCompare(b.name))
-  const needle = filter.trim().toLowerCase()
-  return [{ slug: 'inherit', name: 'inherit' }, ...named].filter(({ name }) => name.toLowerCase().includes(needle))
-}
-
-export const NO_CONFIG = "Can't open the ctui menu. Change ctui settings in /config in an interactive session."
-
-// The toast for a setting ctui could not save.
-export function failedText(set: Setting, reason: string) {
-  const id = /^(\w+)_enable$/.exec(set.key)?.[1]
-  if (id) return `Can't ${set.value ? 'enable' : 'disable'} ${id}: ${reason}`
-  if (set.key === 'theme') return `Can't switch the Sidebar theme to ${set.value}: ${reason}`
-  if (set.key === 'order') return `Can't save the Sidebar order: ${reason}`
-  if (set.key === 'limits_cost_monthly') return `Can't set the monthly cost: ${reason}`
-  const started = /^(\w+)_start_state$/.exec(set.key)?.[1]
-  if (started) return `Can't change Start state for ${started}: ${reason}`
-  return `Can't change ${LABELS[set.key] ?? set.key}: ${reason}`
-}
-
-// The plugins' own settings by key, as their rows name them.
-const LABELS: Record<string, string> = { todo_tools: 'Task tools', agents_toasts: 'Toasts', limits_cost: 'Cost' }
-
-// One setting the menu saves.
-export type Setting = { key: string; value: string | boolean | number | string[] }
-
-// Who holds `/ctui`, from `$.command.register`'s refusal.
-export function takenBy(refusal: string) {
-  const plugin = /the plugin (\S+) registered it/.exec(refusal)?.[1]
-  if (plugin) return `the ${plugin} plugin`
-  if (/it is the user's/.test(refusal)) return 'your own /ctui'
-  return /refused: (.+)$/.exec(refusal)?.[1] ?? 'another command'
-}
-
-// The Monthly cost field's key: a new one after a refused entry, since a
-// field keeps what was typed while its `value` stays the same.
-export const monthlyKey = (entry = 0) => `${KEYS.monthly}-${entry}`
-export const isMonthlyKey = (key: string) => key.startsWith(`${KEYS.monthly}-`)
-
-// A plugin screen's setting row, `setting-<option>`: its label and value,
-// and what Enter writes.
-export type SettingRow = { option: string; label: string; value: string; next: string | boolean }
-export const settingKey = (option: string) => 'setting-' + option
-
-const STEP = { auto: 'on', on: 'off', off: 'auto' } as const
-const NEXT_START = { last: 'folded', folded: 'expanded', expanded: 'last' } as const
-
-// The settings a plugin's screen lists: `Start state` for every section, and
-// each plugin's own. Limits' `Monthly cost` is an Input, apart.
-export function settingRows(id: SidebarId, config: Config): SettingRow[] {
-  const flag = (option: string, label: string, on: boolean) => ({ option, label, value: on ? 'on' : 'off', next: !on })
-  const start = config[id].startState ?? 'last'
-  const rows: SettingRow[] = [{ option: `${id}_start_state`, label: 'Start state', value: start, next: NEXT_START[start] }]
-  if (id === 'todo') rows.push(flag('todo_tools', 'Task tools', config.todo.tools))
-  if (id === 'agents') rows.push(flag('agents_toasts', 'Toasts', config.agents.toasts))
-  if (id === 'limits') {
-    rows.push({ option: 'limits_cost', label: 'Cost', value: config.limits.cost, next: STEP[config.limits.cost] })
-  }
-  return rows
-}
-
-const LABEL = 14 // the Monthly cost field's label column, as wide as the engine's `Monthly cost: `
-
-// A section as the Plugins screen lists it.
-export type PluginRow = { id: string; title: string; enable: boolean; startState: StartState }
+// The `/ctui` menu's pane body (MEMORY.md "`/ctui` is one instant menu; it
+// saves in `$.store`"). register.tsx handles its keys and clicks.
 
 export type MenuInput = {
-  ui: ElementTable<Exclude<RenderSurface, 'mobile'>> // the surfaces that draw an Input
+  ui: Pick<ElementTable<'terminal' | 'desktop'>, 'Box' | 'Text' | 'Button' | 'Input'>
   menu: Menu
-  themes: readonly ThemeName[]
-  theme: string // the current `theme` setting
-  plugins: readonly PluginRow[] // in the order shown
-  settings: readonly SettingRow[] // the open plugin's
-  monthly?: number // the saved monthly cost, on Limits' screen
+  facts: MenuFacts
   colors: Colors // the Sidebar's roles
   background?: string // the Sidebar's
+  rowBackground: string // the selected row's
   placement: 'dock' | 'inline' | 'widget' | 'full'
   bodyRows: number
   bodyColumns: number
 }
 
-// The keys each screen's footer names.
-const FOOTER: Record<Level, readonly (readonly [string, string])[]> = {
-  top: [['↑↓', 'move'], ['enter', 'open'], ['esc', 'close']],
-  plugins: [['↑↓', 'move'], ['enter', 'settings'], ['x', 'show/hide'], ['k/j', 'move row'], ['esc', 'back']],
-  plugin: [['↑↓', 'move'], ['enter', 'change'], ['esc', 'back']],
-  themes: [['type', 'filter'], ['↑↓', 'move'], ['enter', 'pick'], ['esc', 'back']],
+// The list window as last drawn: its first row, its rows, the keys of all rows, and the selected one.
+export type MenuWindow = { from: number; room: number; keys: readonly string[]; selected?: string }
+
+export const ESC_KEY = 'menu-esc'
+// A row's Client, beside its Button or field, which has the row's own key.
+const ITEM = 'item-'
+export const itemKey = (key: string) => ITEM + key
+export const keyOfItem = (item: string) => (item.startsWith(ITEM) ? item.slice(ITEM.length) : undefined)
+
+// The keys each level names at the bottom.
+const SELECT = ['↑↓', 'select']
+const BACK = ['esc', 'back']
+const HINTS: Record<MenuLevel, readonly (readonly string[])[]> = {
+  top: [SELECT, ['enter/←→', 'open/change'], ['r', 'reset'], ['esc', 'close']],
+  plugins: [SELECT, ['enter', 'settings'], ['x', 'on/off'], ['k/j', 'move'], BACK],
+  plugin: [SELECT, ['enter/←→', 'change'], ['r', 'reset'], BACK],
+  themes: [['type', 'filter'], SELECT, ['enter', 'pick'], BACK],
 }
 
-// The lines a footer wraps to in `width`: each pair, with its ` · `, moves whole.
-function footerLines(pairs: readonly (readonly [string, string])[], width: number) {
+const HINT_GAP = 2
+
+// The lines the hints wrap to in `width`: each pair moves whole.
+function hintLines(hints: readonly (readonly string[])[], width: number) {
   let lines = 1
   let used = 0
-  pairs.forEach(([key, label], index) => {
-    const cells = `${key}: ${label}`.length + (index < pairs.length - 1 ? 3 : 0)
-    if (used > 0 && used + cells > width) {
+  for (const hint of hints) {
+    const cells = hint.join(' ').length
+    if (used > 0 && used + HINT_GAP + cells > width) {
       lines += 1
       used = 0
     }
-    used += cells
-  })
+    used += (used > 0 ? HINT_GAP : 0) + cells
+  }
   return lines
 }
 
-// One menu row: a `›` Button that takes the ring, then the row as our own Text.
-type Row = { key: string; label: string; lead?: { text: string; color: string }; right?: string; rightColor?: string }
+const EYES = { on: '\u{f06e}', off: '\u{f070}' }
+const MIN_LIST_ROWS = 3
+// The rows that are not the list or the hints: the padding, the title and its
+// rule, the 2 help rows, and the rule above the hints, each with its blank row.
+const FIXED_ROWS = 2 + 4 + 3 + 3
+const THEMES_ROWS = 4 // the filter, its blank row, `↑ more` and `↓ more`
+const FIELD_COLUMNS = 16 // the Monthly cost label with its mark
 
-// The menu pane's body, in the Sidebar's look: a breadcrumb over a `═` rule,
-// the level's rows, and the keys that work on it under a `─` rule, pinned
-// to the bottom when docked.
-export function menuView(input: MenuInput): RenderElement {
-  const { ui, menu, themes, theme, plugins, settings, monthly, colors: c, background, bodyRows, bodyColumns } = input
+export function menuView(input: MenuInput): { tree: RenderElement; window: MenuWindow } {
+  const { ui, menu, facts, colors: c, background, rowBackground, bodyRows, bodyColumns } = input
   const { Box, Text, Input, Button } = ui
-  const docked = input.placement !== 'inline'
   const width = bodyColumns - 4
-  const footer = FOOTER[menu.level]
-  const opened = plugins.find(({ id }) => id === menu.focus)
-  const crumbs = { top: [], plugins: ['Plugins'], plugin: ['Plugins', opened?.title ?? ''], themes: ['Themes'] }[menu.level]
+  const isThemes = menu.level === 'themes'
+  const rows = levelRows(menu, facts)
+  const selected = selectedOf(menu, rows)
+  const hints = HINTS[menu.level]
+  const tones: Record<Tone, string> = { on: c.success, off: c.faint, main: c.main, muted: c.muted, accent: c.accent }
 
-  const row = ({ key, label, lead, right, rightColor }: Row, ringed: boolean) => (
-    <Box height={1} flexShrink={0} flexDirection="row" columnGap={1}>
-      {/* register.tsx's `ui.press` hook acts on each row. */}
-      <Button key={key} plain dimColor={!ringed} label="›" {...(ringed && { autoFocus: true })} onPress={() => undefined} />
-      <Box flexGrow={1} flexDirection="row" columnGap={1}>
-        <Box flexGrow={1} flexDirection="row">
-          {lead && <Text color={lead.color}>{`${lead.text}  `}</Text>}
-          <Text color={ringed ? c.accent : c.main} bold={ringed} wrap="truncate-end">
-            {label}
-          </Text>
-        </Box>
-        {right && (
-          <Box flexShrink={0}>
-            <Text color={rightColor ?? c.muted}>{right}</Text>
-          </Box>
-        )}
-      </Box>
-    </Box>
-  )
-  // An Input's label as our own Text: the engine's takes no color. Ringed like a row's.
-  const fieldLabel = (label: string, key: string) => (
-    <Text color={menu.ring === key ? c.accent : c.main} bold={menu.ring === key}>
-      {label}
-    </Text>
-  )
-  // The ring sits on `menu.ring` when the list holds it, else on `start`, else on the first row.
-  const rows = (list: readonly Row[], start?: string) => {
-    const has = (key?: string) => list.some((r) => r.key === key)
-    const ringed = has(menu.ring) ? menu.ring : has(start) ? start : list[0]?.key
-    return list.map((r) => row(r, r.key === ringed))
+  const room = Math.max(bodyRows - FIXED_ROWS - (isThemes ? THEMES_ROWS : 0) - hintLines(hints, width), MIN_LIST_ROWS)
+  const at = rows.findIndex(({ key }) => key === selected)
+  // The Themes open on the current one.
+  const current = isThemes ? rows.findIndex(({ value }) => value.text) : 0
+  const from = windowFrom(rows.length, room, menu.from ?? current - Math.floor(room / 2), at)
+
+  const pieces = (row: Row, isSelected: boolean) => {
+    const piece = (part: Part, text: string, color: string) => ({ part, text, color })
+    // The room of the step signs stays, so the value keeps its place.
+    const sign = (text: string) => (isSelected ? text : ' '.repeat(text.length))
+    return [
+      ...(row.moves && isSelected ? [piece('up', '▲ ', c.main), piece('down', '▼ ', c.main), piece('enter', ' ', c.main)] : []),
+      ...(row.changed ? [piece('enter', '• ', isSelected ? c.main : c.accent)] : []),
+      ...(row.steps ? [piece('prev', sign('‹ '), c.muted)] : []),
+      ...(row.field ? [] : [piece('enter', row.value.text, tones[row.value.tone])]),
+      ...(row.steps ? [piece('next', sign(' ›'), c.muted)] : []),
+    ]
   }
 
-  const body = (): RenderElement[] => {
-    if (menu.level === 'plugins') {
-      return [
-        ...rows(
-          plugins.map(({ id, title, enable, startState }) => ({
-            key: rowKey(id),
-            label: title,
-            // Nerd Font eye and eye-slash. The terminal draws each two cells wide over
-            // the one the engine counts: the first space takes the overflow, the second parts it from the title.
-            lead: enable ? { text: '\u{f06e}', color: c.success } : { text: '\u{f070}', color: c.muted },
-            right: `${startState} ›`,
-          })),
-          menu.focus && rowKey(menu.focus),
-        ),
-        // `x`, `k` and `j`: register.tsx's `ui.focus` hook keeps the ring off them.
-        <Box display="none">
-          <Button key={KEYS.toggle} label="show/hide" hotkey="x" plain onPress={() => undefined} />
-          <Button key={KEYS.up} label="up" hotkey="k" plain onPress={() => undefined} />
-          <Button key={KEYS.down} label="down" hotkey="j" plain onPress={() => undefined} />
-        </Box>,
-      ]
-    }
-    if (menu.level === 'plugin') {
-      const field = monthly !== undefined && monthlyKey(menu.entry)
-      const list = settings.map((s) => ({ key: settingKey(s.option), label: s.label, right: s.value, rightColor: s.value === 'on' ? c.success : c.muted }))
-      return [
-        ...(field && menu.ring === field ? list.map((r) => row(r, false)) : rows(list)),
-        ...(field
-          ? [
-              <Box height={1} flexShrink={0} flexDirection="row" paddingLeft={2}>
-                {fieldLabel('Monthly cost'.padEnd(LABEL), field)}
-                <Input
-                  key={field}
-                  value={String(monthly)}
-                  {...(menu.ring === field && { autoFocus: true })}
-                  // Required; register.tsx's `ui.input` hook saves on Enter.
-                  onInput={() => undefined}
-                  onSubmit={() => undefined}
-                />
-              </Box>,
-            ]
-          : []),
-      ]
-    }
-    if (menu.level === 'themes') {
-      const list = themeRows(themes, menu.filter)
-      // The body rows left for Theme rows: padding, breadcrumb and rule, the
-      // field and its blank row, the two `more` rows, and the footer.
-      const room = Math.max(bodyRows - 2 - 4 - 2 - 2 - 1 - footerLines(footer, width), 1)
-      const ringed = list.findIndex(({ slug }) => themeKey(slug) === menu.ring)
-      // The window centres on the ringed row, else on the current Theme.
-      const at = ringed >= 0 ? ringed : Math.max(list.findIndex(({ slug }) => slug === theme), 0)
-      const from = Math.min(Math.max(at - Math.floor(room / 2), 0), Math.max(list.length - room, 0))
-      const shown = list.slice(from, from + room)
-      return [
-        <Box height={1} flexShrink={0} flexDirection="row">
-          {fieldLabel('filter ', KEYS.filter)}
-          <Input
-            key={KEYS.filter}
-            placeholder="type to filter"
-            value={menu.filter}
-            {...(ringed < 0 && { autoFocus: true })}
-            // Required; register.tsx's `ui.input` hook handles the typing.
-            onInput={() => undefined}
-            onSubmit={() => undefined}
-          />
-        </Box>,
-        <Box height={1} flexShrink={0} />,
-        ...(list.length
-          ? [
-              <Text color={c.faint}>{from > 0 ? '↑ more' : ' '}</Text>,
-              ...shown.map(({ slug, name }) =>
-                row({ key: themeKey(slug), label: name, ...(slug === theme && { right: '●', rightColor: c.accent }) }, ringed >= 0 && themeKey(slug) === menu.ring),
-              ),
-              <Text color={c.faint}>{from + room < list.length ? '↓ more' : ' '}</Text>,
-            ]
-          : [<Text color={c.faint}>no match</Text>]),
-      ]
-    }
-    const current = themes.find(({ slug }) => slug === theme)?.name ?? theme
-    return rows(
-      [
-        { key: topKey('plugins'), label: 'Plugins', right: `${plugins.filter(({ enable }) => enable).length}/${plugins.length} ›` },
-        { key: topKey('themes'), label: 'Themes', right: `${current} ›` },
-      ],
-      menu.picks.top && topKey(menu.picks.top as TopPick),
+  const rowView = (row: Row) => {
+    const isSelected = row.key === selected
+    const columns = row.field ? FIELD_COLUMNS : width - 1
+    return (
+      <Box height={1} width={width} flexShrink={0} {...(isSelected && { backgroundColor: rowBackground })}>
+        {row.field ? (
+          <Text color={isSelected ? c.main : c.faint}>›</Text>
+        ) : (
+          // register.tsx's `ui.press` hook acts on each row.
+          <Button key={row.key} plain dimColor={!isSelected} label="›" {...(isSelected && { autoFocus: true })} onPress={() => undefined} />
+        )}
+        {menuRow(itemKey(row.key), columns, {
+          width: columns,
+          label: row.label,
+          color: c.main,
+          selected: isSelected,
+          ...(isSelected && { background: rowBackground }),
+          ...(row.eye && { eye: { glyph: EYES[row.eye], color: tones[row.eye] } }),
+          right: pieces(row, isSelected),
+        })}
+        {row.field && (
+          // Its two handlers are required; register.tsx's `ui.input` hook saves on Enter.
+          <Input key={row.key} value={row.value.text} {...(isSelected && { autoFocus: true })} onInput={() => undefined} onSubmit={() => undefined} />
+        )}
+      </Box>
     )
   }
 
-  return (
+  const blank = <Box height={1} flexShrink={0} />
+  const line = (text: string, color: string) => (
+    <Box height={1} flexShrink={0}>
+      <Text color={color} wrap="truncate-end">
+        {text}
+      </Text>
+    </Box>
+  )
+  const list = rows.slice(from, from + room).map(rowView)
+  const row = rows[at]
+
+  const tree = (
     <Box
       flexDirection="column"
       paddingX={2}
       paddingY={1}
       width={bodyColumns}
-      {...(docked && { height: bodyRows })}
+      {...(input.placement !== 'inline' && { height: bodyRows })}
       {...(background && { backgroundColor: background })}
     >
-      <Text color={c.main} bold wrap="truncate-end">
-        Settings
-        {crumbs.map((crumb) => (
-          <Text>
-            <Text color={c.muted}>{' › '}</Text>
-            {crumb}
+      <Box height={1} width={width} flexShrink={0} columnGap={1}>
+        <Box flexGrow={1}>
+          <Text color={c.main} bold wrap="truncate-end">
+            Settings
+            {crumbsOf(menu).map((crumb) => (
+              <Text>
+                <Text color={c.muted}>{' › '}</Text>
+                {crumb}
+              </Text>
+            ))}
           </Text>
-        ))}
-      </Text>
-      <Box height={1} flexShrink={0} />
-      <Text color={c.faint}>{'═'.repeat(width)}</Text>
-      <Box height={1} flexShrink={0} />
-      <Box flexDirection="column" flexShrink={1} overflow="hidden">
-        {body()}
+        </Box>
+        <Box flexShrink={0}>{clientPlaceholders.press(ESC_KEY, { label: 'esc', color: c.muted, hover: c.main })}</Box>
       </Box>
-      {docked && <Box flexGrow={1} />}
-      <Text color={c.faint}>{'─'.repeat(width)}</Text>
-      <Box flexDirection="row" flexWrap="wrap">
-        {footer.map(([key, label], index) => (
+      {blank}
+      {line('═'.repeat(width), c.faint)}
+      {blank}
+      {isThemes && (
+        <Box height={1} flexShrink={0}>
+          {/* The engine's own label takes no color. */}
+          <Text color={selected === FILTER ? c.accent : c.main} bold={selected === FILTER}>
+            {'filter '}
+          </Text>
+          {/* Its two handlers are required; register.tsx's `ui.input` hook handles the typing. */}
+          <Input key={FILTER} placeholder="type to filter" value={menu.filter} {...(selected === FILTER && { autoFocus: true })} onInput={() => undefined} onSubmit={() => undefined} />
+        </Box>
+      )}
+      {isThemes && blank}
+      {isThemes && rows.length > 0 && line(from > 0 ? '↑ more' : ' ', c.faint)}
+      {list}
+      {isThemes && rows.length > 0 && line(from + room < rows.length ? '↓ more' : ' ', c.faint)}
+      {isThemes && rows.length === 0 && line('no match', c.faint)}
+      {blank}
+      {line(row?.help ?? ' ', c.muted)}
+      {line(row?.changed ? `• changed, ${row.changed}` : ' ', c.accent)}
+      {blank}
+      {line('─'.repeat(width), c.faint)}
+      {blank}
+      <Box flexDirection="row" flexWrap="wrap" flexShrink={0} columnGap={HINT_GAP}>
+        {hints.map(([key, action]) => (
           <Text color={c.muted}>
-            <Text color={c.main}>{`${key}:`}</Text>
-            {` ${label}`}
-            {index < footer.length - 1 && <Text color={c.faint}>{' · '}</Text>}
+            <Text color={c.main}>{key}</Text>
+            {` ${action}`}
           </Text>
         ))}
       </Box>
     </Box>
   )
+  return { tree, window: { from, room, keys: rows.map(({ key }) => key), ...(selected && { selected }) } }
 }

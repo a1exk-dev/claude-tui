@@ -5,6 +5,7 @@ import { colors } from '../plugins/colors'
 import todo from '../plugins/todo'
 import type { Todo } from '../types'
 import { clientsAsTrees, titleRow } from './clients'
+import { answerStore } from './store'
 
 // The `todo` Sidebar plugin: its view with sample lists, and scenarios through
 // register.tsx's hooks: Task tool calls draw rows, no task tools draws a hint,
@@ -428,7 +429,7 @@ test('no task tools with Task tools off: turn them on in /config', { options: { 
   await clock.settle()
   const { text } = await sidebarOf($)
   expect(await text('no task tools on this model')).toBeDefined()
-  expect(await text('turn on ctui Task tools in /config')).toBeDefined()
+  expect(await text('turn on ctui Task tools in /ctui')).toBeDefined()
 })
 
 test('TodoWrite feeds the list when the Task tools are off', async ($, on) => {
@@ -494,6 +495,26 @@ test('with Todo off, a task call goes on to core', { options: { todo_enable: fal
   await sidebarOf($)
   await $.tool.call(CREATE)
   await $.tool.call(UPDATE)
+  expect(world.callers).not.toContain('ctui')
+})
+
+test('after another session turns the Sidebar off, the pane closes and a task call goes on to core', async ($, on) => {
+  const entries: Record<string, unknown> = {}
+  const closes: string[] = []
+  const { clock, world } = await taskWorld($, on, () => {
+    answerStore(on, { entries })
+    on('ui.panes', () => ({ value: [{ id: 'sidebar', title: 'Sidebar', isShown: true, isFocused: false, isPlaced: true }] }))
+    on('ui.close', (_, e) => {
+      closes.push(e.id)
+      return { value: undefined }
+    })
+  })
+  const { pane } = await sidebarOf($)
+  await pane.unmount()
+  entries.settings = { sidebar: false }
+  await clock.advance(1000)
+  expect(closes).toEqual(['sidebar'])
+  await $.tool.call(CREATE)
   expect(world.callers).not.toContain('ctui')
 })
 

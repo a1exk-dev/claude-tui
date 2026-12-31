@@ -2,6 +2,7 @@ import type { On, PaneOpenArgs, RenderViewport } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 
 import { register } from '../hooks/register'
+import { answerStore } from './store'
 
 // Scenario tests: the Sidebar pane's hooks through the engine's drivers
 // (MEMORY.md "The Sidebar shows only when docked, and the person can't close it").
@@ -125,6 +126,16 @@ test('an open Sidebar is not opened again', async ($, on) => {
   const clock = mock.clock(on)
   const opens = recordOpens(on, true, ['sidebar'])
   await sessionMode($, { columns: 120, rows: 40, isFullscreen: true })
+  await clock.settle()
+  expect(opens).toEqual([])
+})
+
+// The first draw of a `--continue` session comes before `session.start` reads the store.
+test('with Sidebar saved as off, no pane opens, also before the session starts', async ($, on) => {
+  const clock = mock.clock(on)
+  answerStore(on, { entries: { settings: { sidebar: false } } })
+  const opens = recordOpens(on)
+  await sessionMode($, { columns: 170, rows: 40, isFullscreen: true })
   await clock.settle()
   expect(opens).toEqual([])
 })

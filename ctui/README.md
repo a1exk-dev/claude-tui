@@ -49,16 +49,31 @@ Every setting, the sidebar sections and their options, an example Claude Code th
 
 ## Settings
 
-`/ctui` opens ctui's settings menu at once, even while Claude is replying. A click on the gear in the sidebar's footer opens it too.
+`/ctui` opens ctui's settings menu at once, even while Claude is replying. `ctrl+x` then `k`, or a click on the gear in the sidebar's footer, opens it too, and the same key closes it. To use a different key, bind it to `command:ctui` in Claude Code's `keybindings.json`.
 
 ![The Plugins screen of the /ctui menu](https://raw.githubusercontent.com/a1exk-dev/claude-tui/main/docs/design/menu-2-plugins.png)
 
 ![The Themes screen of the /ctui menu](https://raw.githubusercontent.com/a1exk-dev/claude-tui/main/docs/design/menu-4-themes.png)
 
-- **Plugins** lists the sidebar sections in their order: `x` turns the focused one on or off, `k`/`j` move it up or down, and Enter opens its settings. **Start state** there says how a section starts: `last` (the default) keeps the fold you left it in, after a restart too, and all sessions share it; with `folded` or `expanded`, a click holds only until Claude Code stops.
+- **Sidebar plugins** lists the sections in their order, with an eye for on and off. Enter opens the settings of one section. **Start state** there says how a section starts: `last` (the default) keeps the fold you left it in, after a restart too, and all sessions share it; with `folded` or `expanded`, a click holds only until Claude Code stops. **Row limit** says how many items a closed list of Skills, MCP or Agents & shells shows.
+- **Sequence** opens the same list, to move the sections.
 - **Themes** lists `inherit` (the default, which follows your Claude Code theme) and every bundled theme by name, with a filter field: type to narrow the list, pick to switch.
+- **Sidebar** off closes the sidebar, so the transcript gets the full width. The menu and the toasts continue to work, and Claude Code shows its own task list again.
+- **Reset all** deletes all settings you changed in the menu. It asks first, and you can't undo it. The folds you left stay.
 
-Esc goes back one level, and closes the menu at the top. If another command already holds `/ctui`, ctui says so in a toast once per session; change its settings in `/config` instead.
+| Key | What it does |
+|---|---|
+| `↑` `↓` | Selects a row; after the last row comes the first |
+| Enter, space | Opens a level, or gives the next value |
+| `←` `→` | Gives the previous or the next value |
+| `x` | Turns the selected section on or off |
+| `k` `j` | Moves the selected section up or down |
+| `r` | Resets the selected setting |
+| Esc | Goes back one level, and closes the menu at the top |
+
+The mouse works too: the pointer selects a row, and a click does what Enter does. The eye, `▲` `▼`, `‹` `›` and `esc` each have their own click. A `•` marks a setting you changed, and the help below the list says what a reset gives.
+
+If another command already holds `/ctui`, ctui says so in a toast once per session; change its settings in `/config` instead.
 
 Each change applies at once, and other open sessions follow within a second. `/ctui` saves in ctui's own store, for all your projects. Most settings also have a row in `/config`, saved in your user `settings.json`. For each setting, the value from `/ctui` wins, then the value in `/config`, then the default. So a change in `/config` has no effect on a setting that you changed in `/ctui`.
 
@@ -79,7 +94,7 @@ ctui makes no network calls, and nothing it reads leaves your machine. [What ctu
 What ctui stores, and for how long:
 
 - **Cost totals**, only while **Limits cost** is on: for each session that ended this month, its dollar total and its transcript's size and modification time, in ctui's own store, a JSON file under Claude Code's configuration directory. The first scan in a new month deletes the earlier months' totals.
-- **Settings** you change in `/ctui` and the **fold state** of the sections: in the same store, under the keys `settings` and `folded`, until you change them again. Claude Code deletes the store after 30 days without a session.
+- **Settings** you change in `/ctui` and the **fold state** of the sections: in the same store, under the keys `settings` and `folded`, until you change or reset them. Claude Code deletes the store after 30 days without a session.
 - **Sidebar and menu state**: the folds you click in a session, scroll, what each section lists, the turn footers' mode and model, and where you are in the `/ctui` menu. Claude Code holds these for the session only, ctui writes none of them to disk, and `/clear` empties them.
 
 What ctui reads:
@@ -118,7 +133,8 @@ These hooks change what Claude Code draws or does:
 - **Closing the sidebar.** You can't close the sidebar yourself (`ui.close`); only ctui's own close passes.
 - **Scrolling the sidebar.** ctui takes the sidebar's scroll (`ui.scroll`) and moves its sections itself, below a header that stays; Claude Code's own scroll never runs.
 - **The gear** in the sidebar's footer opens the `/ctui` menu.
-- **The `/ctui` menu.** Its hidden hotkeys are denied focus, so the keyboard stays on the rows (`ui.focus`). Esc in a submenu goes back a level instead of closing the menu (`ui.close`); at the top, Esc closes it. A key press on a row (`ui.press`) and text in the Monthly cost field or the Themes filter (`ui.input`) pass on to Claude Code first; ctui then opens the screen, saves the setting in its own store, moves a section in the order or filters the Themes they ask for.
+- **The `/ctui` menu.** `ctrl+x` then `k` opens and closes it, at the prompt too. While the menu has the keyboard, ctui also takes `↑`, `↓`, `←`, `→`, space, `x`, `k`, `j` and `r` (`ui.key`). ctui gets no other key press. It reads where the keyboard is in the menu (`ui.focus`), and takes the menu's scroll (`ui.scroll`) and clicks (`ui.message`). Esc in a submenu goes back a level instead of closing the menu (`ui.close`); at the top, Esc closes it. Enter on a row (`ui.press`) and text in the Monthly cost field or the Themes filter (`ui.input`) pass on to Claude Code first; ctui then opens the level, saves or resets the setting in its own store, or filters the Themes.
+- **The sidebar's place.** While the sidebar has the keyboard, ctui closes it, opens the menu, and opens it again behind the menu.
 - **Tool groups** are drawn expanded, so each call shows as its own row.
 - **Transcript rows** are restyled: Claude's replies, your own prompts, the Read, Edit, Write and Bash rows, the line under the prompt (`model · effort` added) and each turn's footer (its mode and model added).
 - **Task calls.** While the sidebar is docked with **Todo** on, the main conversation's `TaskCreate` and `TaskUpdate` calls run as ctui's, as above; a subagent's pass on.

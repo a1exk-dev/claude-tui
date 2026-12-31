@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Live checks
 
-40 **checks** over 7 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
+42 **checks** over 7 **scenarios**. A scenario is one seeded config dir and one engine boot — the unit that
 costs — so every resize, `/theme`, `setopt` and fold happens inside its session. You are the **lead**: run the
 gate, spawn one subagent per scenario, merge the rows they return into one report, print its path.
 
@@ -83,7 +83,7 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 | `rewrites/` | Render-site rewrites | 2 |
 | `toasts/` | Toasts | 1 |
 | `themes/` | Themes | 9 |
-| `menu/` | The `/ctui` menu | 3 |
+| `menu/` | The `/ctui` menu | 5 |
 | `skills/` | Skills | 1 |
 | `todo/` | Todo | 6 |
 | `agents/` | Agents & shells | 3 |
@@ -92,7 +92,7 @@ Group the rows by the prefix of their check ids — the prefix *is* the report s
 Write `$RUN/report.md` in this shape and print its path as the last thing you say:
 
 ```markdown
-## ctui live checks — PASS (40/40)
+## ctui live checks — PASS (42/42)
 
 plugin ctui v0.6.0-12-gda270ab
 engine @anthropic-ai/claude-code 2.1.300
@@ -119,7 +119,7 @@ session's. The block carries no turn count: `num_turns` counts only your own tur
 the pass's, so write none.
 
 The heading counts the passes. Under the sections, list each kept config dir as `scenario <name>: <path>` so a
-FAIL's config, transcript and settings are still readable at a named path. All 40 rows appear in every report,
+FAIL's config, transcript and settings are still readable at a named path. All 42 rows appear in every report,
 whatever the run found: one shape, always complete, is what makes it attachable.
 
 ## Driving a scenario
@@ -148,7 +148,7 @@ A step that throws prints `!! …` and leaves the session up, so a mistyped step
 stops a session that will not quit, and only this scenario's: it reads the `cfg` and `pid` files written above,
 since a shell variable does not survive from one Bash call to the next.
 
-## Scenario 1: `default-150` — 17 checks, 6 model turns
+## Scenario 1: `default-150` — 18 checks, 6 model turns
 
 Seed a scratch repo in `$S/repo` first — `git init`, a bare repo as `origin` with an upstream branch, one staged,
 one modified and one untracked file, one stash, and a project skill at `$S/repo/.claude/skills/ctuicheck/SKILL.md`
@@ -181,12 +181,13 @@ it is not the cell that unfolds it.
 | `layout/frame-and-footer` | `grep claude cli:`, `runs` the footer rows and the `│` column, at 53 and again at 42 | one footer row at 53 and two at 42, the gear U+F013 at the right edge of the last one (col 167 at 53, col 147 at 42) in `inactive`, the `│` on every body row at the dock's left edge with the colours its cells carry, no update icon |
 | `layout/scroll-bar` | at 150×45 with the sections taller than the window, `cells <row> 147 149` on the window's first and last rows; three `wheel 120 20 down`, the same cells again; `wheel` to the end; then fold every section, `dump` | the bar at col 149 only, `┃` in `inactive` and `│` in `subtle`, its thumb at the top, then lower, then at the last row; the path on its own row at each step; no `↑ more` or `↓ more`; no bar once the rows fit |
 | `menu/gear-opens-at-120` | `resize 120 45`, `grep claude cli:`; `click` the gear at col 117 on the footer's last row, `wait 2`, `dump`, `key \e`; then `key \x18\t`, `key \t` until `runs` shows the gear inverted, `key \r`, `wait 2`, `dump`, `key \e`; `resize 150 45` | the menu's `Settings` tab with its first row after the click and after Enter, each time without a prompt first |
+| `menu/key-opens-at-120` | `resize 120 45`, `grep claude cli:`; `key \x18k`, `wait 2`, `dump`; `key \x1b[B`, `runs` the `Sequence` row; `move` onto the `Themes` row, `runs` it; `key \x18k`, `wait 2`, `dump`; then `key \x18\t` to give the Sidebar the keyboard, `key \x18k`, `wait 2`, `dump`, `key \x18k`; `resize 150 45` | the menu with `Sidebar plugins` as its first row after the key; the row background on `Sequence` after the arrow, then on `Themes` after the move; the Sidebar's footer after the second key; the menu, not the Sidebar, in front after the key with the Sidebar in focus |
 | `layout/no-child-processes` | `sh for i in $(seq 10); do pstree -a -p $(pgrep -n -f 'claude --plugin-dir'); sleep 1; done \| sort -u` | the distinct child commands seen over the 10 s: the seeded `ctuistub` server and short `git` runs, and no `claude -p` or `claude mcp list` |
 | `rewrites/rule-gutter` | one prompt: a wrapped several-line ask for a reply that ends with a 200-character unbroken token, plus a long `Bash` run; then `dump` | the rightmost text column the prompt panel, the reply and the `$ Bash` row each reach, none of them at 105 or right of it, with the reply's forced token wrapping at 104 and cols 105–106 blank; and, as the control, the rightmost column the prompt box's own border rule reaches, which ctui does not pad |
 | `skills/glyph-columns` | `type /ctuicheck`, `enter`, `wait 10`; `grep ctuicheck` for its Skills row, then `cells <row> 112 118` over that row | the icon of the skill's source at content column 0: U+F0256 for `project`, U+F0013 for `user`, whichever the row names at its right, its `fg`, the two gap cells, and the skill name's first text cell at content column 3 |
 | `rewrites/ctrl-o-transcript` | `key \x0f`, `dump`, `key \x0f`, `dump` | the rows both views show, and each call carrying its full result under it |
 
-## Scenario 2: `fresh-110` — 2 checks, 1 model turn, two launches
+## Scenario 2: `fresh-110` — 3 checks, 1 model turn, two launches
 
 Seed fresh (no `pluginPanes` entry) and boot at 110×45.
 
@@ -194,6 +195,7 @@ Seed fresh (no `pluginPanes` entry) and boot at 110×45.
 |---|---|---|
 | `docking/fresh-110-prompt-docks` | `dump` at rest, then `type hi`, `enter`, `wait 8`, `grep claude cli:` | no Sidebar row before the prompt, the footer row after it |
 | `docking/fresh-110-next-session-docks` | `quit`; `sh jq .pluginPanes "$CFG/.claude.json"`; boot the **same** `CFG` again at 110×45 and `grep claude cli:` before any prompt | the persisted `asked` entry, and the footer row at start of the second launch |
+| `menu/reset-after-restart` | before the `quit` above: `key \x18k`, `wait 2`, `enter`, open `MCP` with `key \x1b[B` and `enter`, select `Row limit`, `key \x1b[C` two times, `dump`, `key \x18k`. In the second launch, go to the same row, `dump`, `key r`, `wait 1`, `dump` | `• ‹ 6 ›` in the first launch, and again in the second launch with `• changed, reset: 4 (default)`; after `r`, `‹ 4 ›` with no `•` and no text in the second help row |
 
 ## Scenario 3: `dock-columns` — 1 check
 
@@ -224,7 +226,7 @@ never run `omarchy theme set`** — nothing here assumes the operator's desktop,
 | `themes/focus-arrows` | `key \x18\t`, `runs` an arrow row; `key \t`; `key \r`; `key \e`, `runs` again | the arrows in the `/theme`'s grey while focused, the first inverted after Tab, its section folded after Enter, `#706e69` after Esc |
 | `themes/theme-list-from-ctui` | `type /theme`, `wait 2`, `dump` (scroll the list) | the 22 ctui Themes A–Z from `Catppuccin` to `White`, each tagged `from ctui`. The seeded `Live Check Fixture` is a custom theme, not one of the 22 |
 | `themes/dock-tint` | pick `Everforest`, then `Catppuccin Latte` in `/theme`; `dumpbg` the whole screen each time | the transcript and dock recolored in one step, the dock one flat `#363d41` then `#e5e7ed` |
-| `menu/dock-pane-colors` | `type /ctui`, `enter`; `runs` the breadcrumb, a label, a value, the footer and a field row, at 53 and again at 42 | ctui's own text in the Sidebar's colors, and the engine's `›`, placeholder, typed text and `⏎ submit` in the `/theme`'s |
+| `menu/dock-pane-colors` | `type /ctui`, `enter`; `runs` the breadcrumb, the selected row, a different row with its value, the help and the keys, then a field row, at 53 and again at 42 | ctui's own text in the Sidebar's colors, one flat row background over the selected row from its first to its last column, except the engine's inverted `›`, and the engine's `›`, placeholder, typed text and `⏎ submit` in the `/theme`'s |
 
 ## Scenario 5: `main-screen` — 2 checks, 1 model turn
 
@@ -233,7 +235,7 @@ Boot at 200×45 with `-- --settings '{"tui":"default"}'`.
 | Check | Drive | `measured` carries |
 |---|---|---|
 | `toasts/main-screen-prefix` | one prompt asking Claude to start a background Explore agent that lists the folder; `watch 30 ctui:`, `runs` that row | the toast text as `ctui: Explore started: …` and its start column against the line under the prompt |
-| `menu/frame-fits-content` | `resize 120 45`; `type /ctui`, `enter`; open each screen with `key` and `dump` | the body's column span against the frame, and the `─` and footer rows sitting directly under each screen's last content row |
+| `menu/frame-fits-content` | `resize 120 45`; `type /ctui`, `enter`; open each screen with `key` and `dump` | the body's column span against the frame, and under each level's last row: a blank row, the 2 help rows, a blank row, the `─` rule, a blank row and the keys, with no row cut |
 
 ## Scenario 6: `todo` — 6 checks, 3 model turns
 
