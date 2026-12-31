@@ -242,7 +242,7 @@ test('a wheel tick scrolls the sections and the engine’s window stays', async 
   })
   expect(moved).toEqual({})
   await pane.redraw()
-  expect((await sectionsOf(pane))[0]).toBe('limits')
+  expect((await sectionsOf(pane))[0]).toBe('speed')
 })
 
 test('a section starts from <id>_folded and folds on a press', { options: { mcp_folded: true } }, async ($) => {
@@ -262,7 +262,7 @@ const sectionsOf = async (pane: { findAll(query: { type: 'Client' }): Promise<{ 
 test('with no order set, the sections draw in registry order between the header and footer', async ($, on) => {
   mock.clock(on)
   const pane = await $.ui.mount({ ...PANE, props: paneProps('dock', 60) })
-  expect(await sectionsOf(pane)).toEqual(['context', 'limits', 'todo', 'skills', 'mcp', 'agents'])
+  expect(await sectionsOf(pane)).toEqual(['context', 'speed', 'limits', 'todo', 'skills', 'mcp', 'agents'])
 })
 
 test(
@@ -271,7 +271,7 @@ test(
   async ($, on) => {
     mock.clock(on)
     const pane = await $.ui.mount({ ...PANE, props: paneProps('dock', 60) })
-    expect(await sectionsOf(pane)).toEqual(['agents', 'mcp', 'context', 'limits', 'skills'])
+    expect(await sectionsOf(pane)).toEqual(['agents', 'mcp', 'context', 'speed', 'limits', 'skills'])
   },
 )
 
@@ -366,12 +366,12 @@ test('after a wheel tick, a click on a moved title folds that section', async ($
     origin: { kind: 'person' },
   })
   await pane.redraw()
-  expect((await titles())[0]).toBe('foldrow-limits')
-  await pane.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'foldrow-limits' })
-  // Only Limits folded.
+  expect((await titles())[0]).toBe('foldrow-speed')
+  await pane.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'foldrow-speed' })
+  // Only Speed folded.
   const arrows = (await pane.findAll({ type: 'Client' })).filter((client) => client.key?.startsWith('fold-'))
   const folded = await Promise.all(arrows.map(async ({ key }) => [key, (await pane.find({ in: key! }))?.text]))
-  expect(folded.filter(([, arrow]) => arrow === '▶\uFE0E')).toEqual([['fold-limits', '▶\uFE0E']])
+  expect(folded.filter(([, arrow]) => arrow === '▶\uFE0E')).toEqual([['fold-speed', '▶\uFE0E']])
 })
 
 for (const { name, isFocused } of [

@@ -24,6 +24,7 @@ const DATA: SidebarData = {
     cost: { usd: 0.21 },
   },
   context: { state: 'current', cache: 62_000, input: 15_600, reply: 4400 },
+  speed: { older: [44, 51, 39], last: { turn: 't4', at: 0, ttft: 1200, pp: 9400, tokens: 62, ms: 1000 } },
   now: NOW,
   mcp: [
     { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 22 },
@@ -115,7 +116,7 @@ test('every run of text draws in a theme key; fold arrows draw muted', async ($,
   const { runs: all } = await draw($, on)
   const keys = Object.values(colors())
   expect(all.filter((run) => !keys.includes(run.color ?? ''))).toEqual([])
-  expect(colorOf(all, '▼')).toEqual(Array(6).fill('inactive'))
+  expect(colorOf(all, '▼')).toEqual(Array(7).fill('inactive'))
 })
 
 test('main text draws with the text key: path, branch, titles, labels, counts, versions', async ($, on) => {
@@ -158,9 +159,22 @@ test('bars: the empty part faint ░, a percent in its level; waiting todo 󰄰 
   expect(colorOf(all, '󰪞')).toEqual(['warning', 'warning'])
 })
 
+test('Speed: values bold in main over muted labels, older bars muted, the last one accent, the scale faint', async ($, on) => {
+  const { pane, runs: all } = await draw($, on)
+  expect(['1.2s          9.4k t/s        62 t/s', 'TTFT             PP               TG', '62', '39'].map((text) => colorOf(all, text))).toEqual([
+    ['text'],
+    ['inactive'],
+    ['subtle'],
+    ['subtle'],
+  ])
+  expect((await pane.find({ type: 'Text', text: /^1\.2s/ }))?.props.bold).toBe(true)
+  // The bottom row of the 4 bars.
+  expect(['▆█▁', '█'].map((text) => colorOf(all, text).at(-1))).toEqual(['inactive', 'suggestion'])
+})
+
 test('a rule between every two sections draws faint across the body', async ($, on) => {
   const { runs: all } = await draw($, on)
-  expect(colorOf(all, '─'.repeat(38))).toEqual(Array(5).fill('subtle'))
+  expect(colorOf(all, '─'.repeat(38))).toEqual(Array(6).fill('subtle'))
 })
 
 test('the double rule under the git header draws faint across the body', async ($, on) => {
@@ -214,6 +228,6 @@ test("a Theme's overrides reach every role", async ($, on) => {
   expect(GLYPHS.map((glyph) => colorOf(all, glyph))).toEqual([['#918c7e'], ['#918c7e'], ['#918c7e']])
   expect(colorOf(all, '│')).toEqual(['#475258'])
   expect(colorOf(all, '═'.repeat(53))).toEqual(['#475258'])
-  expect(colorOf(all, '▼')).toEqual(Array(6).fill('#918c7e'))
+  expect(colorOf(all, '▼')).toEqual(Array(7).fill('#918c7e'))
   expect(all.some((run) => ['text', 'inactive', 'subtle'].includes(run.color ?? ''))).toBe(false)
 })
