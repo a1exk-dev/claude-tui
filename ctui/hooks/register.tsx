@@ -147,6 +147,7 @@ let gitAgain = false // a refresh came while git ran: run once more after it
 let checking = false // a viewport check is queued
 let waiting = false // open but not placed: open again on the person's prompt
 let requested: number | undefined // the columns last asked for
+let isBeside = false // the menu or a view is open, so Claude Code draws a tab for the Sidebar
 let maxScroll = 0 // the sections window's last offset, as last drawn
 let isStoreRead = false // since the load: until then, `config` holds no value of the store
 let menuWindow: MenuWindow = { from: 0, room: 0, keys: [] } // the menu's list, as last drawn
@@ -1113,24 +1114,37 @@ const menuPane = (): PaneOpenArgs => ({
 
 // Opens a pane of ctui in front of the Sidebar. While the Sidebar has the
 // keyboard, a new pane opens as a tab behind it, so the Sidebar closes first
-// and opens again behind the pane. From a Button, `onPress` returns this
-// promise: without it, no pane docks below 144 columns.
+// and opens again behind the pane. Else the Sidebar opens again before the
+// pane, for the new name of its tab. The person asks for the pane, so that open
+// also counts for the Sidebar: a click on the menu's row `Sidebar`, which
+// Claude Code does not count, can then dock it below 144 columns. From a
+// Button, `onPress` returns this promise: without it, no pane docks there.
 async function openInFront($: EngineInterface, pane: PaneOpenArgs) {
-  // A refused read costs only the front position.
-  const panes = await $.ui.panes().catch(() => [])
-  if (!panes.some(({ id, isFocused }) => id === SIDEBAR && isFocused)) {
-    await $.ui.open(pane)
-    return
-  }
+  // A refused read costs only the front position and the name of the tab.
+  const sidebar = (await $.ui.panes().catch(() => [])).find(({ id }) => id === SIDEBAR)
+  isBeside = true
   // No viewport check sees the closed Sidebar: it would open it too early.
   checking = true
   try {
-    await $.ui.close({ id: SIDEBAR })
+    if (sidebar?.isFocused) await $.ui.close({ id: SIDEBAR })
+    // Refused, the tab keeps its old name, and below 144 columns that click docks nothing.
+    else if (sidebar) await openSidebar($, askedColumns()).catch(() => undefined)
     await $.ui.open(pane)
   } finally {
     checking = false
-    await openSidebar($, askedColumns())
+    if (sidebar?.isFocused) await openSidebar($, askedColumns())
   }
+}
+
+// Gives the tab of the Sidebar its name for the panes that are open now. No
+// event comes when Claude Code itself drops a pane, so each beat looks.
+async function nameSidebar($: EngineInterface) {
+  const panes = await $.ui.panes()
+  // `openInFront` names the tab itself.
+  if (checking) return
+  isBeside = panes.some(({ id }) => id === MENU_PANE || id === VIEW_PANE)
+  const sidebar = panes.find(({ id }) => id === SIDEBAR)
+  if (sidebar?.isPlaced && sidebar.title !== sidebarTitle()) await openSidebar($, askedColumns())
 }
 
 // Opens the view of a row of Agents & shells. With text in the prompt, Claude
@@ -1259,11 +1273,6 @@ async function endViewed($: EngineInterface, id: string, end: ShellEnd) {
 // `/ctui`, its key, and the gear in the Sidebar's footer.
 async function startMenu($: EngineInterface) {
   await setMenu($, MENU_START)
-  // The person asks for the menu, but Claude Code does not count a click on its
-  // row `Sidebar`. This open counts for the Sidebar: such a click can then dock
-  // it below 144 columns. While the Sidebar has the keyboard, `openInFront` opens it.
-  const panes = await $.ui.panes().catch(() => [])
-  if (panes.some(({ id, isFocused }) => id === SIDEBAR && !isFocused)) await openSidebar($, askedColumns())
   await openInFront($, menuPane())
 }
 
@@ -1521,10 +1530,14 @@ function setDock($: EngineInterface, dock: number) {
   }
 }
 
+// The name of the Sidebar's tab. From a view over the whole window, this tab is
+// the way back to the main session.
+const sidebarTitle = () => (isBeside ? 'Main session' : 'Sidebar')
+
 async function openSidebar($: EngineInterface, columns: number) {
   if (!config.sidebar) return
   requested = columns
-  const opened = await $.ui.open({ id: SIDEBAR, title: 'Sidebar', columns })
+  const opened = await $.ui.open({ id: SIDEBAR, title: sidebarTitle(), columns })
   waiting = !opened.isPlaced
   if (waiting) setDock($, 0)
 }
@@ -1685,6 +1698,7 @@ export const register: Register = (on, given) => {
     tick = $.clock.every(1000, () => {
       ticks++
       void followStore($).catch(() => undefined)
+      void nameSidebar($).catch(() => undefined)
       void refreshExternal($).catch(() => undefined)
       void refreshModel($).catch(() => undefined)
       if (ticks % 5 === 0 && needs.has('git')) void refreshGit($).catch(() => undefined)
