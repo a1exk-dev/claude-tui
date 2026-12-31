@@ -1,7 +1,7 @@
 // The support floor: the lowest Claude Code version ctui runs on (CONTEXT.md
-// "Support floor"). `node scripts/check.ts` ties it to README.md, ctui/README.md and
-// the types in vendor/claude-code-types-floor/.
-export const FLOOR = '2.1.292'
+// "Support floor"). `node scripts/check.ts` ties it to README.md, ctui/README.md,
+// `engines` in plugin.json and the types in vendor/claude-code-types-floor/.
+export const FLOOR = '2.1.346'
 
 const core = (version: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number)
 

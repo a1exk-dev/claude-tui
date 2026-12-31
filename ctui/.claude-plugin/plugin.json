@@ -9,6 +9,9 @@
   "homepage": "https://github.com/a1exk-dev/claude-tui",
   "repository": "https://github.com/a1exk-dev/claude-tui",
   "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.346"
+  },
   "keywords": [
     "tui",
     "sidebar",
