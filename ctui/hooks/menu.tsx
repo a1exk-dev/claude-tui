@@ -163,7 +163,7 @@ export function menuView(input: MenuInput): { tree: RenderElement; window: MenuW
         <Box flexGrow={1}>
           <Text color={c.main} bold wrap="truncate-end">
             Settings
-            {crumbsOf(menu).map((crumb) => (
+            {crumbsOf(menu, facts).map((crumb) => (
               <Text>
                 <Text color={c.muted}>{' › '}</Text>
                 {crumb}

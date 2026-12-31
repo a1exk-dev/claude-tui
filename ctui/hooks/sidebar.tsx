@@ -1,8 +1,8 @@
 import type { RenderElement, RenderNode } from 'claude-code'
 
 import type { Colors } from '../plugins/colors'
-import type { DataPlugin, DrawnPlugin, SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
-import type { Config } from './config'
+import type { DrawnPlugin, SectionPlugin, SidebarData, SidebarUi } from '../plugins/plugin'
+import { type Config, sectionConfig } from './config'
 import { wrapped } from './cells'
 import { type BodyRow, itemOfKey, type OpenItems, type SectionDraw } from './list'
 import { type DrawnSection, drawSection } from './section'
@@ -24,7 +24,7 @@ export type SidebarInput = {
   ui: SidebarUi
   bodyRows: number // the Pane's `scroll.bodyRows`
   bodyColumns: number // the Pane's `bodyColumns`
-  plugins: readonly SidebarPlugin[] // enabled, in registry order
+  plugins: readonly (SectionPlugin | DrawnPlugin)[] // enabled, in their order
   data: SidebarData
   config: Config
   colors: Colors
@@ -35,22 +35,23 @@ export type SidebarInput = {
   scroll: number
   focused: boolean // the Pane's `isFocused`
   onControl: (control: Control) => Promise<unknown> | void
-  onOpen: (section: SidebarId, row: string) => Promise<unknown> // opens the view of a row
+  onOpen: (section: string, row: string) => Promise<unknown> // opens the view of a row
+  onAction: (section: string, action: string) => Promise<unknown> // tells the author of the section about a click
   onGear: () => Promise<unknown> // opens the `/ctui` menu
 }
 
 // What a click in a section does: it folds the section, or opens and closes
 // one of its items (`list.tsx`).
-export type Control = { kind: 'fold'; id: SidebarId } | { kind: 'open'; id: SidebarId; item: string }
+export type Control = { kind: 'fold'; id: string } | { kind: 'open'; id: string; item: string }
 
 // The keys of a section's fold arrow and of its title row, which folds it too.
-const foldKey = (id: SidebarId) => `fold-${id}`
-const foldRowKey = (id: SidebarId) => `foldrow-${id}`
+const foldKey = (id: string) => `fold-${id}`
+const foldRowKey = (id: string) => `foldrow-${id}`
 // The key of the Button that stands before a row with a click.
-const openKey = (id: SidebarId, item: string) => `open-${id}/${item}`
+const openKey = (id: string, item: string) => `open-${id}/${item}`
 
 // The control whose `Client` has `key`, among the sections `ids`.
-export function controlOf(key: string, ids: readonly SidebarId[]): Control | undefined {
+export function controlOf(key: string, ids: readonly string[]): Control | undefined {
   const folded = ids.find((id) => key === foldKey(id) || key === foldRowKey(id))
   if (folded) return { kind: 'fold', id: folded }
   const row = itemOfKey(key)
@@ -70,7 +71,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   // at `ui.message`. A Client is outside the focus ring, so while the Pane
   // holds the focus it is a dim Button instead. Both light main with their
   // title row's hover `scope`.
-  const arrow = (id: SidebarId, label: string) => {
+  const arrow = (id: string, label: string) => {
     const row = { scope: foldRowKey(id), background: input.rowBackground }
     return input.focused ? (
       <Button
@@ -100,7 +101,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   // A row of a section's body. While the Pane holds the focus, a Button in the
   // indent of a row with a click takes the keyboard. The row stays one `Client`
   // under one key: a key swapped mid-click loses the click (#83).
-  const bodyLine = (id: SidebarId, { node, item }: BodyRow): Stop<RenderElement> =>
+  const bodyLine = (id: string, { node, item }: BodyRow): Stop<RenderElement> =>
     item === undefined || !input.focused
       ? line(node, INDENT)
       : line(
@@ -129,8 +130,8 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   // under it, so each scroll step moves one row (#130).
   const sections: Stop<RenderElement>[] = []
   let previous: 'none' | 'folded' | 'expanded' = 'none'
-  for (const plugin of plugins.filter((p): p is DataPlugin => p.slot === 'section')) {
-    const cfg = config[plugin.id]
+  for (const plugin of plugins.filter((p): p is SectionPlugin => p.slot === 'section')) {
+    const cfg = sectionConfig(config, plugin.id)
     const folded = input.folded[plugin.id] ?? false
     // The sections draw here, so a section that throws stops only itself.
     const draw: SectionDraw = {
@@ -141,11 +142,14 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
       rowBackground: input.rowBackground,
       open: input.open[plugin.id] ?? [],
       onOpen: (row) => input.onOpen(plugin.id, row),
+      onAction: (action) => input.onAction(plugin.id, action),
     }
     let drawn: DrawnSection
     let failure: string | undefined
     try {
-      drawn = drawSection(plugin.section(data, cfg), folded, draw)
+      const section = plugin.section(data, cfg)
+      if (section.error !== undefined) throw new Error(section.error)
+      drawn = drawSection(section, folded, draw)
     } catch (error) {
       failure = `Error: ${error instanceof Error ? error.message : String(error)}`
       drawn = { right: folded ? [{ text: 'Error', color: c.muted }] : null, body: [] }
