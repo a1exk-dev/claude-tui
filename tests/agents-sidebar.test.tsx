@@ -375,19 +375,25 @@ const notify = ($: Engine, id: string, status: string, summary: string) =>
     origin: { kind: 'task-notification' },
   })
 
-// The door-`prompt` row of a notification that sends no `prompt.submit`: into
-// a subagent's loop with its `agentId`, else into the main loop mid-turn. The
-// test kit can't keep a row (see the queued_command test).
-const appendNotice = ($: Engine, id: string, status: string, summary: string, agentId?: string) =>
+type NoticeRow = Pick<Parameters<Engine['session']['append']>[0], 'door' | 'origin'>
+// The test kit can't keep a row (see the queued_command test).
+const appendRow = ($: Engine, row: NoticeRow, id: string, status: string, summary: string, agentId?: string) =>
   $.session
     .append({
       message: { type: 'user', content: [{ type: 'text', text: noticeOf(id, status, summary) }] },
-      door: 'prompt',
-      origin: { kind: 'task-notification' },
+      ...row,
       uuid: `u-${id}`,
       ...(agentId && { agentId }),
     })
     .catch(() => undefined)
+// The door-`prompt` row of a notification that sends no `prompt.submit`: into
+// a subagent's loop with its `agentId`, else into the main loop mid-turn.
+const appendNotice = ($: Engine, id: string, status: string, summary: string, agentId?: string) =>
+  appendRow($, { door: 'prompt', origin: { kind: 'task-notification' } }, id, status, summary, agentId)
+// The record of a notification that waits for the main turn's next step, as
+// Claude Code writes it when the work ends.
+const queueNotice = ($: Engine, id: string, status: string, summary: string) =>
+  appendRow($, { door: 'queue', origin: { kind: 'engine' } }, id, status, summary)
 
 // The end of a subagent's turn. A refusal's shape is the typings': no probe saw one.
 const turnEnds = ($: Engine, agentId: string, reason: 'answer' | 'aborted' | 'refusal') => {
@@ -745,6 +751,33 @@ test('a queued_command kill and a TaskStop remove a shell with no toast', async 
   expect(world.toasts).toEqual([
     '2 shells started: sleep 300, …',
   ])
+})
+
+test('a shell and a Workflow run that end during a foreground call end at once, with one toast each', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const world: World = { agents: [], toasts: [] }
+  host(on, world)
+  await start($)
+  await spawn($, 'list work dir')
+  await background($, 'sleep 30')
+  await $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' })
+  await clock.advance(9000)
+  const started = world.toasts.length
+  // A session that resumes writes false `stopped` rows.
+  await queueNotice($, 'b-30', 'stopped', "Background shell command didn't finish before the previous session ended")
+  const { rows } = await sidebarOf($)
+  expect(await rows()).toEqual([`${SWEEP}  list work dir`, `${SWEEP}  sleep 30`, `${SWEEP}  review`])
+  const shellEnd = ['b-30', 'failed', 'Background command "sleep 30" failed with exit code 3'] as const
+  await queueNotice($, ...shellEnd)
+  await queueNotice($, 'w1', 'completed', 'Workflow "review" completed')
+  // The list tells the end of an agent: a queued notification can be older than its next run.
+  await queueNotice($, 'a1', 'completed', 'Agent "list work dir" completed')
+  expect(await rows()).toEqual([`${SWEEP}  list work dir`, `${DONE}  review`])
+  // The turn reaches its next step, and Claude Code delivers the notification.
+  await clock.advance(9000)
+  await notify($, ...shellEnd)
+  await clock.advance(6300)
+  expect(world.toasts.slice(started)).toEqual(['Shell failed: sleep 30 · exit code 3', 'Workflow done: review · 9s'])
 })
 
 test("a subagent's shell ends through the row delivered into that subagent's loop", async ($, on) => {

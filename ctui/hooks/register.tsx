@@ -909,11 +909,16 @@ async function keepMerged($: EngineInterface, merged: readonly Task[]) {
 
 // Applies a task's notification to its row. After /clear or /resume the row
 // can still wait in `carry` for the first list read: it takes its end there.
-async function onNotification($: EngineInterface, text: string, { completedOnly = false } = {}) {
+async function onNotification($: EngineInterface, text: string, { completedOnly = false, isQueued = false } = {}) {
   const note = parseTaskNotification(text)
-  if (!note || (completedOnly && note.status !== 'completed')) return
+  // A session that resumes also queues false `stopped` ends. A true stop is `killed`.
+  if (!note || (completedOnly && note.status !== 'completed') || (isQueued && note.status === 'stopped')) return
   void endViewed($, note.id, endOfNote(note)).catch(() => undefined)
-  await updateTasks($, (tasks, now) => applyNotification(!tasks[note.id] && carry?.[note.id] ? carry : tasks, note, now))
+  await updateTasks($, (tasks, now) => {
+    const held = !tasks[note.id] && carry?.[note.id] ? carry : tasks
+    // The agent list tells the end of a subagent.
+    return isQueued && held[note.id]?.kind === 'agent' ? undefined : applyNotification(held, note, now)
+  })
 }
 
 const textOf = (content: readonly { type: string; text?: string }[]) =>
@@ -1794,7 +1799,7 @@ export const register: Register = (on, given) => {
     return next(e)
   })
 
-  // A /tasks kill's notification comes only as this row, with the next prompt.
+  // A /tasks kill's notification is delivered only as this row, with the next prompt.
   on('session.append', { door: 'delivery', message: { name: 'queued_command' } }, async ($, e, next) => {
     if (tracking) await onNotification($, textOf(e.message.content))
     return next(e)
@@ -1808,6 +1813,14 @@ export const register: Register = (on, given) => {
   on('session.append', { door: 'prompt', origin: { kind: 'task-notification' } }, async ($, e, next) => {
     // Refused, the end is lost: a shell or a Workflow run then shows as running for good.
     if (tracking) await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
+    return next(e)
+  })
+
+  // Work that ends during a call of the main turn: Claude Code records the
+  // notification at once, and delivers it only after the call.
+  on('session.append', { door: 'queue', origin: { kind: 'engine' } }, async ($, e, next) => {
+    // Refused, the row ends when the notification arrives.
+    if (tracking) await onNotification($, textOf(e.message.content), { isQueued: true }).catch(() => undefined)
     return next(e)
   })
 
