@@ -214,12 +214,12 @@ operator's own file (`jq '.pluginPanes' ~/.claude.json`) and seed it with `--cla
 neither 42 nor 53 (70). When that file has no such key, boot without it, key the dock wider inside the session,
 and read back what the engine wrote into `$CFG/.claude.json`.
 
-Boot this scenario with the stub author plugin as a second plugin: put `-- --plugin-dir <checkout>/.claude/skills/live-checks/harness/fixtures/section-plugin` at the end of the `serve` command, with the absolute path of the checkout. It gives ctui the section `stub.weather`, titled `Weather`, below Agents & shells.
+Boot this scenario with the sample plugin of the author guide as a second plugin: put `-- --plugin-dir <checkout>/examples/acme-weather` at the end of the `serve` command, with the absolute path of the checkout. It gives ctui the section `acme.weather`, titled `Weather`, below Agents & shells.
 
 | Check | Drive | `measured` carries |
 |---|---|---|
 | `docking/dock-columns-override` | boot at 150×45, `dumpbg` a body row | the dock's column range under the override, against the 42 the Sidebar asks for at that width |
-| `external/section-docks` | send `wheel 120 20 down` until `grep Open the map` finds its row, `dump`; click `↓ more` of Weather, `dump`; click the `Open the map` row, `watch 5 got open-map`; `grep Weather:` and click that title row, `dump`. A click column lies inside the dock's range of the check above | `Weather:` with `5` at the right, below Agents & shells, its rows `Oslo` to `Bonn` with `dry` at the right, and `↓ more`; then `Kyiv` and `↑ less`; the ms of the toast `got open-map`, which the stub plugin shows; then the folded title with the `checkbox_marked_circle` and `5` |
+| `external/section-docks` | send `wheel 120 20 down` until `grep Open the map` finds its row, `dump`; click `↓ more` of Weather, `dump`; click the `Open the map` row, `watch 5 Clicked open-map`; `grep Weather:` and click that title row, `dump`. A click column lies inside the dock's range of the check above | `Weather:` with `5` at the right, below Agents & shells, its rows `Oslo` to `Bonn` with a temperature at the right (`3°C` for Oslo), and `↓ more`; then `Kyiv` and `↑ less`; the ms of the toast `Clicked open-map`, which the sample plugin shows; then the folded title with the `checkbox_marked_circle` and `5` |
 
 ## Scenario 4: `themes` — 10 checks
 
