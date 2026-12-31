@@ -21,7 +21,7 @@ The sidebar docks only in fullscreen: set `"tui": "fullscreen"` in `settings.jso
 
 **Follow a multi-step job in the todo section.** Ask for several things at once, such as "rename a.txt to notes.txt, then create a README.md, then tell me how many lines each file has". With **Task tools** on (the default), Claude makes one task per outcome first, and the todo section lists them: a spinner on the one in progress, a check on each one done.
 
-**Watch background work.** Ask Claude to run something in the background, such as "run `npm test` in the background", or to start a background subagent. A toast says it started (`$ npm test started in background`), a row under Agents & shells shows it running with its elapsed time, and a second toast says when it is done or failed.
+**Watch background work.** Ask Claude to run something in the background, such as "run `npm test` in the background", or to start a background subagent. A toast says it started (`Shell started: npm test`), a row under Agents & shells shows it running with its elapsed time, and a second toast says when it is done or failed. Several that start together share one toast, such as `4 subagents started: Review the tests, …`, and one that you or Claude stops gives none.
 
 **Switch the sidebar's theme.** Type `/ctui`, choose **Themes**, type part of a name to narrow the list, and press Enter on a theme. The sidebar takes its colors at once, and every new session keeps it.
 
@@ -120,9 +120,9 @@ These hooks change what Claude Code draws or does:
 
 These hooks read their event and pass it on unchanged:
 
-- A background Bash call's result: its command's first line, which shows in the toast and under Agents & shells.
+- A background Bash call's result: its command's first line, which shows in its toasts and under Agents & shells.
 - A Workflow call's result: the run's id, name and `transcriptDir`, where ctui checks which run a background shell's agent belongs to. It looks only for that agent's transcript file, and reads none.
-- Task notifications (`prompt.submit` and `session.append`): their text is parsed for the task's id, status and summary, to end its row and raise its toast. Only tasks ctui already shows are matched.
+- Task notifications (`prompt.submit` and `session.append`): their text is parsed for the task's id, status and summary, to end its row and raise its toast, which names the task and its time or its failure reason. Only tasks ctui already shows are matched.
 - A subagent's start and failure (`agent.spawn`, `StopFailure`): its type, description and error word. A `TaskStop` or `TodoWrite` result: the task's id, or the list.
 - An invoked skill or command: its name, its source, and the folder line its text opens with.
 - Each model step and `/effort`: the model and effort level, for the line under the prompt. A `/cd`: the new working directory.

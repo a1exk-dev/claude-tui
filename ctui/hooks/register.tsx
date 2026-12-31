@@ -40,10 +40,12 @@ import {
   enqueue,
   failureReason,
   firstLine,
+  isNotice,
+  isStart,
   markTurn,
   mergeCarry,
   parseTaskNotification,
-  startedToast,
+  takeNext,
   type Toast,
 } from './tasks'
 
@@ -94,6 +96,8 @@ const SCAN_MS = 60_000
 
 // Toasts come at most this often: the engine drops one within 2 s of the last.
 const TOAST_GAP_MS = 2100
+// A start waits this long for the starts beside it, so that they merge.
+const START_MERGE_MS = 500
 
 // Module state: a reload starts a fresh environment.
 let tick: { cancel: () => void } | undefined
@@ -609,10 +613,10 @@ function updateTasks(
   return run
 }
 
-// One toast at most every TOAST_GAP_MS; an end goes ahead of waiting starts.
-// `always` skips the `agents_toasts` gate, for a toast that isn't a task's.
-function showToast($: EngineInterface, toast: Toast, always = false) {
-  if (!toastsOn && !always) return
+// One toast at most every TOAST_GAP_MS, in the order of `takeNext`.
+// `agents_toasts` gates the tasks' toasts, never a notice.
+function showToast($: EngineInterface, toast: Toast) {
+  if (!toastsOn && !isNotice(toast)) return
   toasts = enqueue(toasts, toast)
   // A reload unloads the environment under a waiting toast: the new module starts its own queue.
   if (!toasting) void drainToasts($).catch(() => undefined)
@@ -622,13 +626,14 @@ async function drainToasts($: EngineInterface) {
   toasting = true
   try {
     while (toasts.length) {
-      const wait = lastToast + TOAST_GAP_MS - (await $.clock.now())
+      const gap = lastToast + TOAST_GAP_MS - (await $.clock.now())
+      const wait = toasts.every(isStart) ? Math.max(gap, START_MERGE_MS) : gap
       if (wait > 0) await $.clock.sleep(wait)
-      const [toast, ...rest] = toasts
-      toasts = rest
-      if (!toast) break
+      const next = takeNext(toasts)
+      if (!next) break
+      toasts = next.rest
       lastToast = await $.clock.now()
-      await $.ui.toast(toast.text)
+      await $.ui.toast(next.text)
     }
   } finally {
     toasting = false
@@ -736,7 +741,7 @@ async function registerMenu($: EngineInterface) {
     const text = refusal.includes('"/ctui" refused')
       ? `/ctui is taken by ${takenBy(refusal)}; change ctui settings in /config`
       : "Can't register /ctui; change ctui settings in /config"
-    showToast($, { id: 'menu-refused', end: true, text }, true)
+    showToast($, { notice: text })
   }
 }
 
@@ -746,7 +751,7 @@ async function checkFloor($: EngineInterface) {
   const { version } = await $.session.version()
   if (!belowFloor(version) || (await $.state.get(FLOOR_TOASTED)).value) return
   await $.state.set(FLOOR_TOASTED, true)
-  showToast($, { id: 'floor', end: true, text: floorToast(version) }, true)
+  showToast($, { notice: floorToast(version) })
 }
 
 // Opens the menu with the keys: a first open, or one taking them back after Esc's deny.
@@ -776,7 +781,7 @@ async function pendingOrder($: EngineInterface) {
 // order stops waiting; the rows keep it until the write lands, and the
 // reload's `session.start` then drops it.
 async function settleWrite($: EngineInterface, set: Setting, deny: string | undefined) {
-  if (deny !== undefined) showToast($, { id: 'menu-deny', end: true, text: deniedText(set, deny) }, true)
+  if (deny !== undefined) showToast($, { notice: deniedText(set, deny) })
   if (set.key === 'ctui.order') {
     const { pending: _, ...menu } = await menuOf($)
     await setMenu($, menu)
@@ -1102,7 +1107,7 @@ export const register: Register = (on, options) => {
           startedAt: now,
         }
         tasks[id] = task
-        return [startedToast(task)]
+        return [{ event: 'started', task }]
       })
     }
     return done
@@ -1132,7 +1137,7 @@ export const register: Register = (on, options) => {
       const shell: Task = { id, kind: 'shell', type: 'shell', label, status: 'running', startedAt: now }
       if (!agentId || tasks[agentId]) {
         tasks[id] = { ...shell, ...(agentId && { parent: agentId }) }
-        return [startedToast(shell)]
+        return [{ event: 'started', task: shell }]
       }
       for (const run of Object.values(tasks)) {
         if (run.kind !== 'workflow' || run.status !== 'running' || !run.transcriptDir) continue
@@ -1162,7 +1167,7 @@ export const register: Register = (on, options) => {
           startedAt: now,
         }
         tasks[id] = task
-        return [startedToast(task)]
+        return [{ event: 'started', task }]
       })
     }
     return done
@@ -1175,7 +1180,7 @@ export const register: Register = (on, options) => {
     if (tracking && id) {
       await updateTasks($, (tasks, now) => {
         const task = tasks[id]
-        return task?.status === 'running' ? endTask(tasks, task, 'killed', now, true) : undefined
+        return task?.status === 'running' ? endTask(tasks, task, 'killed', now) : undefined
       })
     }
     return done
@@ -1216,7 +1221,9 @@ export const register: Register = (on, options) => {
   // An order the menu moved and never saved is written as the session ends,
   // but not on /clear or /resume: the write's reload would lose `carry` and
   // `effortCarry`, and the menu's next write, Esc or close still saves it.
+  // The tasks' toasts that wait belong to the session that ends.
   on('session.end', async ($, e, next) => {
+    toasts = toasts.filter(isNotice)
     const order = e.reason === 'clear' || e.reason === 'resume' ? undefined : await pendingOrder($)
     if (order !== undefined) await settleWrite($, { key: 'ctui.order', value: order }, (await $.config.set({ key: 'ctui.order', value: order })).deny)
     if (e.reason === 'clear' || e.reason === 'resume') effortCarry = (await $.state.get(EFFORT)).value
@@ -1667,7 +1674,7 @@ export const register: Register = (on, options) => {
     const set = { key: 'ctui.limits_cost_monthly', value }
     let saved = false
     if (text === '' || !Number.isFinite(value)) {
-      showToast($, { id: 'menu-deny', end: true, text: deniedText(set, `"${e.value}" isn't a number`) }, true)
+      showToast($, { notice: deniedText(set, `"${e.value}" isn't a number`) })
     } else if (value !== config.limits.monthly) {
       const order = await pendingOrder($)
       if (order !== undefined) await settleWrite($, { key: 'ctui.order', value: order }, (await $.config.set({ key: 'ctui.order', value: order })).deny)
