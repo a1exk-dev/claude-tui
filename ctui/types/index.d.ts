@@ -81,8 +81,8 @@ export type Task = {
 }
 
 // The `/ctui` menu's level, its Theme filter, and the top level's last pick.
-// `plugin` is one plugin's screen, `focus` the plugin whose row has the ring,
-// `ring` the element holding it.
+// `plugin` is the level of one section, which `focus` names. `ring` is the
+// element holding the ring: the selected row.
 export type MenuLevel = 'top' | 'plugins' | 'plugin' | 'themes'
 export type Menu = {
   level: MenuLevel
@@ -90,7 +90,9 @@ export type Menu = {
   picks: Partial<Record<MenuLevel, string>>
   focus?: string
   ring?: string
-  entry?: number // bumped on a refused Monthly cost: a new field shows the saved value again
+  entry?: number // bumped on a refused or reset Monthly cost: a new field shows the value in force
+  from?: number // the first row of the list window
+  asking?: true // `Reset all` waits for its second Enter
 }
 
 // A finished main-loop turn, matched to its footer by `durationMs`.

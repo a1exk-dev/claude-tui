@@ -6,14 +6,14 @@ import { MONTHLY_DEFAULT } from './monthly-default'
 import type { Saved } from './settings'
 
 // The fold a section starts from: `last` is the fold state all sessions share.
-const START_STATES = ['last', 'folded', 'expanded'] as const
+export const START_STATES = ['last', 'folded', 'expanded'] as const
 export type StartState = (typeof START_STATES)[number]
 
 // How many rows of a long list show while it is closed.
 export type RowLimit = number | 'all'
 const ROW_LIMIT = 4
-const ROW_LIMIT_MAX = 20
-const LIMITED: readonly SidebarId[] = ['skills', 'mcp', 'agents']
+export const ROW_LIMIT_MAX = 20
+export const LIMITED: readonly SidebarId[] = ['skills', 'mcp', 'agents']
 
 // One Sidebar plugin's settings, less the ones only one plugin has.
 export type SectionConfig = {
@@ -26,13 +26,14 @@ export type SectionConfig = {
 }
 
 // `auto` shows the Limits cost row off a plan; `on` and `off` override that.
-const COST_CHOICES = ['auto', 'on', 'off'] as const
+export const COST_CHOICES = ['auto', 'on', 'off'] as const
 export type CostChoice = (typeof COST_CHOICES)[number]
 
 export type Config = Record<SidebarId, SectionConfig> & {
   agents: SectionConfig & { toasts: boolean }
   limits: SectionConfig & { cost: CostChoice; monthly: number }
   todo: SectionConfig & { tools: boolean }
+  sidebar: boolean
   theme: string
   order: string[] // every section's id once, and the saved ids ctui doesn't know
 }
@@ -88,6 +89,7 @@ export function readConfig(options: PluginOptions, saved: Saved = {}, themes: re
       monthly: [saved.limits_cost_monthly, options.limits_cost_monthly].find(isMonthly) ?? MONTHLY_DEFAULT,
     },
     todo: { ...groups.todo, tools: flag('todo_tools') },
+    sidebar: isFlag(saved.sidebar) ? saved.sidebar : true, // only the menu holds it
     theme: [saved.theme].filter(isText).find((theme) => themes.includes(theme)) ?? (isText(options.theme) ? options.theme : 'inherit'),
     order: sectionOrder(isIds(saved.order) ? saved.order : isText(options.order) ? options.order.split(',') : []),
   }

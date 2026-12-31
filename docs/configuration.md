@@ -12,14 +12,18 @@ The Sidebar docks only in fullscreen (the `"tui": "fullscreen"` setting or `CLAU
 
 ## Sidebar plugins
 
-The Sidebar shows the `git` header at the top, the `versions` footer at the bottom, and the sections between them, in this order unless `order` sets another. The header and footer are always on. Each section has an `<id>_enable` setting, on by default. In `/ctui` › Plugins, `x` turns the focused section on or off and `k`/`j` move it, and Enter opens the section's own settings (`Start state` and the options below). The sections, between the header and the footer, fold and unfold when you click anywhere on their title row: the `▼` or `▶`, the title and its `:`, the space between, or the count or folded summary at the right.
+The Sidebar shows the `git` header at the top, the `versions` footer at the bottom, and the sections between them, in this order unless `order` sets another. The header and footer are always on. Each section has an `<id>_enable` setting, on by default. In `/ctui` › Sidebar plugins, `x` turns the selected section on or off and `k`/`j` move it, and Enter opens the section's own settings (`Start state` and the options below). The sections, between the header and the footer, fold and unfold when you click anywhere on their title row: the `▼` or `▶`, the title and its `:`, the space between, or the count or folded summary at the right.
 
 `Start state` sets the fold a section starts from:
 
 - `last`, the default: the fold you left it in, also after a restart. All sessions share this one fold state. A section you never folded is expanded.
 - `folded` or `expanded`: a click then holds only until Claude Code stops.
 
-In `/config`, `<id>_folded` is the same setting: `true` is `folded`, `false` is `expanded`, and no value is `last`.
+`Row limit` sets how many items a closed list of Skills, MCP or Agents & shells shows: 1 to 20, or `all`. The default is 4.
+
+`Row limit` and the row `Sidebar`, which turns the whole Sidebar off, are only in `/ctui`. In the menu, `•` marks a setting that you changed there. `r` deletes that value, and the value of `/config` or the default applies again. `Reset all` deletes all of them, but not the fold state that `last` keeps.
+
+In `/config`, `<id>_folded` is the same setting as `Start state`: `true` is `folded`, `false` is `expanded`, and no value is `last`.
 
 | Id | Shows | Settings (`/config` title) |
 |---|---|---|

@@ -37,7 +37,7 @@ const plugin: DrawnPlugin = {
     if (todo.tools === 'none') {
       const hints = cfg.tools
         ? ['no task tools in this session']
-        : ['no task tools on this model', 'turn on ctui Task tools in /config']
+        : ['no task tools on this model', 'turn on ctui Task tools in /ctui']
       return hints.map((hint) => (
         <Text color={c.muted} wrap="truncate-end">
           {hint}

@@ -1,7 +1,7 @@
-import type { Chunk, ConfigRow, On, PaneOpenArgs } from 'claude-code'
+import type { Chunk, ConfigRow, On, PaneOpenArgs, PluginOptions, UiPane } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 
-import { failedText, moveId, takenBy } from '../hooks/menu'
+import { type Change, failedText, moveId, takenBy } from '../hooks/menu-rows'
 import { register } from '../hooks/register'
 import type { Menu } from '../types'
 import { answerStore } from './store'
@@ -23,7 +23,7 @@ const THEME_ROW: ConfigRow = {
 const NAMES: Record<string, string> = { everforest: 'Everforest', 'tokyo-night': 'Tokyo Night', catppuccin: 'Catppuccin' }
 const OPTIONS = ['inherit', 'catppuccin', 'everforest', 'tokyo-night']
 
-type World = { rows?: ConfigRow[]; list?: string; saved?: Record<string, unknown>; deny?: string; register?: string; toasts?: string[] }
+type World = { rows?: ConfigRow[]; list?: string; saved?: Record<string, unknown>; deny?: string; register?: string; toasts?: string[]; focused?: 'sidebar' }
 
 // The world beneath the plugin: files, `/config` rows (none under `claude -p`),
 // the store, the command registry, toasts, and the panes opened and closed.
@@ -33,7 +33,10 @@ function host(on: On, world: World = {}) {
     opens: [] as PaneOpenArgs[],
     closes: [] as string[],
     registered: [] as unknown[],
+    panes: [] as string[], // each open and close, in order
+    focuses: [] as string[], // the elements ctui moved the ring to
   }
+  const open = new Set<string>(world.focused ? [world.focused] : [])
   on('fs.read', (_, e) => {
     const slug = /\/themes\/([\w-]+)\.json$/.exec(e.path)?.[1]
     if (slug) return { value: JSON.stringify({ name: NAMES[slug], base: 'dark', overrides: {} }) }
@@ -48,18 +51,26 @@ function host(on: On, world: World = {}) {
   })
   on('ui.open', (_, e) => {
     seen.opens.push(e)
+    seen.panes.push(`open ${e.id}`)
+    open.add(e.id)
     return { value: { isPlaced: true } }
   })
   on('ui.close', (_, e) => {
     seen.closes.push(e.id)
+    seen.panes.push(`close ${e.id}`)
+    open.delete(e.id)
     return { value: undefined }
   })
+  on('ui.panes', () => ({ value: [...open].map((id): UiPane => ({ id, title: id, isShown: true, isFocused: id === world.focused, isPlaced: true })) }))
   on('ui.toast', (_, e) => {
     world.toasts?.push(e.text)
     return { value: undefined }
   })
   // The kit's own `$.ui.focus` names ctui's element, which a hook with no `plugin` doesn't hear.
-  on('ui.focus', { plugin: '*' }, () => ({}))
+  on('ui.focus', { plugin: '*' }, (_, e) => {
+    if (e.element && e.origin.kind === 'plugin') seen.focuses.push(e.element)
+    return {}
+  })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('env.set', () => ({ value: {} }))
   return seen
@@ -79,7 +90,7 @@ const start = ($: Engine) => $.session.start({ cwd: '/srv/x', surface: 'terminal
 const run = ($: Engine, args = '') =>
   $.command.run({ command: 'ctui', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 150 } })
 
-const menu = ($: Engine, placement: 'dock' | 'inline' | 'widget' = 'dock') =>
+const menu = ($: Engine, placement: 'dock' | 'inline' | 'widget' = 'dock', bodyRows = 30) =>
   $.ui.mount({
     plugin: 'ctui',
     surface: 'terminal',
@@ -90,35 +101,48 @@ const menu = ($: Engine, placement: 'dock' | 'inline' | 'widget' = 'dock') =>
       isFocused: true,
       bodyColumns: 42,
       placement,
-      scroll: { offset: 0, bodyRows: 30 },
+      scroll: { offset: 0, bodyRows },
       view: {},
     },
   })
 
 type Pane = Awaited<ReturnType<typeof menu>>
-type Node = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
+// What the row `key` shows, its spaces cut to one.
+const textAt = async (pane: Pane, key: string) =>
+  (await pane.findAll({ type: 'Text', in: `item-${key}` })).map(({ text }) => text).join(' ').trim().replace(/\s+/g, ' ')
 
-// What each Text in `node` shows, outermost first: a row's lead, label and value.
-const cellsOf = (node: Node): string[] =>
-  node.type === 'Text'
-    ? [(node.children ?? []).map((child) => (typeof child === 'string' ? child : cellsOf(child as Node).join(''))).join('')]
-    : (node.children ?? []).flatMap((child) => (typeof child === 'string' ? [] : cellsOf(child as Node)))
+// The rows whose key starts with `prefix`, in order.
+const rowsOf = async (pane: Pane, prefix = '') => {
+  const keys = (await pane.findAll({ type: 'Client' })).flatMap(({ key }) => (key?.startsWith(`item-${prefix}`) ? [key.slice('item-'.length)] : []))
+  return Promise.all(keys.map((key) => textAt(pane, key)))
+}
 
-// The menu's rows whose `›` Button's key starts with `prefix`, as their cells.
-const rowsOf = async (pane: Pane, prefix: string) =>
-  (await pane.findAll({ type: 'Box' }))
-    .filter(({ children }) => {
-      const [first] = children as Node[]
-      return first?.type === 'Button' && String(first.key ?? first.props?.key).startsWith(prefix)
-    })
-    .map((row) => cellsOf(row as Node))
-
-// The Theme rows' slugs, in order.
 const themesOf = async (pane: Pane) =>
   (await pane.findAll({ type: 'Button' })).flatMap(({ key }) => (key?.startsWith('theme-') ? [key.slice('theme-'.length)] : []))
 
-// The footer: the `key: label` pairs under the `─` rule.
-const footerOf = async (pane: Pane) => (await pane.findAll({ type: 'Box', text: /^↑↓: move|^type: filter/ })).at(-1)?.text
+// The selected row: the one that starts the ring.
+const selectedOf = async (pane: Pane) =>
+  [...(await pane.findAll({ type: 'Button' })), ...(await pane.findAll({ type: 'Input' }))].flatMap(({ key, props }) => (props.autoFocus ? [key] : []))
+
+// The two rows of help, each under its blank row.
+const helpOf = async (pane: Pane) => {
+  const lines = (await pane.findAll({ type: 'Text' })).map(({ text }) => text)
+  const rule = lines.findLastIndex((text) => /^─+$/.test(text))
+  return lines.slice(rule - 2, rule).map((text) => text.trim())
+}
+const hintsOf = async (pane: Pane) => (await pane.findAll({ type: 'Text', text: /^(↑↓|type|enter|enter\/←→|x|k\/j|r|esc) \S+$/ })).map(({ text }) => text).filter((text) => text !== 'enter picks this Theme.').join('  ')
+
+const CLICK = { type: 'down', y: 0, button: 'left' } as const
+const clickText = async (pane: Pane, key: string, sign: string) => {
+  const row = await pane.find({ type: 'Client', key: `item-${key}` })
+  const { width, right } = row?.props.props as { width: number; right: { text: string }[] }
+  const at = right.findIndex(({ text }) => text.includes(sign))
+  const x = width - right.slice(at).reduce((sum, { text }) => sum + text.length, 0)
+  await pane.pointer({ ...CLICK, x, in: `item-${key}` })
+}
+
+// The ring, as the engine moves it for the person.
+const focus = ($: Engine, element: string) => $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element, origin: { kind: 'person' } })
 
 // ctui's own hook for `event` on the menu pane, called as the engine would,
 // with a `$` holding the menu's state, the opens, the ring moves (each with the
@@ -130,7 +154,7 @@ const footerOf = async (pane: Pane) => (await pane.findAll({ type: 'Box', text: 
 type MenuState = Menu
 type Focus = { requestId: string; key: string; opensBefore: number }
 type Recorders = { opens?: PaneOpenArgs[]; focuses?: Focus[]; refuse?: string }
-async function callHook(event: 'ui.close' | 'ui.press' | 'ui.input' | 'ui.focus', e: unknown, next: () => unknown, state: { menu?: MenuState }, { opens = [], focuses = [], refuse }: Recorders = {}) {
+async function callHook(event: 'ui.close', e: unknown, next: () => unknown, state: { menu?: MenuState }, { opens = [], focuses = [], refuse }: Recorders = {}) {
   const { id, requestId } = e as { id?: string; requestId?: string }
   let hook: ((...args: unknown[]) => unknown) | undefined
   const record = (name: string, matcher: { id?: string; requestId?: string }, run: (...args: unknown[]) => unknown) => {
@@ -170,10 +194,6 @@ async function callHook(event: 'ui.close' | 'ui.press' | 'ui.input' | 'ui.focus'
 const esc = (state: { menu?: MenuState }, recorders: Recorders = {}) =>
   callHook('ui.close', { id: 'ctui', origin: { kind: 'person' } }, () => 'closed', state, recorders)
 
-// The person's Enter on the ringed `element` of the menu.
-const enter = (state: { menu?: MenuState }, element: string, focuses: Focus[]) =>
-  callHook('ui.press', { component: 'Pane', requestId: 'ctui', plugin: 'ctui', element }, () => ({}), state, { focuses })
-
 test('session start registers /ctui as an immediate command', async ($, on) => {
   const seen = host(on)
   await start($)
@@ -189,13 +209,9 @@ test('/ctui opens the focused menu at its top level, whatever follows it', { opt
   expect(seen.opens).toEqual([OPEN])
   const pane = await menu($)
   expect(await pane.find({ type: 'Text', text: /^Settings/ })).toMatchObject({ text: 'Settings', props: { bold: true } })
-  expect(await rowsOf(pane, 'row-')).toEqual([
-    ['Plugins', '5/6 ›'],
-    ['Themes', 'Tokyo Night ›'],
-  ])
-  // The ring starts on Plugins.
-  expect((await pane.find({ type: 'Button', key: 'row-plugins' }))?.props.autoFocus).toBe(true)
-  expect(await footerOf(pane)).toBe('↑↓: move · enter: open · esc: close')
+  expect(await rowsOf(pane)).toEqual(['Sidebar plugins 5/6 ›', 'Sequence default ›', 'Themes Tokyo Night ›', 'Sidebar on', 'Reset all 0 changed'])
+  expect(await selectedOf(pane)).toEqual(['row-plugins'])
+  expect(await hintsOf(pane)).toBe('↑↓ select  enter/←→ open/change  r reset  esc close')
   expect(seen.store.settings).toBeUndefined()
 })
 
@@ -222,10 +238,7 @@ test('/ctui opens while a reply streams, and the reply keeps streaming', async (
   expect(await run($)).toEqual({})
   expect(seen.opens).toEqual([OPEN])
   const pane = await menu($)
-  expect(await rowsOf(pane, 'row-')).toEqual([
-    ['Plugins', '6/6 ›'],
-    ['Themes', 'inherit ›'],
-  ])
+  expect(await textAt(pane, 'row-plugins')).toBe('Sidebar plugins 6/6 ›')
 
   const second = await stream.next()
   if (!second.done) push(second.value)
@@ -247,27 +260,6 @@ test('inline, the menu fits its content', async ($, on) => {
   host(on)
   await run($)
   expect((await (await menu($, 'inline')).find({ type: 'Box' }))?.props).not.toHaveProperty('height')
-})
-
-test('the ring never lands on the hidden hotkeys', async ($, on) => {
-  host(on)
-  await openPlugins($)
-  for (const element of ['menu-toggle', 'menu-up', 'menu-down']) {
-    expect(await $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element, origin: { kind: 'person' } })).toEqual({ deny: expect.any(String) })
-  }
-})
-
-// The ring gate and the Sidebar's close gate decide before any read, so
-// a refused read changes neither.
-test('with the menu read refused, the ring still never lands on the hidden hotkeys', async ($, on) => {
-  let refused = false
-  on('state.get', (_, e, next) => (refused && e.key === 'menu' ? { deny: 'refused by another mod' } : next(e)))
-  host(on)
-  await openPlugins($)
-  refused = true
-  for (const element of ['menu-toggle', 'menu-up', 'menu-down']) {
-    expect(await $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element, origin: { kind: 'person' } })).toEqual({ deny: expect.any(String) })
-  }
 })
 
 test('with the menu read refused, the person still can’t close the Sidebar', async () => {
@@ -344,87 +336,97 @@ test('who holds /ctui, from the engine’s refusal', () => {
   expect(takenBy('"/ctui" refused: it is the user\'s /ctui')).toBe('your own /ctui')
 })
 
-const openThemes = async ($: Engine) => {
+// Opens the level of the top row `row`.
+const openTop = async ($: Engine, row: 'plugins' | 'sequence' | 'themes', bodyRows?: number) => {
   await run($)
-  const pane = await menu($)
-  await pane.press({ key: 'row-themes' })
+  const pane = await menu($, 'dock', bodyRows)
+  await pane.press({ key: `row-${row}` })
+  return pane
+}
+const openPlugin = async ($: Engine, id: string) => {
+  const pane = await openTop($, 'plugins')
+  await pane.press({ key: `plugin-${id}` })
   return pane
 }
 
-// The engine draws an Input's label in the terminal's color, so the menu draws a field's label as its own Text (#248).
-test('Themes: a filter labelled like a row, then inherit and the Themes by name A–Z, the current one marked', { options: { theme: 'tokyo-night' } }, async ($, on) => {
+// Front position and the pointer.
+
+test('while the Sidebar has the keyboard, /ctui opens the menu in front of it', async ($, on) => {
+  const seen = host(on, { focused: 'sidebar' })
+  await run($)
+  expect(seen.panes).toEqual(['close sidebar', 'open ctui', 'open sidebar'])
+  expect(seen.opens.map(({ focus }) => focus)).toEqual([true, undefined])
+})
+
+test('the pointer selects a row, a click does what Enter does, and the click on esc closes the menu at a lower level', async ($, on) => {
+  const seen = host(on)
+  await run($)
+  const pane = await menu($)
+  await pane.pointer({ type: 'enter', x: 3, y: 0, in: 'item-row-sequence' })
+  expect(await selectedOf(pane)).toEqual(['row-sequence'])
+  expect(seen.focuses).toEqual(['row-sequence'])
+  // The selected row has the row background, its Client too.
+  expect((await pane.findAll({ type: 'Box' })).filter(({ props }) => props.backgroundColor === 'userMessageBackgroundHover')).not.toEqual([])
+  await pane.pointer({ ...CLICK, x: 3, in: 'item-row-sequence' })
+  expect((await pane.find({ type: 'Text', text: /^Settings/ }))?.text).toBe('Settings › Plugins')
+  await pane.pointer({ ...CLICK, x: 0, in: 'menu-esc' })
+  expect(seen.closes).toEqual(['ctui'])
+})
+
+test('in a low pane, the wheel scrolls the list and keeps the selection on a visible row', async ($, on) => {
+  const clock = mock.clock(on)
   host(on)
+  // 17 body rows leave 3 rows for the list.
+  const pane = await openTop($, 'plugins', 17)
+  await clock.settle()
+  expect(await rowsOf(pane)).toHaveLength(3)
+  await focus($, 'plugin-skills')
+  expect((await rowsOf(pane)).map((row) => row.slice(2, 5))).toEqual(['Lim', 'Tod', 'Ski'])
+  expect(await selectedOf(pane)).toEqual(['plugin-skills'])
+  await $.ui.scroll({ component: 'Pane', requestId: 'ctui', offset: 0, by: -1, bodyRows: 17, contentRows: 17, origin: { kind: 'person' } })
+  expect((await rowsOf(pane)).map((row) => row.slice(2, 5))).toEqual(['Con', 'Lim', 'Tod'])
+  expect(await selectedOf(pane)).toEqual(['plugin-todo'])
+})
+
+// Themes.
+
+// The engine draws an Input's label in the terminal's color, so the menu draws a field's label as its own Text (#248).
+test('Themes: a filter with the ring, then inherit and the Themes by name A–Z, the current one marked', { options: { theme: 'tokyo-night' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = host(on)
   mock.env(on, {}) // a Theme's glass checks for tmux
-  const pane = await openThemes($)
+  const pane = await openTop($, 'themes')
+  await clock.advance(100)
+  // The ring keeps its index from the top level, so the open moves it (#239).
+  expect(seen.focuses).toEqual(['menu-filter'])
   expect(await pane.find({ type: 'Text', text: /^Settings/ })).toMatchObject({ text: 'Settings › Themes' })
   const field = await pane.find({ type: 'Input', key: 'menu-filter' })
   expect(field?.props).toMatchObject({ autoFocus: true, placeholder: 'type to filter' })
   expect(field?.props.label).toBeUndefined()
-  expect(await rowsOf(pane, 'theme-')).toEqual([['inherit'], ['Catppuccin'], ['Everforest'], ['Tokyo Night', '●']])
-  expect((await pane.find({ type: 'Text', text: '●' }))?.props.color).toBe('suggestion')
-  expect(await footerOf(pane)).toBe('type: filter · ↑↓: move · enter: pick · esc: back')
-  await $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element: 'menu-filter', origin: { kind: 'person' } })
-  await pane.redraw()
+  expect(await rowsOf(pane)).toEqual(['inherit', 'Catppuccin', 'Everforest', 'Tokyo Night ●'])
+  expect(await hintsOf(pane)).toBe('type filter  ↑↓ select  enter pick  esc back')
   expect(await pane.find({ type: 'Text', text: /^filter $/ })).toMatchObject({ props: { color: 'suggestion', bold: true } })
-  await $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element: 'theme-inherit', origin: { kind: 'person' } })
-  await pane.redraw()
+  await focus($, 'theme-inherit')
   expect(await pane.find({ type: 'Text', text: /^filter $/ })).toMatchObject({ props: { color: 'text', bold: false } })
 })
 
-// The ring keeps its index from the top level, where Themes is the second row,
-// and the filter's autoFocus doesn't move it: the pick moves it (#239).
-test('Enter on Themes puts the ring on the filter', async () => {
-  const state: { menu?: MenuState } = { menu: { level: 'top', filter: '', picks: {}, ring: 'row-themes' } }
-  const focuses: Focus[] = []
-  await enter(state, 'row-themes', focuses)
-  expect(state.menu).toMatchObject({ level: 'themes' })
-  expect(focuses).toEqual([{ requestId: 'ctui', key: 'menu-filter', opensBefore: 0 }])
-})
-
-test('the Theme rows scroll with the ring, ↑ more and ↓ more marking what is cut off', async ($, on) => {
-  host(on)
-  await (await openThemes($)).unmount()
-  // 15 body rows leave 2 Theme rows under the frame, the field and the footer.
-  const short = await $.ui.mount({
-    plugin: 'ctui',
-    surface: 'terminal',
-    component: 'Pane',
-    requestId: 'ctui',
-    props: { title: 'Settings', isFocused: true, bodyColumns: 42, placement: 'dock', scroll: { offset: 0, bodyRows: 15 }, view: {} },
-  })
-  expect(await themesOf(short)).toEqual(['inherit', 'catppuccin'])
-  expect(await short.find({ type: 'Text', text: '↓ more' })).toBeDefined()
-  await $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element: 'theme-tokyo-night', origin: { kind: 'person' } })
-  await short.redraw()
-  expect(await themesOf(short)).toEqual(['everforest', 'tokyo-night'])
-  expect(await short.find({ type: 'Text', text: '↑ more' })).toBeDefined()
-  expect(await short.find({ type: 'Text', text: '↓ more' })).toBeUndefined()
-  // The ringed row keeps the ring through a redraw.
-  expect((await short.find({ type: 'Button', key: 'theme-tokyo-night' }))?.props.autoFocus).toBe(true)
-  expect((await short.find({ type: 'Input', key: 'menu-filter' }))?.props.autoFocus).toBeUndefined()
-})
-
-test('the Theme window follows the ring above the current Theme', { options: { theme: 'tokyo-night' } }, async ($, on) => {
+test('a low pane opens the Themes on the current one, ↑ more and ↓ more marking what is cut off', { options: { theme: 'tokyo-night' } }, async ($, on) => {
   host(on)
   mock.env(on, {}) // a Theme's glass checks for tmux
-  await (await openThemes($)).unmount()
-  const short = await $.ui.mount({
-    plugin: 'ctui',
-    surface: 'terminal',
-    component: 'Pane',
-    requestId: 'ctui',
-    props: { title: 'Settings', isFocused: true, bodyColumns: 42, placement: 'dock', scroll: { offset: 0, bodyRows: 15 }, view: {} },
-  })
-  // It opens on the current Theme, then moves up with the ring.
-  expect(await themesOf(short)).toEqual(['everforest', 'tokyo-night'])
-  await $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element: 'theme-catppuccin', origin: { kind: 'person' } })
-  await short.redraw()
-  expect(await themesOf(short)).toEqual(['inherit', 'catppuccin'])
+  const pane = await openTop($, 'themes', 17)
+  expect(await themesOf(pane)).toEqual(['catppuccin', 'everforest', 'tokyo-night'])
+  expect(await pane.find({ type: 'Text', text: '↑ more' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: '↓ more' })).toBeUndefined()
+  // The filter keeps the ring through a scroll.
+  await $.ui.scroll({ component: 'Pane', requestId: 'ctui', offset: 0, by: -1, bodyRows: 17, contentRows: 17, origin: { kind: 'person' } })
+  expect(await themesOf(pane)).toEqual(['inherit', 'catppuccin', 'everforest'])
+  expect(await pane.find({ type: 'Text', text: '↓ more' })).toBeDefined()
+  expect(await selectedOf(pane)).toEqual(['menu-filter'])
 })
 
 test('the filter narrows the Themes on each keystroke; nothing left reads no match', async ($, on) => {
   host(on)
-  const pane = await openThemes($)
+  const pane = await openTop($, 'themes')
   await pane.input({ key: 'menu-filter', text: 'N', kind: 'change' })
   expect(await themesOf(pane)).toEqual(['inherit', 'catppuccin', 'tokyo-night'])
   await pane.input({ key: 'menu-filter', text: 'xyz', kind: 'change' })
@@ -436,21 +438,20 @@ test('a pick saves the theme; the menu marks it at once and stays on Themes with
   const clock = mock.clock(on)
   mock.env(on, {}) // a Theme's glass checks for tmux
   const seen = host(on)
-  const pane = await openThemes($)
+  const pane = await openTop($, 'themes')
   await pane.input({ key: 'menu-filter', text: 'ever', kind: 'change' })
   await pane.press({ key: 'theme-everforest' })
   await clock.settle()
   expect(seen.store.settings).toEqual({ theme: 'everforest' })
   expect(seen.closes).toEqual([])
-  await pane.redraw()
   expect((await pane.find({ type: 'Input', key: 'menu-filter' }))?.props.value).toBe('ever')
-  expect(await rowsOf(pane, 'theme-')).toEqual([['Everforest', '●']])
+  expect(await rowsOf(pane)).toEqual(['Everforest ●'])
 })
 
 test('picking the current Theme writes nothing', async ($, on) => {
   const clock = mock.clock(on)
   const seen = host(on)
-  await (await openThemes($)).press({ key: 'theme-inherit' })
+  await (await openTop($, 'themes')).press({ key: 'theme-inherit' })
   await clock.settle()
   expect(seen.store.settings).toBeUndefined()
 })
@@ -459,98 +460,95 @@ test('a refused pick toasts the deny, even with agent toasts off', { options: { 
   const clock = mock.clock(on)
   const toasts: string[] = []
   host(on, { deny: 'locked by policy', toasts })
-  await (await openThemes($)).press({ key: 'theme-everforest' })
+  await (await openTop($, 'themes')).press({ key: 'theme-everforest' })
   await clock.settle()
   expect(toasts).toEqual(["Can't switch the Sidebar theme to everforest: locked by policy"])
 })
 
-for (const level of ['themes', 'plugins'] as const) {
-  test(`Esc in ${level} goes back to the top and takes the keys back; Esc at the top closes`, async () => {
-    const state: { menu?: MenuState } = { menu: { level, filter: '', picks: { top: level } } }
+// Esc.
+
+const BACKS: { name: string; menu: MenuState; parent: Partial<MenuState> & { ring: string } }[] = [
+  { name: 'themes', menu: { level: 'themes', filter: 'x', picks: { top: 'row-themes' } }, parent: { level: 'top', ring: 'row-themes' } },
+  { name: 'plugins, opened from Sequence', menu: { level: 'plugins', filter: '', picks: { top: 'row-sequence' } }, parent: { level: 'top', ring: 'row-sequence' } },
+  { name: 'one plugin', menu: { level: 'plugin', filter: '', picks: { top: 'row-plugins' }, focus: 'mcp', ring: 'setting-mcp_start_state' }, parent: { level: 'plugins', ring: 'plugin-mcp' } },
+  { name: 'the question of Reset all', menu: { level: 'top', filter: '', picks: {}, ring: 'row-reset', asking: true }, parent: { level: 'top', ring: 'row-reset' } },
+]
+for (const { name, menu, parent } of BACKS) {
+  test(`Esc in ${name} goes back to the row just left and takes the keys back`, async () => {
+    const state: { menu?: MenuState } = { menu }
     const opens: PaneOpenArgs[] = []
     const focuses: Focus[] = []
     expect(await esc(state, { opens, focuses })).toEqual({ deny: expect.any(String) })
-    // The ring goes back to the row just left.
-    expect(state.menu).toEqual({ level: 'top', filter: '', picks: { top: level }, ring: `row-${level}` })
+    expect(state.menu).toMatchObject({ ...parent, filter: '' })
+    expect(state.menu?.asking).toBeUndefined()
     // The deny hands the keys to the prompt: the menu opens again to take them back,
     // then moves the ring, which keeps its index through the open (#238).
     expect(opens).toEqual([OPEN])
-    expect(focuses).toEqual([{ requestId: 'ctui', key: `row-${level}`, opensBefore: 1 }])
-    expect(await esc(state, { opens })).toBe('closed')
+    expect(focuses).toEqual([{ requestId: 'ctui', key: parent.ring, opensBefore: 1 }])
   })
 }
+
+test('Esc at the top closes', async () => {
+  expect(await esc({ menu: { level: 'top', filter: '', picks: {} } })).toBe('closed')
+})
 
 // The menu's level can't be read, so Esc can't step back: the menu closes
 // rather than leave the person in a pane whose keys no longer work.
 test('with the menu read refused, Esc in a submenu closes the menu', async () => {
-  const state: { menu?: MenuState } = { menu: { level: 'plugins', filter: '', picks: { top: 'plugins' } } }
+  const state: { menu?: MenuState } = { menu: { level: 'plugins', filter: '', picks: { top: 'row-plugins' } } }
   const closes: string[] = []
   const close = () => (closes.push('ctui'), 'closed')
   expect(await callHook('ui.close', { id: 'ctui', origin: { kind: 'person' } }, close, state, { refuse: 'refused by another mod' })).toBe('closed')
   expect(closes).toEqual(['ctui'])
 })
 
-// The Plugins screen (#176).
+// Plugins.
 
-const openPlugins = async ($: Engine) => {
-  await run($)
-  const pane = await menu($)
-  await pane.press({ key: 'row-plugins' })
-  return pane
-}
+const EYE = '\u{f06e}'
+const EYE_SLASH = '\u{f070}'
+const titlesOf = async (pane: Pane) => (await rowsOf(pane, 'plugin-')).map((row) => /^. (?<title>.*?)( ▲ ▼)?( •)? \w+ ›$/u.exec(row)?.groups?.title)
 
-// The ring on a plugin's row, as the arrows move it.
-const focusRow = ($: Engine, id: string) =>
-  $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element: `plugin-${id}`, origin: { kind: 'person' } })
-
-// The Plugins rows' titles, in order.
-const titlesOf = async (pane: Pane) => (await rowsOf(pane, 'plugin-')).map(([, title]) => title)
-
-const EYE = '\u{f06e}  '
-const EYE_SLASH = '\u{f070}  '
-
-test('Plugins lists each section in the saved order: an eye when shown, its title, its start state; then the keys', { options: { order: 'mcp', todo_enable: false, limits_folded: true } }, async ($, on) => {
+test('Plugins lists each section in the saved order: an eye, its title, its start state, and the move signs on the selected row', { options: { order: 'mcp', todo_enable: false, limits_folded: true } }, async ($, on) => {
   host(on)
-  const pane = await openPlugins($)
+  const pane = await openTop($, 'plugins')
   expect(await pane.find({ type: 'Text', text: /^Settings/ })).toMatchObject({ text: 'Settings › Plugins' })
-  expect(await rowsOf(pane, 'plugin-')).toEqual([
-    [EYE, 'MCP', 'last ›'],
-    [EYE, 'Context', 'last ›'],
-    [EYE, 'Limits', 'folded ›'],
-    [EYE_SLASH, 'Todo', 'last ›'],
-    [EYE, 'Skills', 'last ›'],
-    [EYE, 'Agents & shells', 'last ›'],
+  expect(await rowsOf(pane)).toEqual([
+    `${EYE} MCP ▲ ▼ last ›`,
+    `${EYE} Context last ›`,
+    `${EYE} Limits folded ›`,
+    `${EYE_SLASH} Todo last ›`,
+    `${EYE} Skills last ›`,
+    `${EYE} Agents & shells last ›`,
   ])
-  expect((await pane.find({ type: 'Text', text: EYE_SLASH }))?.props.color).toBe('inactive')
-  expect(await footerOf(pane)).toBe('↑↓: move · enter: settings · x: show/hide · k/j: move row · esc: back')
-  // `x`, `k` and `j` are hotkeys, drawn nowhere.
-  expect((await pane.findAll({ type: 'Button' })).map((button) => button.props.hotkey).filter(Boolean)).toEqual(['x', 'k', 'j'])
-  expect((await pane.find({ type: 'Box', text: /^show\/hide/ }))?.props.display).toBe('none')
+  expect(await hintsOf(pane)).toBe('↑↓ select  enter settings  x on/off  k/j move  esc back')
 })
 
-test('x turns the focused plugin on or off at once', { options: { todo_enable: false } }, async ($, on) => {
+test('a click on the eye turns a plugin on or off at once', { options: { todo_enable: false } }, async ($, on) => {
   const clock = mock.clock(on)
   const seen = host(on)
-  const pane = await openPlugins($)
-  await focusRow($, 'todo')
-  await pane.press({ key: 'menu-toggle' })
+  const pane = await openTop($, 'plugins')
+  await pane.pointer({ ...CLICK, x: 1, in: 'item-plugin-todo' })
   await clock.settle()
   expect(seen.store.settings).toEqual({ todo_enable: true })
-  expect((await rowsOf(pane, 'plugin-')).find(([, title]) => title === 'Todo')?.[0]).toBe(EYE)
+  expect(await textAt(pane, 'plugin-todo')).toStartWith(EYE)
+  await pane.pointer({ ...CLICK, x: 1, in: 'item-plugin-todo' })
+  await clock.settle()
+  expect(seen.store.settings).toEqual({ todo_enable: false })
+  expect(await textAt(pane, 'plugin-todo')).toStartWith(EYE_SLASH)
   expect(seen.closes).toEqual([])
 })
 
-test('k/j move the focused row, saving each move, and keep the ring on it', async ($, on) => {
+test('a click on ▼ moves the row, saving each move, and keeps the ring on it', async ($, on) => {
   const clock = mock.clock(on)
   const seen = host(on)
-  const pane = await openPlugins($)
-  await focusRow($, 'context')
-  await pane.press({ key: 'menu-down' })
-  await pane.press({ key: 'menu-down' })
-  await clock.advance(100)
-  await pane.redraw()
+  const pane = await openTop($, 'plugins')
+  for (let i = 0; i < 2; i++) {
+    await clickText(pane, 'plugin-context', '▼')
+    await clock.advance(100)
+  }
   expect(await titlesOf(pane)).toEqual(['Limits', 'Todo', 'Context', 'Skills', 'MCP', 'Agents & shells'])
-  expect((await pane.find({ type: 'Button', key: 'plugin-context' }))?.props.autoFocus).toBe(true)
+  expect(await selectedOf(pane)).toEqual(['plugin-context'])
+  expect(seen.focuses.at(-1)).toBe('plugin-context')
   expect(seen.store.settings).toEqual({ order: ['limits', 'todo', 'context', 'skills', 'mcp', 'agents'] })
 })
 
@@ -558,66 +556,34 @@ test('a move keeps the saved ids ctui does not know, which have no row', async (
   const clock = mock.clock(on)
   const seen = host(on, { saved: { order: ['context', 'acme.weather', 'limits', 'todo', 'skills', 'mcp', 'agents'] } })
   await start($)
-  const pane = await openPlugins($)
+  const pane = await openTop($, 'sequence')
   expect(await titlesOf(pane)).toEqual(['Context', 'Limits', 'Todo', 'Skills', 'MCP', 'Agents & shells'])
-  await focusRow($, 'limits')
-  await pane.press({ key: 'menu-up' })
+  await focus($, 'plugin-limits')
+  await pane.redraw()
+  await clickText(pane, 'plugin-limits', '▲')
   await clock.advance(100)
   expect(seen.store.settings).toEqual({ order: ['limits', 'context', 'acme.weather', 'todo', 'skills', 'mcp', 'agents'] })
 })
 
-test('Enter opens a plugin’s screen, even off; Esc returns to its row', { options: { mcp_enable: false } }, async ($, on) => {
-  host(on)
-  const pane = await openPlugins($)
-  await pane.press({ key: 'plugin-mcp' })
-  expect(await pane.find({ type: 'Text', text: /^Settings/ })).toMatchObject({ text: 'Settings › Plugins › MCP' })
-  const state: { menu?: MenuState } = { menu: { level: 'plugin', filter: '', picks: { top: 'plugins' }, focus: 'mcp', ring: 'setting-mcp_start_state' } }
-  const focuses: Focus[] = []
-  expect(await esc(state, { focuses })).toEqual({ deny: expect.any(String) })
-  expect(state.menu).toMatchObject({ level: 'plugins', focus: 'mcp', ring: 'plugin-mcp' })
-  expect(focuses).toEqual([{ requestId: 'ctui', key: 'plugin-mcp', opensBefore: 1 }])
-})
+// One plugin.
 
-// Plugin settings screens (#177).
-
-const openPlugin = async ($: Engine, id: string) => {
-  const pane = await openPlugins($)
-  await pane.press({ key: `plugin-${id}` })
-  return pane
-}
-
-const settingsOf = async (pane: Pane) => (await rowsOf(pane, 'setting-')).map((cells) => cells.join('  '))
-
-test('Limits: Start state, Cost and a Monthly cost field labelled like a row, holding the saved value; then the keys', async ($, on) => {
-  host(on)
-  const pane = await openPlugin($, 'limits')
-  expect(await pane.find({ type: 'Text', text: /^Settings/ })).toMatchObject({ text: 'Settings › Plugins › Limits' })
-  expect(await settingsOf(pane)).toEqual(['Start state  last', 'Cost  off'])
-  expect((await pane.find({ type: 'Button', key: 'setting-limits_start_state' }))?.props.autoFocus).toBe(true)
-  const field = await pane.find({ type: 'Input', key: 'menu-monthly-0' })
-  expect(field?.props.value).toBe('100')
-  expect(field?.props.label).toBeUndefined()
-  // The engine drew `Monthly cost: ` 2 cells in, so the value keeps its column at 16.
-  expect((await pane.findAll({ type: 'Box', text: /^Monthly cost/ })).at(-1)?.props.paddingLeft).toBe(2)
-  expect(await pane.find({ type: 'Text', text: /^Monthly cost/ })).toMatchObject({ text: 'Monthly cost'.padEnd(14), props: { color: 'text', bold: false } })
-  expect(await footerOf(pane)).toBe('↑↓: move · enter: change · esc: back')
-  await $.ui.focus({ component: 'Pane', requestId: 'ctui', plugin: 'ctui', element: 'menu-monthly-0', origin: { kind: 'person' } })
-  await pane.redraw()
-  expect(await pane.find({ type: 'Text', text: /^Monthly cost/ })).toMatchObject({ props: { color: 'suggestion', bold: true } })
-})
-
-test('every plugin gets Start state; Todo adds Task tools, Agents & shells Toasts', { options: { todo_tools: false } }, async ($, on) => {
-  host(on)
-  const rowsFor = async (id: string) => {
+const LEVELS: { id: string; options: Record<string, boolean>; title: string; expected: string[] }[] = [
+  { id: 'mcp', options: { mcp_enable: false }, title: 'MCP', expected: ['Start state ‹ last ›', 'Row limit 4'] },
+  { id: 'skills', options: {}, title: 'Skills', expected: ['Start state ‹ last ›', 'Row limit 4'] },
+  { id: 'todo', options: { todo_tools: false }, title: 'Todo', expected: ['Start state ‹ last ›', 'Task tools off'] },
+  { id: 'agents', options: {}, title: 'Agents & shells', expected: ['Start state ‹ last ›', 'Row limit 4', 'Toasts on'] },
+  { id: 'limits', options: {}, title: 'Limits', expected: ['Start state ‹ last ›', 'Cost off', 'Monthly cost'] },
+  { id: 'context', options: {}, title: 'Context', expected: ['Start state ‹ last ›'] },
+]
+for (const { id, options, title, expected } of LEVELS) {
+  test(`the settings of ${title}`, { options }, async ($, on) => {
+    host(on)
     const pane = await openPlugin($, id)
-    const rows = await settingsOf(pane)
-    await pane.unmount()
-    return rows
-  }
-  expect(await rowsFor('mcp')).toEqual(['Start state  last'])
-  expect(await rowsFor('todo')).toEqual(['Start state  last', 'Task tools  off'])
-  expect(await rowsFor('agents')).toEqual(['Start state  last', 'Toasts  on'])
-})
+    expect((await pane.find({ type: 'Text', text: /^Settings/ }))?.text).toBe(`Settings › Plugins › ${title}`)
+    expect(await rowsOf(pane)).toEqual(expected)
+    expect(await hintsOf(pane)).toBe('↑↓ select  enter/←→ change  r reset  esc back')
+  })
+}
 
 // The person's `clicks` on MCP's fold arrow leave it as the new start state would not.
 const STEPS = [
@@ -643,30 +609,103 @@ for (const { from, to, shared, clicks, before, after } of STEPS) {
   })
 }
 
-test('Task tools and Toasts flip', { options: { agents_toasts: false } }, async ($, on) => {
-  const clock = mock.clock(on)
-  const seen = host(on)
-  const todo = await openPlugin($, 'todo')
-  await todo.press({ key: 'setting-todo_tools' })
-  await todo.unmount()
-  await (await openPlugin($, 'agents')).press({ key: 'setting-agents_toasts' })
-  await clock.settle()
-  expect(seen.store.settings).toEqual({ todo_tools: false, agents_toasts: true })
-})
-
-for (const [from, to] of [
-  ['auto', 'on'],
-  ['on', 'off'],
-  ['off', 'auto'],
-] as const) {
-  test(`Cost steps ${from} to ${to}`, { options: { limits_cost: from } }, async ($, on) => {
+const VALUES: { name: string; id: string; option: string; saved: Record<string, unknown>; at: string; expected: unknown }[] = [
+  { name: '‹ gives the previous value', id: 'skills', option: 'skills_row_limit', saved: { skills_row_limit: 8 }, at: '‹', expected: 7 },
+  { name: '› gives the next value', id: 'skills', option: 'skills_row_limit', saved: { skills_row_limit: 20 }, at: '›', expected: 'all' },
+  { name: 'the value does what Enter does', id: 'todo', option: 'todo_tools', saved: { todo_tools: true }, at: 'on', expected: false },
+]
+for (const { name, id, option, saved, at, expected } of VALUES) {
+  test(`a click on ${name}`, async ($, on) => {
     const clock = mock.clock(on)
-    const seen = host(on)
-    await (await openPlugin($, 'limits')).press({ key: 'setting-limits_cost' })
+    const seen = host(on, { saved })
+    await start($)
+    const pane = await openPlugin($, id)
+    await focus($, `setting-${option}`)
+    await pane.redraw()
+    await clickText(pane, `setting-${option}`, at)
     await clock.settle()
-    expect(seen.store.settings).toEqual({ limits_cost: to })
+    expect(seen.store.settings).toEqual({ [option]: expected })
   })
 }
+
+// Resets.
+
+const MARKS: { name: string; options: Record<string, string | boolean>; saved: Record<string, unknown>; option: string; row: string; note: string }[] = [
+  { name: 'the default', options: {}, saved: { mcp_row_limit: 8 }, option: 'mcp_row_limit', row: 'Row limit • ‹ 8 ›', note: '• changed, reset: 4 (default)' },
+  { name: 'the value of /config', options: { mcp_folded: true }, saved: { mcp_start_state: 'expanded' }, option: 'mcp_start_state', row: 'Start state • ‹ expanded ›', note: '• changed, reset: folded (/config)' },
+  { name: 'nothing, with no saved value', options: { mcp_folded: true }, saved: {}, option: 'mcp_start_state', row: 'Start state ‹ folded ›', note: '' },
+]
+for (const { name, options, saved, option, row, note } of MARKS) {
+  test(`the mark of a changed setting, and the help with ${name}`, { options }, async ($, on) => {
+    mock.clock(on)
+    host(on, { saved })
+    await start($)
+    const pane = await openPlugin($, 'mcp')
+    await focus($, `setting-${option}`)
+    expect(await textAt(pane, `setting-${option}`)).toBe(row)
+    expect((await helpOf(pane))[1]).toBe(note)
+  })
+}
+
+test('Reset all asks, then deletes the saved settings and keeps the saved fold state', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = host(on, { saved: { mcp_enable: false, todo_tools: false, acme: 1 } })
+  seen.store.folded = { mcp: true }
+  await start($)
+  await run($)
+  const pane = await menu($)
+  await focus($, 'row-reset')
+  expect(await textAt(pane, 'row-reset')).toBe('Reset all 3 changed')
+  await pane.press({ key: 'row-reset' })
+  expect(await textAt(pane, 'row-reset')).toBe('Reset all enter: reset 3, esc: no')
+  // A different row ends the question.
+  await focus($, 'row-sidebar')
+  await focus($, 'row-reset')
+  expect(await textAt(pane, 'row-reset')).toBe('Reset all 3 changed')
+  await pane.press({ key: 'row-reset' })
+  await pane.press({ key: 'row-reset' })
+  await clock.settle()
+  expect(seen.store).toEqual({ settings: {}, folded: { mcp: true } })
+  expect(await textAt(pane, 'row-reset')).toBe('Reset all 0 changed')
+  expect(await textAt(pane, 'row-plugins')).toBe('Sidebar plugins 6/6 ›')
+  // With nothing saved, Enter asks nothing.
+  await pane.press({ key: 'row-reset' })
+  expect(await textAt(pane, 'row-reset')).toBe('Reset all 0 changed')
+})
+
+// The row `Sidebar`.
+
+test('Sidebar off closes the pane, /ctui still opens the menu, and on opens the pane again behind it', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = host(on, { focused: 'sidebar' })
+  await start($)
+  await run($)
+  const pane = await menu($)
+  seen.panes.length = 0
+  await pane.press({ key: 'row-sidebar' })
+  await clock.settle()
+  expect(seen.store.settings).toEqual({ sidebar: false })
+  expect(seen.panes).toEqual(['close sidebar'])
+  await run($)
+  expect(seen.panes).toEqual(['close sidebar', 'open ctui'])
+  await pane.press({ key: 'row-sidebar' })
+  await clock.settle()
+  expect(seen.store.settings).toEqual({ sidebar: true })
+  expect(seen.panes).toEqual(['close sidebar', 'open ctui', 'open sidebar'])
+})
+
+// Monthly cost.
+
+test('Monthly cost is a field with the saved value, its label drawn like a row', async ($, on) => {
+  host(on)
+  const pane = await openPlugin($, 'limits')
+  const field = await pane.find({ type: 'Input', key: 'menu-monthly-0' })
+  expect(field?.props.value).toBe('100')
+  expect(field?.props.label).toBeUndefined()
+  await pane.pointer({ type: 'enter', x: 2, y: 0, in: 'item-menu-monthly-0' })
+  expect(await selectedOf(pane)).toEqual(['menu-monthly-0'])
+  expect(await helpOf(pane)).toEqual(['USD, enter saves. 0 is no limit.', ''])
+})
 
 test('Monthly cost saves a number on Enter, 0 (no limit) included; a blank one toasts', { options: { agents_toasts: false } }, async ($, on) => {
   const clock = mock.clock(on)
@@ -684,40 +723,196 @@ test('Monthly cost saves a number on Enter, 0 (no limit) included; a blank one t
 })
 
 for (const text of ['100abc', '-5']) {
-  test(`a Monthly cost of ${text} toasts and saves nothing; the field keeps the saved value`, { options: { agents_toasts: false } }, async ($, on) => {
+  test(`a Monthly cost of ${text} toasts and saves nothing; a new field shows the saved value`, { options: { agents_toasts: false } }, async ($, on) => {
     const clock = mock.clock(on)
     const toasts: string[] = []
     const seen = host(on, { toasts })
     const pane = await openPlugin($, 'limits')
+    await clock.advance(100)
+    seen.focuses.length = 0
     await pane.input({ key: 'menu-monthly-0', text })
-    await clock.settle()
+    await clock.advance(200)
     expect(seen.store.settings).toBeUndefined()
     expect(toasts).toEqual([`Can't set the monthly cost: "${text}" isn't a number of 0 or more`])
-    // A new field, holding the saved value.
     expect((await pane.find({ type: 'Input', key: 'menu-monthly-1' }))?.props.value).toBe('100')
+    // The ring leaves the new field's index and comes back, so the cursor lands after the value.
+    expect(seen.focuses).toEqual(['setting-limits_cost', 'menu-monthly-1'])
   })
 }
 
-// The ring leaves the new field's index and comes back, so the cursor lands after the value.
-test('after a refused Monthly cost, the ring goes to Cost, then to the new field', async () => {
-  const state: { menu?: MenuState } = { menu: { level: 'plugin', filter: '', picks: { top: 'plugins' }, focus: 'limits', ring: 'menu-monthly-0' } }
-  const focuses: Focus[] = []
-  const e = { component: 'Pane', requestId: 'ctui', plugin: 'ctui', element: 'menu-monthly-0', kind: 'submit', value: '-5' }
-  await callHook('ui.input', e, () => ({}), state, { focuses })
-  expect(focuses.map(({ key }) => key)).toEqual(['setting-limits_cost', 'menu-monthly-1'])
+// The keys. The test kit raises no `ui.key`, so ctui's own hooks run on a `$`
+// that holds the store, the state, the panes and a clock, from a session that started.
+
+type KeyWorld = { menu?: MenuState; saved?: Record<string, unknown>; options?: PluginOptions; panes?: string[]; focused?: string; deny?: string; bodyRows?: number }
+async function pressKeys(world: KeyWorld, keys: readonly string[], site: { component: 'Pane' | 'Prompt'; requestId: string } = { component: 'Pane', requestId: 'ctui' }) {
+  const seen = { settings: world.saved ?? {}, menu: world.menu, panes: [] as string[], focuses: [] as string[], toasts: [] as string[], wentOn: [] as string[] }
+  const open = new Set(world.panes ?? ['sidebar', 'ctui'])
+  const hooks: { event: string; matcher: Record<string, unknown>; run: (...args: unknown[]) => unknown }[] = []
+  const record = (event: string, matcher: unknown, run?: (...args: unknown[]) => unknown) =>
+    hooks.push(run ? { event, matcher: matcher as Record<string, unknown>, run } : { event, matcher: {}, run: matcher as () => unknown })
+  register(record as unknown as On, world.options ?? {})
+  const timers: { at: number; run: () => unknown }[] = []
+  let now = 0
+  const settle = async () => {
+    // Work that ctui does not await ends in a few turns of the queue.
+    for (let i = 0; i < 200; i++) await Promise.resolve()
+  }
+  const element = (type: string) => (props: object) => ({ type, props })
+  const $ = {
+    plugin: { root: '/ctui' },
+    fs: {
+      read: async (path: string) => {
+        const slug = /\/themes\/([\w-]+)\.json$/.exec(path)?.[1]
+        return JSON.stringify(slug ? { name: NAMES[slug], overrides: {} } : { userConfig: { theme: { options: OPTIONS } } })
+      },
+    },
+    env: { get: async () => undefined, set: async () => ({}) },
+    clock: {
+      after: (ms: number, run: () => unknown) => void timers.push({ at: now + ms, run }),
+      every: () => ({ cancel: () => undefined }),
+      now: async () => now,
+      sleep: async () => undefined,
+    },
+    state: {
+      get: async ({ key }: { key: string }) => ({ value: key === 'menu' ? seen.menu : undefined }),
+      set: async ({ key }: { key: string }, value: unknown) => void (key === 'menu' && (seen.menu = value as MenuState)),
+    },
+    store: {
+      get: async (key: string, args?: object) => {
+        const value = key === 'settings' ? seen.settings : undefined
+        return args ? { value, version: 1 } : value
+      },
+      set: async (_: string, value: Record<string, unknown>) => {
+        if (world.deny) throw new Error(world.deny)
+        seen.settings = value
+        return { isSet: true }
+      },
+    },
+    command: { register: async () => ({}), list: async () => [] },
+    session: { usage: async () => ({ context: { window: 200000 }, rateLimits: [] }), messages: async () => [] },
+    ui: {
+      resolve: () => ({ Box: element('Box'), Text: element('Text'), Button: element('Button'), Input: element('Input'), Client: element('Client') }),
+      invalidate: () => undefined,
+      panes: async () => [...open].map((id) => ({ id, isFocused: id === world.focused })),
+      open: async ({ id }: PaneOpenArgs) => (seen.panes.push(`open ${id}`), open.add(id), { isPlaced: true }),
+      close: async ({ id }: { id: string }) => (seen.panes.push(`close ${id}`), open.delete(id)),
+      focus: async ({ key }: { key: string }) => void seen.focuses.push(key),
+      toast: async (text: string) => void seen.toasts.push(text),
+    },
+  }
+  const raise = async (event: string, e: Record<string, unknown>, next: (e: unknown) => unknown) => {
+    const hook = hooks.find((held) => held.event === event && Object.entries(held.matcher).every(([key, value]) => (Array.isArray(value) ? value.includes(e[key]) : value === e[key])))
+    await (hook ? hook.run($, e, next) : next(e))
+    await settle()
+  }
+  await raise('session.start', {}, () => ({}))
+  for (const key of keys) {
+    // The engine draws the menu before each key.
+    if (seen.menu) {
+      const props = { placement: 'dock', bodyColumns: 42, scroll: { bodyRows: world.bodyRows ?? 30 } }
+      await raise('ui.render', { component: 'Pane', requestId: 'ctui', surface: 'terminal', props }, () => ({}))
+    }
+    await raise('ui.key', { ...site, key }, () => (seen.wentOn.push(key), {}))
+    for (let timer; (timer = timers.sort((a, b) => a.at - b.at).shift()); ) {
+      now = timer.at
+      await timer.run()
+      await settle()
+    }
+  }
+  return seen
+}
+
+const at = (level: MenuState['level'], ring: string, focus?: string): MenuState => ({ level, filter: '', picks: {}, ring, ...(focus && { focus }) })
+
+test('ctrl+x then k opens the menu from the prompt, and closes it', async () => {
+  const site = { component: 'Prompt', requestId: 'site:prompt' } as const
+  const seen = await pressKeys({ panes: ['sidebar'] }, ['ctrl+x k', 'ctrl+x k'], site)
+  expect(seen.panes).toEqual(['open ctui', 'close ctui'])
+  expect(seen.wentOn).toEqual([])
 })
 
-const FAILURES = [
-  { set: { key: 'mcp_enable', value: false }, expected: "Can't disable mcp: locked" },
-  { set: { key: 'todo_enable', value: true }, expected: "Can't enable todo: locked" },
-  { set: { key: 'order', value: ['mcp', 'context'] }, expected: "Can't save the Sidebar order: locked" },
-  { set: { key: 'theme', value: 'tokyo' }, expected: "Can't switch the Sidebar theme to tokyo: locked" },
-  { set: { key: 'limits_start_state', value: 'folded' }, expected: "Can't change Start state for limits: locked" },
-  { set: { key: 'limits_cost', value: 'on' }, expected: "Can't change Cost: locked" },
+test('while the Sidebar has the keyboard, ctrl+x then k opens the menu in front of it', async () => {
+  const seen = await pressKeys({ panes: ['sidebar'], focused: 'sidebar' }, ['ctrl+x k'], { component: 'Pane', requestId: 'sidebar' })
+  expect(seen.panes).toEqual(['close sidebar', 'open ctui', 'open sidebar'])
+})
+
+const SAVES: { name: string; menu: MenuState; keys: string[]; saved?: Record<string, unknown>; expected: Record<string, unknown> }[] = [
+  { name: 'space gives the next value', menu: at('plugin', 'setting-limits_cost', 'limits'), keys: ['space'], saved: { limits_cost: 'on' }, expected: { limits_cost: 'off' } },
+  { name: '→ goes around after the last value', menu: at('plugin', 'setting-mcp_row_limit', 'mcp'), keys: ['right'], saved: { mcp_row_limit: 'all' }, expected: { mcp_row_limit: 1 } },
+  { name: '← goes around before the first value', menu: at('plugin', 'setting-agents_row_limit', 'agents'), keys: ['left'], saved: { agents_row_limit: 1 }, expected: { agents_row_limit: 'all' } },
+  { name: '← turns a flag', menu: at('plugin', 'setting-agents_toasts', 'agents'), keys: ['left'], expected: { agents_toasts: false } },
+  { name: '← steps the Cost back', menu: at('plugin', 'setting-limits_cost', 'limits'), keys: ['left', 'left'], expected: { limits_cost: 'auto' } },
+  { name: 'x turns a plugin off', menu: at('plugins', 'plugin-todo'), keys: ['x'], expected: { todo_enable: false } },
+  { name: 'j moves a plugin down at each press', menu: at('plugins', 'plugin-context'), keys: ['j', 'j'], expected: { order: ['limits', 'todo', 'context', 'skills', 'mcp', 'agents'] } },
+  { name: 'k at the top saves nothing', menu: at('plugins', 'plugin-context'), keys: ['k'], expected: {} },
+  { name: 'r deletes one saved value', menu: at('plugin', 'setting-mcp_row_limit', 'mcp'), keys: ['r'], saved: { mcp_row_limit: 8, acme: 1 }, expected: { acme: 1 } },
+  { name: 'r on a plugin resets only its on and off', menu: at('plugins', 'plugin-mcp'), keys: ['r'], saved: { mcp_enable: false, mcp_row_limit: 9 }, expected: { mcp_row_limit: 9 } },
+  { name: 'r on Sequence resets the sequence', menu: at('top', 'row-sequence'), keys: ['r'], saved: { order: ['mcp'], theme: 'everforest' }, expected: { theme: 'everforest' } },
+  { name: 'r on Themes resets the Theme', menu: at('top', 'row-themes'), keys: ['r'], saved: { order: ['mcp'], theme: 'everforest' }, expected: { order: ['mcp'] } },
+  { name: 'r on Reset all does nothing', menu: at('top', 'row-reset'), keys: ['r'], saved: { acme: 1 }, expected: { acme: 1 } },
+  { name: 'r in the Monthly cost field resets it', menu: at('plugin', 'menu-monthly-0', 'limits'), keys: ['r'], saved: { limits_cost_monthly: 250 }, expected: {} },
 ]
-for (const { set, expected } of FAILURES) {
-  test(`the toast of a failed save names the change: ${set.key}`, () => {
-    expect(failedText(set, 'locked')).toBe(expected)
+for (const { name, menu, keys, saved, expected } of SAVES) {
+  test(name, async () => {
+    const seen = await pressKeys({ menu, ...(saved && { saved }) }, keys)
+    expect(seen.settings).toEqual(expected)
+    expect(seen.wentOn).toEqual([])
+  })
+}
+
+const FIELDS: { name: string; menu: MenuState; keys: string[] }[] = [
+  { name: 'the Themes filter', menu: at('themes', 'menu-filter'), keys: ['x', 'k', 'j', 'r', 'space', 'left', 'right'] },
+  { name: 'the Monthly cost field', menu: at('plugin', 'menu-monthly-0', 'limits'), keys: ['x', 'k', 'j', 'space', 'left', 'right'] },
+]
+for (const { name, menu, keys } of FIELDS) {
+  test(`in ${name}, the keys of a text go on to the field`, async () => {
+    const seen = await pressKeys({ menu, saved: { theme: 'everforest', limits_cost_monthly: 250 } }, keys)
+    expect(seen.wentOn).toEqual(keys)
+    expect(seen.settings).toEqual({ theme: 'everforest', limits_cost_monthly: 250 })
+  })
+}
+
+test('after a reset, a new Monthly cost field takes the ring by way of Cost', async () => {
+  const seen = await pressKeys({ menu: at('plugin', 'menu-monthly-0', 'limits'), saved: { limits_cost_monthly: 250 } }, ['r'])
+  expect(seen.focuses).toEqual(['setting-limits_cost', 'menu-monthly-1'])
+})
+
+const ARROWS: { name: string; menu: MenuState; key: string; bodyRows?: number; focuses: string[]; wentOn: string[] }[] = [
+  { name: '↑ on the first row selects the last', menu: at('top', 'row-plugins'), key: 'up', focuses: ['row-reset'], wentOn: [] },
+  { name: '↓ on the last row selects the first', menu: at('top', 'row-reset'), key: 'down', focuses: ['row-plugins'], wentOn: [] },
+  { name: '↓ goes around between 2 rows', menu: at('plugin', 'setting-todo_tools', 'todo'), key: 'down', focuses: ['setting-todo_start_state'], wentOn: [] },
+  { name: '↑ on the filter selects the last Theme', menu: at('themes', 'menu-filter'), key: 'up', focuses: ['theme-tokyo-night'], wentOn: [] },
+  { name: 'between the ends, the engine moves the ring', menu: at('top', 'row-plugins'), key: 'down', focuses: [], wentOn: ['down'] },
+  { name: 'ctui moves the ring to a row below the list window', menu: at('plugins', 'plugin-todo'), key: 'down', bodyRows: 17, focuses: ['plugin-skills'], wentOn: [] },
+]
+for (const { name, menu, key, bodyRows, focuses, wentOn } of ARROWS) {
+  test(name, async () => {
+    const seen = await pressKeys({ menu, ...(bodyRows && { bodyRows }) }, [key])
+    expect(seen.focuses).toEqual(focuses)
+    expect(seen.menu?.ring).toBe(focuses[0] ?? menu.ring)
+    expect(seen.wentOn).toEqual(wentOn)
+  })
+}
+
+test('a refused reset toasts and keeps the saved value', async () => {
+  const seen = await pressKeys({ menu: at('plugin', 'setting-mcp_row_limit', 'mcp'), saved: { mcp_row_limit: 9 }, deny: 'locked' }, ['r'])
+  expect(seen.toasts).toEqual(["Can't reset Row limit for mcp: locked"])
+  expect(seen.settings).toEqual({ mcp_row_limit: 9 })
+})
+
+const FAILURES: { change: Change; expected: string }[] = [
+  { change: { set: { key: 'mcp_enable', value: false } }, expected: "Can't disable mcp: locked" },
+  { change: { set: { key: 'todo_enable', value: true } }, expected: "Can't enable todo: locked" },
+  { change: { set: { key: 'order', value: ['mcp', 'context'] } }, expected: "Can't save the Sidebar order: locked" },
+  { change: { set: { key: 'theme', value: 'tokyo' } }, expected: "Can't switch the Sidebar theme to tokyo: locked" },
+  { change: { set: { key: 'limits_start_state', value: 'folded' } }, expected: "Can't change Start state for limits: locked" },
+  { change: { set: { key: 'limits_cost', value: 'on' } }, expected: "Can't change Cost: locked" },
+  { change: { reset: ['order'] }, expected: "Can't reset the sequence: locked" },
+  { change: { reset: 'all' }, expected: "Can't reset the settings: locked" },
+]
+for (const { change, expected } of FAILURES) {
+  test(`the toast of a failed save names the change: ${expected}`, () => {
+    expect(failedText(change, 'locked')).toBe(expected)
   })
 }
 
