@@ -366,7 +366,7 @@ function host(on: On, git: { runs: string[][]; status: string; exitCode?: number
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/home/a/Projects/x' }))
   on('env.get', () => ({ value: '/home/a' }))
-  on('session.version', () => ({ value: { version: '2.1.300' } }))
+  on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('agent.list', () => ({ value: [] }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000 }, rateLimits: [] } }))
   on('fs.read', () => ({ value: '{}' }))
@@ -401,7 +401,7 @@ test('git refreshes at session start, every 5 s and after a file-changing tool',
   expect(await pane.find({ text: '~/Projects/x' })).toBeDefined()
   expect(await pane.find({ text: `${BRANCH} main` })).toBeDefined()
   expect(await pane.find({ text: 'ctui: local, inherit' })).toBeDefined()
-  expect(await pane.find({ text: 'claude cli: 2.1.300' })).toBeDefined()
+  expect(await pane.find({ text: 'claude cli: 2.1.358' })).toBeDefined()
 
   await clock.advance(4000)
   expect(statusRuns(git.runs)).toBe(1)
@@ -444,7 +444,7 @@ test(
     await clock.settle()
     const pane = await $.ui.mount({ ...PANE, props: paneProps('dock') })
     expect(await pane.find({ text: `${BRANCH} main` })).toBeDefined()
-    expect(await pane.find({ text: 'claude cli: 2.1.300' })).toBeDefined()
+    expect(await pane.find({ text: 'claude cli: 2.1.358' })).toBeDefined()
   },
 )
 

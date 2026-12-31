@@ -159,12 +159,26 @@ test('folded, the tally counts running, completed and every other end', async ($
 
 // Scenario: the Sidebar and the toasts through register.tsx's hooks.
 
+// An agent as `$.agent.list()` gives it, with fixed values in the fields ctui doesn't read.
+const listed = (agent: Pick<AgentInfo, 'id' | 'description' | 'type'> & Partial<AgentInfo>): AgentInfo => ({
+  status: 'running',
+  kind: 'local_agent',
+  taskStatus: 'running',
+  label: agent.description,
+  startTime: 0,
+  cwd: '/srv/x',
+  tokenCount: 0,
+  tokenSamples: [],
+  hasRow: true,
+  ...agent,
+})
+
 // The world beneath the plugin: a session outside any repo, the agent list,
 // spawns that answer with an id, and every toast shown.
 function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: string[]; read?: () => Promise<AgentInfo[]> }) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/srv/x' }))
-  on('session.version', () => ({ value: { version: '2.1.300' } }))
+  on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.usage', () => ({
     value: { startedAt: 0, context: { window: 200000 }, rateLimits: [], cost: { usd: 0 } },
@@ -185,7 +199,7 @@ function host(on: On, world: { agents: AgentInfo[]; toasts: string[]; files?: st
   on('agent.spawn', (_, e) => {
     if (e.workflow) return { model: 'claude-haiku-4-5-20251001', agentId: 'x9' }
     const id = `a${world.agents.length + 1}`
-    world.agents.push({ id, description: e.description, type: e.subagentType, status: 'running' })
+    world.agents.push(listed({ id, description: e.description, type: e.subagentType }))
     return { model: 'claude-haiku-4-5-20251001', agentId: id }
   })
   // `sleep 30` runs as `b-30`.
@@ -784,7 +798,7 @@ test('a row left by 1.0.3 goes on the first list read with the shell under it, a
 test('a row left by 1.0.3 whose agent still runs stays, and ends when the list stops naming it', async ($, on) => {
   const clock = mock.clock(on, { now: NINE_HOURS })
   const world = {
-    agents: [{ id: 'a1', description: 'read the docs', type: 'web-fetch', status: 'running' }] as AgentInfo[],
+    agents: [listed({ id: 'a1', description: 'read the docs', type: 'web-fetch' })],
     toasts: [] as string[],
   }
   host(on, world)
@@ -833,7 +847,7 @@ for (const reason of ['clear', 'resume'] as const) {
     await background($, 'sleep 25', 'a2')
     await background($, 'sleep 30')
     await $.tool.call({ tool: 'Workflow', script: 'export const meta = {}' })
-    world.agents.push({ id: 'old', description: 'gone', type: 'Explore', status: 'completed' })
+    world.agents.push(listed({ id: 'old', description: 'gone', type: 'Explore', status: 'completed', taskStatus: 'completed' }))
     await clock.advance(20_000)
     const toasts = [...world.toasts]
     await changeSession($, state, reason)

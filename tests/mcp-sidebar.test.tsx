@@ -216,7 +216,7 @@ type World = {
 function host(on: On, world: World, path = CLAUDE_JSON) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: world.cwd ?? '/srv/x/app' }))
-  on('session.version', () => ({ value: { version: '2.1.300' } }))
+  on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('agent.list', () => ({ value: [] }))
   on('session.usage', () => ({
     value: { startedAt: 0, context: { window: 200000 }, rateLimits: [], cost: { usd: 0 } },
@@ -242,7 +242,7 @@ function host(on: On, world: World, path = CLAUDE_JSON) {
   on('tool.describe', (_, e) => ({ description: e.description }))
   on('classic.CwdChanged', () => ({}))
   // ctui sets CLAUDE_CODE_ENABLE_TODO_TOOLS at start.
-  on('env.set', () => ({ value: undefined }))
+  on('env.set', () => ({ value: {} }))
 }
 
 // `~/.claude.json` as Claude Code writes it, trimmed to the keys read, with

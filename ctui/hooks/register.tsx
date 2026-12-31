@@ -1492,7 +1492,9 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    if (!('Input' in ui)) return <ui.Box />
+    // Destructured first: on the pin's types every surface has `Input`, so `ui` is `never` in the branch.
+    const { Box } = ui
+    if (!('Input' in ui)) return <Box />
     const menu = await menuOf($)
     const plugins = (menu.pending ?? config.order).flatMap((id) => {
       const plugin = sections.find((section) => section.id === id)
