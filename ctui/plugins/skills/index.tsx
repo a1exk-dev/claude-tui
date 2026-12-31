@@ -1,7 +1,7 @@
 import { skillName, sortedSkills } from '../../hooks/skills'
 import type { SkillRow } from '../../types'
 import { lead, SKILL_ICONS, tally } from '../marks'
-import type { SidebarPlugin } from '../plugin'
+import type { DrawnPlugin } from '../plugin'
 
 type Source = keyof typeof SKILL_ICONS
 const SOURCES = Object.keys(SKILL_ICONS) as Source[]
@@ -20,7 +20,7 @@ const sourceOf = ({ name, source }: SkillRow): Source =>
 // source, and never leaves — so it has no present tense for motion to attach
 // to. The engine's half of that, and why no later reader should add a sweep
 // back, is MEMORY.md "no-skill-for-a-call".
-const plugin: SidebarPlugin = {
+const plugin: DrawnPlugin = {
   id: 'skills',
   title: 'Skills',
   slot: 'section',

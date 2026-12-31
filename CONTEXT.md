@@ -10,7 +10,7 @@ A pure module in `ctui/plugins/<id>/` that draws one foldable block of the **Sid
 
 ## External Sidebar plugin
 
-A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. The code does not have this design yet: each section of ctui still draws itself.
+A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. The code does not have this design yet. In ctui, Context and Limits already give plain data in the internal form of this contract, and each other section still draws itself.
 
 ## Start state
 

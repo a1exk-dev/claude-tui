@@ -2,13 +2,14 @@ import type { On, SessionMeasureInput, SessionUsage } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 
 import { readConfig, type SectionConfig } from '../hooks/config'
+import { drawSection } from '../hooks/section'
 import { MONTHLY_DEFAULT } from '../hooks/monthly-default'
 import { colors } from '../plugins/colors'
 import context from '../plugins/context'
 import limits from '../plugins/limits'
-import type { SidebarData, SidebarPlugin } from '../plugins/plugin'
-import type { Usage } from '../types'
-import { clientsAsTrees } from './clients'
+import type { DataPlugin, SidebarData } from '../plugins/plugin'
+import type { ContextFill, Usage } from '../types'
+import { clientsAsTrees, titleRow } from './clients'
 
 // The `context` and `limits` Sidebar plugins: unit views with sample usage,
 // and a scenario where `session.measure` moves the Sidebar's rows.
@@ -36,11 +37,24 @@ const AUTO: SectionConfig = { enable: true, cost: 'auto', monthly: 100 }
 const ON: SectionConfig = { ...AUTO, cost: 'on' }
 const OFF: SectionConfig = { ...AUTO, cost: 'off' }
 
-// Draws one plugin's view rows in a test Pane, as the Sidebar does.
-async function draw($: Engine, on: On, plugin: SidebarPlugin, data: SidebarData, cfg: SectionConfig = AUTO, width = WIDTH) {
+// Draws one section's data in a test Pane, as the Sidebar does: its title row,
+// then its body rows. `folded` gives the folded title alone.
+async function draw(
+  $: Engine,
+  on: On,
+  plugin: DataPlugin,
+  data: SidebarData,
+  { cfg = AUTO, width = WIDTH, folded = false }: { cfg?: SectionConfig; width?: number; folded?: boolean } = {},
+) {
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     const ui = clientsAsTrees($.ui.resolve(e))
-    return <ui.Box flexDirection="column">{plugin.view(data, ui, cfg, width, colors())}</ui.Box>
+    const { right, body } = drawSection(plugin.section(data, cfg), folded, ui, width, colors())
+    return (
+      <ui.Box flexDirection="column">
+        {titleRow(ui, right)}
+        {body}
+      </ui.Box>
+    )
   })
   return $.ui.mount({
     plugin: 'test',
@@ -60,32 +74,65 @@ async function draw($: Engine, on: On, plugin: SidebarPlugin, data: SidebarData,
 
 type Pane = Awaited<ReturnType<typeof draw>>
 
-// A bar row's filled cells, empty cells and percent, with their colors.
-async function barOf(pane: Pane, percent: RegExp) {
-  const row = await pane.find({ type: 'Text', text: percent })
-  const [filled, empty, shown] = (row?.children ?? []).slice(-3) as {
-    props: { color?: string }
-    children: string[]
-  }[]
-  return {
-    filled: filled?.children.join('').length,
-    empty: empty?.children.join('').length,
-    colors: [filled?.props.color, empty?.props.color, shown?.props.color],
-  }
+// The colored runs of the row that `text` finds: a run of one bar glyph as
+// `█ 9`, any other text trimmed, each with its color.
+async function runsOf(pane: Pane, text: RegExp) {
+  const row = await pane.find({ type: 'Text', text })
+  const runs = (row?.children ?? []).filter((child) => typeof child !== 'string') as { props: { color?: string }; children: string[] }[]
+  return runs.map(({ props, children }) => {
+    const shown = children.join('')
+    return [/^[█▓▒░]+$/.test(shown) ? `${shown[0]} ${shown.length}` : shown.trim(), props.color]
+  })
 }
+const BAR = /^[█▓▒░]+$/
 
-test('context draws the fill bar and tokens, and no cost', async ($, on) => {
-  const pane = await draw($, on, context, { usage: MEASURED })
-  expect(await barOf(pane, /9%$/)).toEqual({ filled: 3, empty: 28, colors: ['success', 'subtle', 'text'] })
-  expect((await pane.find({ type: 'Text', text: '18,402 / 200k tokens' }))?.props.color).toBe('inactive')
+const FILL: ContextFill = { state: 'current', cache: 62_000, input: 15_600, reply: 4400 }
+
+test('context draws the parts of the window in its title, its bar and its rows', async ($, on) => {
+  const pane = await draw($, on, context, { usage: MEASURED, context: FILL })
+  expect(await runsOf(pane, /^82k/)).toEqual([
+    ['82k / 200k', 'inactive'],
+    ['41%', 'success'],
+  ])
+  expect(await runsOf(pane, BAR)).toEqual([
+    ['█ 11', 'suggestion'],
+    ['▓ 3', 'warning'],
+    ['▒ 1', 'success'],
+    ['░ 21', 'subtle'],
+  ])
+  const body = ((await pane.drawn()) as { children: unknown[] }).children.slice(2)
+  const text = (node: unknown): string => (typeof node === 'string' ? node : ((node as { children?: unknown[] }).children ?? []).map(text).join('|'))
+  expect(body.map(text)).toEqual(['█| |from the cache||62k', '▓| |new input||15.6k', '▒| |last reply||4.4k'])
   expect(await pane.find({ text: /\$/ })).toBeUndefined()
 })
 
-test('before the first response context reads 0%', async ($, on) => {
-  const pane = await draw($, on, context, { usage: FRESH })
-  expect(await barOf(pane, /0%$/)).toEqual({ filled: 0, empty: 31, colors: ['success', 'subtle', 'text'] })
-  expect(await pane.find({ type: 'Text', text: '0 / 200k tokens' })).toBeDefined()
-})
+for (const { name, fill, title, bar, hasRows } of [
+  { name: 'before the first reply', fill: undefined, title: '0 / 200k  0%', bar: [['░ 36', 'subtle']], hasRows: false },
+  { name: 'after a compaction', fill: { state: 'compacted' }, title: 'compacted', bar: [['░ 36', 'subtle']], hasRows: false },
+  {
+    name: 'after an interrupted reply',
+    fill: { ...FILL, state: 'old' },
+    title: '~82k / 200k  ~41%',
+    bar: [['█ 11', 'suggestion'], ['▓ 3', 'warning'], ['▒ 1', 'success'], ['░ 21', 'subtle']],
+    hasRows: true,
+  },
+  {
+    name: 'above the window',
+    fill: { state: 'current', cache: 210_000, input: 0, reply: 10_000 },
+    title: '220k / 200k  110%',
+    bar: [['█ 34', 'suggestion'], ['▒ 2', 'success']],
+    hasRows: true,
+  },
+] satisfies { name: string; fill?: ContextFill; title: string; bar: string[][]; hasRows: boolean }[]) {
+  for (const folded of [false, true]) {
+    test(`${name} context reads ${title}, ${folded ? 'folded' : 'expanded'}`, async ($, on) => {
+      const pane = await draw($, on, context, { usage: FRESH, context: fill }, { folded })
+      expect(await pane.find({ type: 'Text', text: title })).toBeDefined()
+      expect(await runsOf(pane, BAR)).toEqual(folded ? [] : bar)
+      expect((await pane.find({ type: 'Text', text: 'last reply' })) !== undefined).toBe(hasRows && !folded)
+    })
+  }
+}
 
 for (const [percent, color] of [
   [49, 'success'],
@@ -93,31 +140,31 @@ for (const [percent, color] of [
   [84, 'warning'],
   [85, 'error'],
 ] as const) {
-  test(`context at ${percent}% fills in ${color}`, async ($, on) => {
-    const usage: Usage = { context: { tokens: percent * 2000, window: 200000, percent }, rateLimits: [] }
-    const pane = await draw($, on, context, { usage })
-    expect((await barOf(pane, new RegExp(`${percent}%$`))).colors).toEqual([color, 'subtle', 'text'])
+  test(`at ${percent}% the context title takes ${color}`, async ($, on) => {
+    const pane = await draw($, on, context, { usage: FRESH, context: { state: 'current', cache: percent * 2000, input: 0, reply: 0 } })
+    expect((await runsOf(pane, / 200k/)).at(-1)).toEqual([`${percent}%`, color])
   })
 
-  test(`a limits row at ${percent}% fills in ${color}`, async ($, on) => {
-    const usage: Usage = { context: FRESH.context, rateLimits: [{ kind: 'five_hour', percentUsed: percent, resetsAt: at(0, 2) }] }
-    const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 })
-    expect((await barOf(pane, /^5h/)).colors).toEqual([color, 'subtle', 'text'])
+  test(`at ${percent}% a limits row draws its bar and its percent in ${color}`, async ($, on) => {
+    const usage: Usage = { context: FRESH.context, rateLimits: [{ kind: 'five_hour', percentUsed: percent }] }
+    const pane = await draw($, on, limits, { usage, now: NOW })
+    const runs = await runsOf(pane, /^5h/)
+    expect([runs[0]?.[1], runs.at(-1)]).toEqual([color, [`${percent}%`, color]])
   })
 }
 
 test('limits draw each window in order with its reset', async ($, on) => {
   const pane = await draw($, on, limits, { usage: MEASURED, now: NOW, monthCost: 0 })
   const rows = await pane.findAll({ type: 'Text', text: /^(5h|week|spend|\s+resets)/ })
-  expect(rows.map((row) => row.text.trim().replace(/━*─+/, ' ━ ').replace(/\s+/g, ' '))).toEqual([
-    '5h ━ 34%',
+  expect(rows.map((row) => row.text.trim().replace(/█*░+/, ' █ ').replace(/\s+/g, ' '))).toEqual([
+    '5h █ 34%',
     'resets in 2h 17m',
-    'week ━ 81%',
+    'week █ 81%',
     'resets in 3d 4h, Mon 09:00',
   ])
   // The label column takes 6 cells; the bar the rest less the percent's 5.
-  expect(await barOf(pane, /^5h/)).toEqual({ filled: 9, empty: 16, colors: ['success', 'subtle', 'text'] })
-  expect((await barOf(pane, /^week/)).colors).toEqual(['warning', 'subtle', 'text'])
+  expect(await runsOf(pane, /^5h/)).toEqual([['█ 9', 'success'], ['░ 16', 'subtle'], ['34%', 'success']])
+  expect(await runsOf(pane, /^week/)).toEqual([['█ 20', 'warning'], ['░ 5', 'subtle'], ['81%', 'warning']])
   expect(rows[0]?.props.color).toBe('text')
   expect(rows[1]?.props.color).toBe('inactive')
   expect(rows[1]?.text).toMatch(/^ {6}resets/)
@@ -126,7 +173,7 @@ test('limits draw each window in order with its reset', async ($, on) => {
 test('a spend limit past 100 draws a full bar in error; no reset time, no reset row', async ($, on) => {
   const usage: Usage = { context: FRESH.context, rateLimits: [{ kind: 'spend_limit', percentUsed: 112 }] }
   const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 })
-  expect(await barOf(pane, /112%$/)).toEqual({ filled: 25, empty: 0, colors: ['error', 'subtle', 'text'] })
+  expect(await runsOf(pane, /112%$/)).toEqual([['█ 25', 'error'], ['112%', 'error']])
   expect(await pane.find({ text: /resets/ })).toBeUndefined()
 })
 
@@ -137,22 +184,18 @@ async function costRows(pane: Pane) {
   return { at, row: rows[at], under: rows[at + 1], count: rows.length }
 }
 
-for (const [columns, width] of [
-  [42, 36],
-  [53, 47],
+for (const [columns, width, filled, empty] of [
+  [42, 36, 16, 9],
+  [53, 47, 22, 14],
 ] as const) {
   test(`at ${columns} columns the cost row opens limits, its percent under the others`, async ($, on) => {
     const usage = { ...MEASURED, cost: { usd: 62 } }
-    const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 }, ON, width)
+    const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 }, { cfg: ON, width })
     const { at, row, under } = await costRows(pane)
     expect(at).toBe(0)
     expect(row?.text).toHaveLength(width)
-    expect(row?.text).toMatch(/^cost {2}━+─+ +62%$/)
-    expect(await barOf(pane, /^cost/)).toEqual({
-      filled: Math.round((width - 11) * 0.62),
-      empty: width - 11 - Math.round((width - 11) * 0.62),
-      colors: ['warning', 'subtle', 'text'],
-    })
+    expect(row?.text).toMatch(/^cost {2}█+░+ +62%$/)
+    expect(await runsOf(pane, /^cost/)).toEqual([[`█ ${filled}`, 'warning'], [`░ ${empty}`, 'subtle'], ['62%', 'warning']])
     expect(under?.text).toBe(`${' '.repeat(6)}62.00$ of 100$`)
     expect(under?.props.color).toBe('inactive')
   })
@@ -160,7 +203,7 @@ for (const [columns, width] of [
 
 test('over the limit the cost row fills in error and reads the real percent', async ($, on) => {
   const pane = await draw($, on, limits, { usage: { ...FRESH, cost: { usd: 134 } }, now: NOW, monthCost: 0 })
-  expect(await barOf(pane, /^cost/)).toEqual({ filled: 25, empty: 0, colors: ['error', 'subtle', 'text'] })
+  expect(await runsOf(pane, /^cost/)).toEqual([['█ 25', 'error'], ['134%', 'error']])
   expect((await costRows(pane)).row?.text).toMatch(/ 134%$/)
   expect((await costRows(pane)).under?.text.trim()).toBe('134.00$ of 100$')
 })
@@ -169,19 +212,19 @@ test('a percent wider than its column shortens the bar, one space before it', as
   const pane = await draw($, on, limits, { usage: { ...FRESH, cost: { usd: 1132.58 } }, now: NOW, monthCost: 0 })
   const { row } = await costRows(pane)
   expect(row?.text).toHaveLength(WIDTH)
-  expect(row?.text).toMatch(/━ 1133%$/)
-  expect(await barOf(pane, /^cost/)).toEqual({ filled: WIDTH - 12, empty: 0, colors: ['error', 'subtle', 'text'] })
+  expect(row?.text).toMatch(/█ 1133%$/)
+  expect(await runsOf(pane, /^cost/)).toEqual([['█ 24', 'error'], ['1133%', 'error']])
 })
 
 test('a limit with cents reads as given', async ($, on) => {
-  const pane = await draw($, on, limits, { usage: { ...FRESH, cost: { usd: 25 } }, now: NOW, monthCost: 0 }, { ...AUTO, monthly: 50.5 })
+  const pane = await draw($, on, limits, { usage: { ...FRESH, cost: { usd: 25 } }, now: NOW, monthCost: 0 }, { cfg: { ...AUTO, monthly: 50.5 } })
   expect((await costRows(pane)).under?.text.trim()).toBe('25.00$ of 50.5$')
 })
 
 test('with no limit the cost row keeps an empty bar, no percent, and the total under it', async ($, on) => {
-  const pane = await draw($, on, limits, { usage: { ...FRESH, cost: { usd: 62 } }, now: NOW, monthCost: 0 }, { ...AUTO, monthly: 0 })
+  const pane = await draw($, on, limits, { usage: { ...FRESH, cost: { usd: 62 } }, now: NOW, monthCost: 0 }, { cfg: { ...AUTO, monthly: 0 } })
   const { row, under } = await costRows(pane)
-  expect(row?.text).toBe(`cost  ${'─'.repeat(WIDTH - 11)}`)
+  expect(row?.text).toBe(`cost  ${'░'.repeat(25)}`)
   expect(row?.text).not.toMatch(/%/)
   expect(under?.text.trim()).toBe('62.00$')
   expect(under?.props.color).toBe('inactive')
@@ -192,13 +235,13 @@ test('the cost row adds the ended sessions this month to the live cost', async (
   const pane = await draw($, on, limits, data)
   expect((await costRows(pane)).row?.text).toMatch(/ 62%$/)
   expect((await costRows(pane)).under?.text.trim()).toBe('62.00$ of 100$')
-  expect(limits.summary?.(data, {} as never, AUTO, WIDTH, colors())).toBe('62$')
+  expect(limits.section(data, AUTO).summary).toEqual(['62$'])
 })
 
 test('before the month total is known the cost row is hidden', async ($, on) => {
-  const pane = await draw($, on, limits, { usage: FRESH, now: NOW }, ON)
+  const pane = await draw($, on, limits, { usage: FRESH, now: NOW }, { cfg: ON })
   expect((await costRows(pane)).at).toBe(-1)
-  expect(limits.summary?.({ usage: FRESH }, {} as never, ON, WIDTH, colors())).toBeUndefined()
+  expect(limits.section({ usage: FRESH }, ON).summary).toEqual([])
 })
 
 const SPEND: Usage = { ...FRESH, rateLimits: [{ kind: 'spend_limit', percentUsed: 41 }], cost: { usd: 62 } }
@@ -215,7 +258,7 @@ for (const [name, usage, cfg, shown] of [
   ['off behind a gateway', SPEND, OFF, false],
 ] as const) {
   test(`limits_cost ${name} ${shown ? 'shows' : 'hides'} the cost row`, async ($, on) => {
-    const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 }, cfg)
+    const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 }, { cfg })
     expect((await costRows(pane)).at).toBe(shown ? 0 : -1)
   })
 }
@@ -223,10 +266,10 @@ for (const [name, usage, cfg, shown] of [
 test('behind a gateway the cost row sits above spend, each with its own line', async ($, on) => {
   const pane = await draw($, on, limits, { usage: SPEND, now: NOW, monthCost: 0 })
   const rows = await pane.findAll({ type: 'Text', text: /^(spend|cost| {6}\S)/ })
-  expect(rows.map((row) => row.text.replace(/━*─+/, ' ━ ').replace(/\s+/g, ' ').trim())).toEqual([
-    'cost ━ 62%',
+  expect(rows.map((row) => row.text.replace(/█*░+/, ' █ ').replace(/\s+/g, ' ').trim())).toEqual([
+    'cost █ 62%',
     '62.00$ of 100$',
-    'spend ━ 41%',
+    'spend █ 41%',
   ])
 })
 
@@ -235,32 +278,27 @@ for (const [name, usage, cfg] of [
   ['limits_cost off', FRESH, OFF],
 ] as const) {
   test(`with no windows and ${name} limits says so`, async ($, on) => {
-    const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 }, cfg)
+    const pane = await draw($, on, limits, { usage, now: NOW, monthCost: 0 }, { cfg })
     const row = await pane.find({ type: 'Text', text: 'no limits reported' })
     expect(row?.props.color).toBe('inactive')
     expect(await pane.find({ text: /^cost/ })).toBeUndefined()
   })
 }
 
-test('folded summaries', () => {
-  const ui = {} as never
-  const summary = (usage: Usage, cfg = AUTO) => limits.summary?.({ usage, monthCost: 0 }, ui, cfg, WIDTH, colors())
-  expect(context.summary?.({ usage: MEASURED }, ui, AUTO, WIDTH, colors())).toBe('9%')
-  expect(context.summary?.({ usage: FRESH }, ui, AUTO, WIDTH, colors())).toBe('0%')
-  // A plan with the cost row hidden folds to its windows alone.
-  expect(summary(MEASURED)).toBe('5h 34% · wk 81%')
-  // The cost leads in whole dollars, limit or not.
-  expect(summary({ ...MEASURED, cost: { usd: 62.4 } }, ON)).toBe('62$ · 5h 34% · wk 81%')
-  expect(summary(SPEND)).toBe('62$ · spend 41%')
-  expect(summary({ ...FRESH, cost: { usd: 12.3 } })).toBe('12$')
-  expect(summary({ ...FRESH, cost: { usd: 134 } })).toBe('134$')
-  expect(summary({ ...FRESH, cost: { usd: 62 } }, { ...AUTO, monthly: 0 })).toBe('62$')
-  expect(summary(FRESH, OFF)).toBeUndefined()
-  // Every case fits the 42-column title row beside `Limits:`.
-  const full = MEASURED.rateLimits.map((window) => ({ ...window, percentUsed: 100 }))
-  const widest = summary({ ...MEASURED, rateLimits: full, cost: { usd: 1234 } }, ON)
-  expect(String(widest).length).toBeLessThanOrEqual(WIDTH - 1 - 'Limits: '.length)
-})
+for (const { name, usage, cfg = AUTO, summary } of [
+  { name: 'a plan with the cost row hidden', usage: MEASURED, summary: [['5h 34%', 'success'], ['wk 81%', 'warning']] },
+  { name: 'a plan with the cost row', usage: { ...MEASURED, cost: { usd: 62.4 } }, cfg: ON, summary: [['62$', 'inactive'], ['5h 34%', 'success'], ['wk 81%', 'warning']] },
+  { name: 'a gateway', usage: SPEND, summary: [['62$', 'inactive'], ['spend 41%', 'success']] },
+  { name: 'a cost with no window', usage: { ...FRESH, cost: { usd: 12.3 } }, summary: [['12$', 'inactive']] },
+  { name: 'a cost with no limit', usage: { ...FRESH, cost: { usd: 62 } }, cfg: { ...AUTO, monthly: 0 }, summary: [['62$', 'inactive']] },
+  { name: 'no cost and no window', usage: FRESH, cfg: OFF, summary: [] },
+] satisfies { name: string; usage: Usage; cfg?: SectionConfig; summary: string[][] }[]) {
+  test(`limits folded with ${name} read ${summary.map(([text]) => text).join('  ') || 'nothing'}`, async ($, on) => {
+    const pane = await draw($, on, limits, { usage, monthCost: 0 }, { cfg, folded: true })
+    expect(await runsOf(pane, /^(\d+\$|5h|spend)/)).toEqual(summary)
+    expect(await pane.find({ type: 'Text', text: summary.map(([text]) => text).join('  ') })).toBeDefined()
+  })
+}
 
 test('readConfig reads limits_cost as auto, on or off, and the limit as a number', () => {
   expect(readConfig({}).limits).toMatchObject({ cost: 'off', monthly: MONTHLY_DEFAULT })
@@ -366,7 +404,7 @@ function host(on: On, usage: SessionUsage, world: World = { transcripts: {}, gre
   })
 }
 
-test('session.measure moves the context and limits rows', COST_AUTO, async ($, on) => {
+test('session.measure moves the context window and the limits rows', COST_AUTO, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   host(on, { startedAt: NOW, ...FRESH })
   on('session.measure', ($, e) => ({ changed: e.changed }))
@@ -374,19 +412,17 @@ test('session.measure moves the context and limits rows', COST_AUTO, async ($, o
   await clock.settle()
 
   const pane = await $.ui.mount(SIDEBAR)
-  expect(await pane.find({ type: 'Text', text: /^─+ +0%$/ })).toBeDefined()
-  expect(await pane.find({ text: '0 / 200k tokens' })).toBeDefined()
+  expect(await pane.find({ text: '0 / 200k  0%', in: 'foldrow-context' })).toBeDefined()
   // No windows yet: `auto` shows the cost row.
-  expect(await pane.find({ text: /^cost +─+ +0%$/ })).toBeDefined()
+  expect(await pane.find({ text: /^cost +░+ +0%$/ })).toBeDefined()
   expect(await pane.find({ text: /^ +0\.00\$ of 100\$$/ })).toBeDefined()
   expect(await pane.find({ text: 'no limits reported' })).toBeUndefined()
 
-  const measured: SessionMeasureInput = { ...MEASURED, changed: ['context', 'rateLimits', 'cost'] }
+  const measured: SessionMeasureInput = { ...MEASURED, context: { window: 1_000_000 }, changed: ['context', 'rateLimits', 'cost'] }
   await $.session.measure(measured)
   await pane.redraw()
-  expect(await pane.find({ type: 'Text', text: /^━+─+ +9%$/ })).toBeDefined()
-  expect(await pane.find({ text: '18,402 / 200k tokens' })).toBeDefined()
-  expect(await pane.find({ text: /^5h +━+─+ +34%$/ })).toBeDefined()
+  expect(await pane.find({ text: '0 / 1M  0%', in: 'foldrow-context' })).toBeDefined()
+  expect(await pane.find({ text: /^5h +█+░+ +34%$/ })).toBeDefined()
   expect(await pane.find({ text: /resets in 2h 17m$/ })).toBeDefined()
   // The plan's windows arrive: `auto` hides the cost row.
   expect(await pane.find({ text: /^cost/ })).toBeUndefined()
@@ -402,8 +438,8 @@ test('session.measure moves the context and limits rows', COST_AUTO, async ($, o
   // Folded, each section reads its summary.
   await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'fold-context' })
   await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'fold-limits' })
-  expect(await pane.find({ text: '9%', in: 'foldrow-context' })).toBeDefined()
-  expect(await pane.find({ text: '5h 34% · wk 81%', in: 'foldrow-limits' })).toBeDefined()
+  expect(await pane.find({ text: '0 / 1M  0%', in: 'foldrow-context' })).toBeDefined()
+  expect(await pane.find({ text: '5h 34%  wk 81%', in: 'foldrow-limits' })).toBeDefined()
   expect(await pane.find({ text: /\$/ })).toBeUndefined()
 })
 
@@ -431,7 +467,7 @@ test(
     expect(rows[0]?.text).toMatch(/ 62%$/)
     expect(await pane.find({ text: /^ +31\.00\$ of 50\$$/ })).toBeDefined()
     await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'fold-limits' })
-    expect(await pane.find({ text: '31$ · 5h 34% · wk 81%', in: 'foldrow-limits' })).toBeDefined()
+    expect(await pane.find({ text: '31$  5h 34%  wk 81%', in: 'foldrow-limits' })).toBeDefined()
   },
 )
 
@@ -449,17 +485,17 @@ test('after /clear empties $.state, the next redraw reloads the usage and the ve
   await $.session.start({ cwd: '/srv/x', surface: 'terminal', isInteractive: true })
   await clock.settle()
   const pane = await $.ui.mount(SIDEBAR)
-  expect(await pane.find({ text: '18,402 / 200k tokens' })).toBeDefined()
+  expect(await pane.find({ text: '0 / 200k  0%', in: 'foldrow-context' })).toBeDefined()
   expect(await pane.find({ text: 'claude cli: 2.1.358' })).toBeDefined()
 
   cleared.add('usage').add('versions')
   await pane.redraw()
-  expect(await pane.find({ text: /tokens/ })).toBeUndefined()
+  expect(await pane.find({ text: /200k/ })).toBeUndefined()
   expect(await pane.find({ text: /claude cli/ })).toBeUndefined()
   await clock.settle()
   await pane.redraw()
   expect(await pane.find({ text: 'claude cli: 2.1.358' })).toBeDefined()
-  expect(await pane.find({ text: '18,402 / 200k tokens' })).toBeDefined()
+  expect(await pane.find({ text: '0 / 200k  0%', in: 'foldrow-context' })).toBeDefined()
 })
 
 // The footer names the selected Theme by its file's `name`, as `/theme` lists it.
@@ -506,7 +542,7 @@ test('the cost row adds every session ended this month to the live cost, the cur
   const { pane } = await start($, on, world)
   // 3 + 2.25 + 0 ended, plus 0.5 live.
   expect(await costLine(pane)).toBe('5.75$ of 100$')
-  expect(await pane.find({ text: /^cost +━+─+ +6%$/ })).toBeDefined()
+  expect(await pane.find({ text: /^cost +█+░+ +6%$/ })).toBeDefined()
   expect(world.greps).toEqual([['p1/a.jsonl', 'p1/running.jsonl', 'p2/b.jsonl']])
   expect(world.store?.['cost:2026-10:a']).toEqual({ usd: 3, mtimeMs: OCTOBER, size: expect.any(Number) })
   expect(world.store?.['cost:2026-10:running']).toMatchObject({ usd: 0 })

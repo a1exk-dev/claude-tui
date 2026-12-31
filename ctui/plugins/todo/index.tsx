@@ -1,7 +1,7 @@
 import type { Todo, TodoItem } from '../../types'
 import type { Role } from '../colors'
 import { IN_PROGRESS, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from '../marks'
-import type { SidebarPlugin } from '../plugin'
+import type { DrawnPlugin } from '../plugin'
 
 // A done or waiting item's mark from the Sidebar's shared circle vocabulary
 // (`plugins/marks.tsx`), and the role of its text.
@@ -24,7 +24,7 @@ const done = (todo?: Todo) => {
 
 // Claude's task list in list order (MEMORY.md "The `todo` Sidebar plugin turns
 // the task tools on by default"). With no task tools, a hint to turn them on.
-const plugin: SidebarPlugin = {
+const plugin: DrawnPlugin = {
   id: 'todo',
   title: 'Todo',
   slot: 'section',

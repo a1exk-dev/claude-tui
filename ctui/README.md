@@ -81,6 +81,7 @@ What ctui stores, and for how long:
 - **Cost totals**, only while **Limits cost** is on: for each session that ended this month, its dollar total and its transcript's size and modification time, in ctui's own store, a JSON file under Claude Code's configuration directory. The first scan in a new month deletes the earlier months' totals.
 - **Settings** you change in `/ctui` and the **fold state** of the sections: in the same store, under the keys `settings` and `folded`, until you change them again. Claude Code deletes the store after 30 days without a session.
 - **Sidebar and menu state**: the folds you click in a session, scroll, what each section lists, the turn footers' mode and model, and where you are in the `/ctui` menu. Claude Code holds these for the session only, ctui writes none of them to disk, and `/clear` empties them.
+- **The last reply's token counts**, for the context section: how many tokens came from the cache, how many were new and how many the reply had, or that a compaction came after it. ctui keeps them with the conversation, also while the section is off, so that `/resume`, `/branch` and a rewind bring them back. Claude Code writes them into the session's transcript file under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`), where Claude can read them with its tools, and deletes them with that file. A session after `/clear` starts without them.
 
 What ctui reads:
 
@@ -131,7 +132,9 @@ These hooks read their event and pass it on unchanged:
 - Task notifications (`prompt.submit` and `session.append`): their text is parsed for the task's id, status and summary, to end its row and raise its toast, which names the task and its time or its failure reason. Only tasks ctui already shows are matched.
 - A subagent's start and failure (`agent.spawn`, `StopFailure`): its type, description and error word. A `TaskStop` or `TodoWrite` result: the task's id, or the list.
 - An invoked skill or command: its name, its source, and the folder line its text opens with.
-- Each model step and `/effort`: the model and effort level, for the line under the prompt. A `/cd`: the new working directory.
+- Each model step and `/effort`: the model and effort level, for the line under the prompt. A step of the main conversation also gives its token counts and whether it ended normally, for the context section.
+- A compaction (`PostCompact`): only that it happened, for the context section. ctui does not read its summary.
+- A `/cd`: the new working directory.
 - A prompt you type: it reopens the sidebar when an earlier open waited for room.
 
 ## Troubleshooting
@@ -148,7 +151,7 @@ These hooks read their event and pass it on unchanged:
 
 Some parts of the design renders are Claude Code's own and stay as Claude Code draws them: the sidebar's frame and close button, the prompt box, the permission-mode pill, the main background, and the rows of tools other than Read, Edit, Write and Bash. See [the full list](https://github.com/a1exk-dev/claude-tui/blob/main/docs/configuration.md#known-differences-from-the-renders).
 
-**Managed Claude Code.** Where an organization manages Claude Code (managed settings, or a Team or Enterprise sign-in), Claude Code skips 7 of ctui's hooks. Then the skills section stays empty, Claude gets no task-list instruction, the turn footer drops its mode, MCP sources don't update after `/cd` or a finished call, and a failed agent shows no reason. `claude plugin validate` lists the skipped hooks.
+**Managed Claude Code.** Where an organization manages Claude Code (managed settings, or a Team or Enterprise sign-in), Claude Code skips 8 of ctui's hooks. Then the skills section stays empty, Claude gets no task-list instruction, the turn footer drops its mode, MCP sources don't update after `/cd` or a finished call, a failed agent shows no reason, and the context section keeps its old numbers after a compaction until the next reply. `claude plugin validate` lists the skipped hooks.
 
 ## Support
 

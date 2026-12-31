@@ -1,6 +1,6 @@
 import type { RenderNode } from 'claude-code'
 
-import type { SidebarPlugin } from '../plugin'
+import type { DrawnPlugin } from '../plugin'
 import { breakName, breakPath } from './break-text'
 
 // The Devicons glyphs leading the git rows (#132), from the person's Nerd Font.
@@ -12,7 +12,7 @@ const LINES = '\ue728' // dev-git_compare
 // The Sidebar header: path; in a repo a blank row, then branch, ahead/behind
 // and file-status counts, lines changed, each led by its glyph. The path and
 // the branch take up to 2 rows each.
-const plugin: SidebarPlugin = {
+const plugin: DrawnPlugin = {
   id: 'git',
   title: 'Git',
   slot: 'header',

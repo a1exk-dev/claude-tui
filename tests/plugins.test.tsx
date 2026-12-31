@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { drawSection } from '../hooks/section'
 import { colors } from '../plugins/colors'
 import { plugins } from '../plugins'
 import { clientsAsTrees } from './clients'
@@ -12,7 +13,12 @@ test('every Sidebar plugin view draws with empty data', async ($, on) => {
   on('ui.render', { component: 'Pane' }, async ($, e) => {
     const ui = clientsAsTrees($.ui.resolve(e))
     // 38: a header row's width at 42 columns.
-    const view = current?.view({}, ui, { enable: true }, 38, colors()) ?? []
+    const cfg = { enable: true }
+    const view = !current
+      ? []
+      : 'section' in current
+        ? drawSection(current.section({}, cfg), false, ui, 38, colors()).body
+        : current.view({}, ui, cfg, 38, colors())
     rows = view.length
     return <ui.Box flexDirection="column">{view}</ui.Box>
   })
