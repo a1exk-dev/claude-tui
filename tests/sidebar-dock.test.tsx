@@ -21,8 +21,8 @@ const paneProps = (placement: 'dock' | 'inline', bodyRows = 30, isFocused = fals
   view: {},
 })
 
-// Records the opens beneath the plugin; `panes` is what `$.ui.panes()` answers,
-// and an open `refused` columns wide is another mod's deny.
+// Records the opens beneath the plugin; `panes` is what `$.ui.panes()` lists, each
+// with the same `isPlaced` that an open answers, and an open `refused` columns wide is another mod's deny.
 // Also draws the SessionMode site beneath ctui's observing hook.
 function recordOpens(on: On, isPlaced = true, panes: string[] = [], refused?: number) {
   on('ui.render', { component: 'SessionMode' }, ($, e) => {
@@ -36,7 +36,7 @@ function recordOpens(on: On, isPlaced = true, panes: string[] = [], refused?: nu
     return { value: isPlaced ? { isPlaced: true } : { isPlaced: false, reason: 'below 144 columns' } }
   })
   on('ui.panes', () => ({
-    value: panes.map((id) => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })),
+    value: panes.map((id) => ({ id, title: id, isShown: isPlaced, isFocused: false, isPlaced })),
   }))
   return opens
 }
@@ -129,16 +129,25 @@ test('an open Sidebar is not opened again', async ($, on) => {
   expect(opens).toEqual([])
 })
 
-test('an open that waits is asked again from the person’s prompt', async ($, on) => {
-  const clock = mock.clock(on)
-  const opens = recordOpens(on, false)
-  on('prompt.submit', ($, e) => ({ text: e.text }))
-  await sessionMode($, { columns: 120, rows: 40, isFullscreen: true })
-  await clock.settle()
-  await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
-  await clock.settle()
-  expect(opens.map((open) => open.id)).toEqual(['sidebar', 'sidebar'])
-})
+// Claude Code can reload the module while the pane waits (2.1.358 does so at
+// start). It keeps the pane, and the new module finds it listed but not placed.
+const promptRows = [
+  { name: 'the person’s prompt opens a Sidebar that waits', isPlaced: false, panes: [], opened: 2 },
+  { name: 'the person’s prompt opens a Sidebar that waits since before a reload', isPlaced: false, panes: ['sidebar'], opened: 1 },
+  { name: 'the person’s prompt opens no Sidebar that is placed', isPlaced: true, panes: ['sidebar'], opened: 0 },
+]
+for (const { name, isPlaced, panes, opened } of promptRows) {
+  test(name, async ($, on) => {
+    const clock = mock.clock(on)
+    const opens = recordOpens(on, isPlaced, panes)
+    on('prompt.submit', ($, e) => ({ text: e.text }))
+    await sessionMode($, { columns: 120, rows: 40, isFullscreen: true })
+    await clock.settle()
+    await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+    await clock.settle()
+    expect(opens.map((open) => open.id)).toEqual(Array(opened).fill('sidebar'))
+  })
+}
 
 test('seated inline, the Sidebar draws nothing and closes', async ($, on) => {
   const clock = mock.clock(on)

@@ -270,9 +270,11 @@ CFG=$(node .claude/skills/live-checks/harness/harness.ts seed cost-cold-cache \
 S=$RUN/cost-cold-cache; mkdir -p $S; echo $CFG > $S/cfg
 node scripts/cost-fixture.ts "$CFG/projects/fixture"          # prints the expected month total
 for f in "$CFG"/projects/fixture/*; do dd if="$f" iflag=nocache count=0; done   # no root
-printf 'watch 10 cost\ngrep $ of\nquit\n' > $S/steps
+printf 'watch 10 $ of\ngrep $ of\nquit\n' > $S/steps
 node .claude/skills/live-checks/harness/harness.ts once $CFG 150 45 $S/steps
 ```
+
+Watch for `$ of`, not `cost`. The path of the config dir contains `cost`, and Claude Code can show that path before the row arrives.
 
 The fixture is 800 transcripts and 381 MiB, so keep ~400 MB free and run `teardown` as soon as the rows are read.
 
