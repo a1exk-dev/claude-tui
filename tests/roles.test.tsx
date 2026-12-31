@@ -23,6 +23,7 @@ const DATA: SidebarData = {
     rateLimits: [{ kind: 'five_hour', percentUsed: 34, resetsAt: new Date(NOW + 3_600_000).toISOString() }],
     cost: { usd: 0.21 },
   },
+  context: { state: 'current', cache: 62_000, input: 15_600, reply: 4400 },
   now: NOW,
   mcp: [
     { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 22 },
@@ -117,9 +118,9 @@ test('every run of text draws in a theme key; fold arrows draw muted', async ($,
   expect(colorOf(all, '▼')).toEqual(Array(6).fill('inactive'))
 })
 
-test('main text draws with the text key: path, branch, titles, labels, percents, versions', async ($, on) => {
+test('main text draws with the text key: path, branch, titles, labels, counts, versions', async ($, on) => {
   const { runs: all } = await draw($, on)
-  for (const text of ['~/Projects/claude-tui', 'Context:', 'MCP:', 'playwright', '9%', '34%', '2.1.292', '1.0.1, Tokyo Night']) {
+  for (const text of ['~/Projects/claude-tui', 'Context:', 'MCP:', 'playwright', '4.4k', '2.1.292', '1.0.1, Tokyo Night']) {
     expect(colorOf(all, text), text).toEqual(['text'])
   }
   expect(colorOf(all, 'Run the tests')).toEqual(['text'])
@@ -145,11 +146,11 @@ test('the git header: glyphs muted, counts in their roles, lines changed muted',
   ])
 })
 
-test('bars: the empty part faint ─, the percent main; waiting todo 󰄰 faint with muted text, the sweeps warning', async ($, on) => {
+test('bars: the empty part faint ░, a percent in its level; waiting todo 󰄰 faint with muted text, the sweeps warning', async ($, on) => {
   const { runs: all } = await draw($, on)
-  // Shorter than a rule between sections, which spans the body.
-  const empty = all.filter((run) => /^─+$/.test(run.text) && run.text.length < 38)
+  const empty = all.filter((run) => /^░+$/.test(run.text))
   expect(empty.map((run) => run.color)).toEqual(['subtle', 'subtle'])
+  expect(['41%', '34%'].map((text) => colorOf(all, text))).toEqual([['success'], ['success']])
   expect(colorOf(all, '󰄰')).toEqual(['subtle'])
   expect(colorOf(all, 'Open the PR')).toEqual(['inactive'])
   // Two sweeps on one screen: the Todo item in progress and the running

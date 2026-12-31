@@ -4,12 +4,14 @@ import { plugins, sections } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, placeholdersIn, withClients } from '../plugins/clients'
 import { colors } from '../plugins/colors'
 import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
-import type { GitSnapshot, McpRow, Menu, SkillRow, Task, Todo, TodoItem, Turn, Usage } from '../types'
+import type { ContextFill, GitSnapshot, McpRow, Menu, SkillRow, Task, Todo, TodoItem, Turn, Usage } from '../types'
 import { build } from './build'
 import { type Config, isMonthly, readConfig } from './config'
+import { fillAfter, fillOf } from './context'
 import { belowFloor, floorToast } from './floor'
 import { fitsPromptLine, formatReset, modelEffort, promptLabel, savedEffort } from './format'
 import { isWorktreeFile, parseGit, tildify } from './git'
+import { keep, type KeptValue } from './kept'
 import { type McpSources, mcpRows, segmentOf, serverName, serverOfTool, withBusy } from './mcp'
 import {
   type Cached,
@@ -57,6 +59,7 @@ const SCROLL = { plugin: 'ctui', key: 'scroll' } as const
 const GIT = { plugin: 'ctui', key: 'git' } as const
 const VERSIONS = { plugin: 'ctui', key: 'versions' } as const
 const USAGE = { plugin: 'ctui', key: 'usage' } as const
+const CONTEXT = { plugin: 'ctui', key: 'context' } as const
 const NOW = { plugin: 'ctui', key: 'now' } as const
 const MONTH = { plugin: 'ctui', key: 'month' } as const
 const MCP = { plugin: 'ctui', key: 'mcp' } as const
@@ -119,6 +122,7 @@ let waiting = false // open but not placed: open again on the person's prompt
 let requested: number | undefined // the columns last asked for
 let maxScroll = 0 // the sections window's last offset, as last drawn
 let monthRunning = false
+let contextAsked: string | undefined // the session whose last reply's counts were asked for
 let lastScan = -Infinity // when the month total last scanned
 let mcpRunning = false
 let mcpTimeout: number | undefined // MCP_TIMEOUT, read once
@@ -243,6 +247,28 @@ async function loadUsage($: EngineInterface) {
 async function refillUsage($: EngineInterface) {
   const { value } = await $.state.get(USAGE)
   if (!value) await loadUsage($)
+}
+
+function contextKey($: EngineInterface): KeptValue<ContextFill> {
+  return {
+    session: () => $.session.id(),
+    later: (run) => $.clock.after(0, run),
+    read: () => $.state.get(CONTEXT),
+    write: (value, ifVersion) => $.state.set(CONTEXT, value, { ifVersion, lasts: 'transcript' }),
+  }
+}
+
+// With no kept value, asks Claude Code one time for the last reply's counts: a
+// session from before ctui kept them, or a rewind to before the first one.
+async function refillContext($: EngineInterface) {
+  const [{ value }, session] = await Promise.all([$.state.get(CONTEXT), $.session.id()])
+  if (value) contextAsked = undefined
+  if (value || contextAsked === session) return
+  contextAsked = session
+  // `summary` makes no request, `full` calls the token-count API.
+  const { context } = await $.session.usage({ breakdown: 'summary' })
+  const last = context.breakdown?.apiUsage
+  if (last) await keep(contextKey($), session, (held) => held ?? fillOf(last))
 }
 
 // The usage says whether the cost row shows: the month follows it.
@@ -1003,6 +1029,7 @@ async function load($: EngineInterface) {
   if (needs.has('mcp')) void readMcpFiles($).catch(() => undefined)
   if (needs.has('versions')) void loadVersions($, config.theme).catch(() => undefined)
   if (needs.has('usage')) void loadUsageAndMonth($, needs.has('now'), needs.has('monthCost'), config.limits.cost).catch(() => undefined)
+  if (needs.has('context')) void refillContext($).catch(() => undefined)
   if (inherit) void refreshGlass($).catch(() => undefined)
   $.ui.invalidate('ui.render')
 }
@@ -1067,6 +1094,7 @@ export const register: Register = (on, given) => {
       void refreshModel($).catch(() => undefined)
       if (ticks % 5 === 0 && needs.has('git')) void refreshGit($).catch(() => undefined)
       if (needs.has('usage')) void refillUsageAndMonth($, needs.has('monthCost'), config.limits.cost).catch(() => undefined)
+      if (needs.has('context')) void refillContext($).catch(() => undefined)
       if (needs.has('versions')) void refillVersions($, config.theme).catch(() => undefined)
       if (needs.has('mcp')) void refreshMcp($).catch(() => undefined)
       if (needs.has('todo')) void refreshTodo($).catch(() => undefined)
@@ -1411,12 +1439,13 @@ export const register: Register = (on, given) => {
         $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
       }
     }
-    const [folded, expanded, scroll, git, usage, month, now, mcp, todo, skills, versions, tasks, glass, rowBackground] = await Promise.all([
+    const [folded, expanded, scroll, git, usage, context, month, now, mcp, todo, skills, versions, tasks, glass, rowBackground] = await Promise.all([
       $.state.get(FOLDED),
       $.state.get(EXPANDED),
       $.state.get(SCROLL),
       $.state.get(GIT),
       $.state.get(USAGE),
+      $.state.get(CONTEXT),
       $.state.get(MONTH),
       $.state.get(NOW),
       $.state.get(MCP),
@@ -1440,6 +1469,7 @@ export const register: Register = (on, given) => {
       data: {
         git: git.value,
         usage: usage.value,
+        context: context.value,
         monthCost: month.value?.usd,
         now: now.value,
         mcp: mcp.value,
@@ -1536,7 +1566,21 @@ export const register: Register = (on, given) => {
       // A numeric budget has no level to show: the label keeps the last.
       if (typeof e.effort !== 'number') await setEffort($, e.effort ?? null)
     }
-    return yield* next(e)
+    // Refused, the step's counts are lost, and Context keeps the last ones.
+    const session = await $.session.id().catch(() => undefined)
+    const step = yield* next(e)
+    // Also with Context off, so that it is correct when the person turns it on.
+    if (e.agentId === undefined) void keep(contextKey($), session, (held) => fillAfter(held, step)).catch(() => undefined)
+    return step
+  })
+
+  // Not `session.compact`: "Summarize from here" in /rewind raises only this event.
+  on('classic.PostCompact', async ($, e, next) => {
+    if (e.agent_id === undefined) {
+      const session = await $.session.id().catch(() => undefined)
+      void keep(contextKey($), session, (): ContextFill => ({ state: 'compacted' })).catch(() => undefined)
+    }
+    return next(e)
   })
 
   on('command.run', { command: 'effort' }, async ($, e, next) => {

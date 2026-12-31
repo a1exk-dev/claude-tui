@@ -1,4 +1,5 @@
-// ctui's $.state contract. It survives a reload; /clear and /resume empty it.
+// ctui's $.state contract. It survives a reload; /clear and /resume empty
+// it, and a value kept with the conversation comes back on /resume.
 
 // The git header's rows from a repo; `ahead` and `behind` only with an upstream.
 export type GitRepo = {
@@ -28,6 +29,13 @@ export type Usage = {
   rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[] // empty off a subscription
   cost?: { usd: number }
 }
+
+// What fills the context window, in tokens, from the main conversation's last
+// reply: read from the cache, new input with the cache writes, and the reply.
+// `old`: a later reply gave no counts. `compacted`: no reply since a compaction.
+export type ContextFill =
+  | { state: 'current' | 'old'; cache: number; input: number; reply: number }
+  | { state: 'compacted' }
 
 // One MCP server row: `tools` with `ok`, `since` (when it started) with `connecting`.
 export type McpRow = {
@@ -97,6 +105,7 @@ declare module 'claude-code' {
       now?: number // written by the tick while a timer shows
       git?: GitSnapshot
       usage?: Usage
+      context?: ContextFill // kept with the conversation (`hooks/kept.ts`); unset before the first reply
       month?: { month: string; session: string; usd: number } // the ended sessions' cost in the local month `2026-10`, the current session left out
       mcp: McpRow[] // A–Z, off rows last
       mcpObserved: Record<string, string> // tool segment → the source a run of its tool reported

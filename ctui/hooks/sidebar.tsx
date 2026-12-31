@@ -1,8 +1,10 @@
-import type { JsonValue, RenderElement, RenderNode } from 'claude-code'
+import type { RenderElement, RenderNode } from 'claude-code'
 
 import type { Colors } from '../plugins/colors'
-import type { SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
+import type { DrawnPlugin, SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
+import { drawView } from './adapter'
 import type { Config } from './config'
+import { type DrawnSection, drawSection, wrapped } from './section'
 
 export const CAP = 4
 // Space under an expanded section's title, and after an expanded section
@@ -81,8 +83,8 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   const line = (node: RenderNode, indent = 0): Stop<RenderElement> => ({ nodes: [row(node, indent)], height: 1 })
   // An empty Box: the root's paint covers it.
   const spacer = (height: number) => <Box height={height} flexShrink={0} />
-  const rowsOf = (slot: SidebarPlugin['slot'], columns: number) =>
-    plugins.filter((p) => p.slot === slot).flatMap((p) => p.view(data, ui, config[p.id], columns, c))
+  const rowsOf = (slot: 'header' | 'footer', columns: number) =>
+    plugins.filter((p): p is DrawnPlugin => p.slot === slot).flatMap((p) => p.view(data, ui, config[p.id], columns, c))
 
   // A rule across the body: `─` between two sections, `═` under the header.
   const ruleOf = (glyph: string) => (
@@ -100,17 +102,19 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   for (const plugin of plugins.filter((p) => p.slot === 'section')) {
     const cfg = config[plugin.id]
     const folded = input.folded[plugin.id] ?? false
-    // The views draw here, so a section that throws stops only itself.
-    let right: ReturnType<NonNullable<SidebarPlugin['summary']>> | null = null
-    let body: readonly RenderNode[] = []
+    // The sections draw here, so a section that throws stops only itself.
+    let drawn: DrawnSection
     let failure: string | undefined
     try {
-      right = (folded ? plugin.summary : plugin.count)?.(data, ui, cfg, width, c) ?? null
-      if (!folded) body = plugin.view(data, ui, cfg, width - 2, c)
+      drawn =
+        'section' in plugin
+          ? drawSection(plugin.section(data, cfg), folded, ui, width - 2, c)
+          : drawView(plugin, folded, data, ui, cfg, width, c)
     } catch (error) {
       failure = `Error: ${error instanceof Error ? error.message : String(error)}`
-      right = folded ? 'Error' : null
+      drawn = { right: folded ? 'Error' : null, body: [] }
     }
+    const { right, body } = drawn
     // The title and the count or summary are one Client, under the same key
     // in both focus modes; a click anywhere on it folds the section. Its
     // `width` leaves the arrow's cell: `flexGrow` alone laid the region out a
@@ -121,8 +125,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
         {control({ kind: 'fold', id: plugin.id }, folded ? FOLDED : EXPANDED)}
         {ui.foldRow(key, width - 1, {
           title: plugin.title,
-          // A plugin's tree or tally crosses to the surface module as plain data.
-          right: right as JsonValue,
+          right,
           main: c.main,
           muted: c.muted,
           background: input.rowBackground,
@@ -158,8 +161,8 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
       continue
     }
     const expanded = input.expanded[plugin.id] ?? false
-    const cap = plugin.cap ?? CAP
-    const capped = plugin.list && body.length > cap
+    const cap = ('cap' in plugin && plugin.cap) || CAP
+    const capped = 'list' in plugin && body.length > cap
     sections.push(...(capped && !expanded ? body.slice(0, cap) : body).map((node) => line(node, 2)))
     if (capped) {
       const label = expanded ? '▾ show less' : `▸ ${body.length - cap} more`
@@ -238,11 +241,6 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
   )
   return { tree, maxScroll }
 }
-
-// `text` on one line, broken into rows of `width` between words, or inside a
-// word longer than a row.
-const wrapped = (text: string, width: number): string[] =>
-  text.replace(/\s+/g, ' ').trim().match(new RegExp(`\\S.{0,${width - 1}}(?=\\s|$)|\\S{1,${width}}`, 'gu')) ?? []
 
 // A scroll stop of the sections window: its nodes, one for each row or spacer,
 // and their height in rows.
