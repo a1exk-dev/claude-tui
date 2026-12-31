@@ -34,6 +34,13 @@ export const SKILL_ICONS = {
   other: { glyph: '\u{f1a27}', role: 'muted' },
 } as const satisfies Record<string, Mark>
 
+// The icons of the groups in Agents & shells, by the kind of their work.
+export const WORK_ICONS = {
+  agent: { glyph: '\u{f06a9}', role: 'muted' },
+  shell: { glyph: '\u{f018d}', role: 'muted' },
+  workflow: { glyph: '\u{f04aa}', role: 'muted' },
+} as const satisfies Record<string, Mark>
+
 // The working row's sweep, nf-md-circle_slice_1 to 8 (a circle filling up),
 // one frame every `ms`, and the `still` mark that replaces it with the
 // reduced-motion setting: part-filled, the shape no other state uses, so it

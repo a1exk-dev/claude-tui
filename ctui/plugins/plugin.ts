@@ -6,6 +6,7 @@ import type { PressProps } from '../hooks/press'
 import type { RowProps } from '../hooks/row'
 import type { McpList } from '../hooks/mcp'
 import type { SkillList } from '../hooks/skills'
+import type { EndedWork } from '../hooks/work'
 import type { ContextFill, GitSnapshot, Speed, SpeedStep, Task, Todo, Usage, Versions } from '../types'
 import type { Colors } from './colors'
 import type { CtuiSection } from './section'
@@ -26,7 +27,8 @@ export type SidebarData = {
   todo?: Todo
   mainTurn?: boolean // the main turn runs
   skills?: SkillList
-  tasks?: Record<string, Task>
+  tasks?: Record<string, Task> // what runs, and what ended since the last change of the session
+  ended?: readonly EndedWork[] // the newest end first
   versions?: Versions
 }
 
