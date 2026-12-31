@@ -61,7 +61,11 @@ const paneOf = ($: Engine, requestId: 'sidebar' | 'ctui') =>
 type Pane = Awaited<ReturnType<typeof paneOf>>
 
 const isFolded = async (pane: Pane, id: string) => (await pane.find({ in: `fold-${id}` }))?.text === '▶\uFE0E'
-const click = (pane: Pane, id: string) => pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: `fold-${id}` })
+// The kit draws again on a write of `$.state`, not on `$.ui.invalidate`.
+const click = async (pane: Pane, id: string) => {
+  await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: `fold-${id}` })
+  await pane.redraw()
+}
 const titleColor = async (pane: Pane) => (await pane.find({ type: 'Text', text: /Context:$/, in: 'foldrow-context' }))?.props.color
 
 test('a fold is saved for every session, beside the folds of the other sections', async ($, on) => {
@@ -186,6 +190,39 @@ const contested = (times: number): World => {
   }
   return world
 }
+
+test('a fold that another session saves shows also after a click here', async ($, on) => {
+  const clock = mock.clock(on)
+  const world: World = { entries: {} }
+  host(on, world)
+  await start($)
+  const pane = await paneOf($, 'sidebar')
+  await click(pane, 'mcp')
+  expect(await isFolded(pane, 'mcp')).toBe(true)
+  world.entries.folded = { mcp: false }
+  await clock.advance(1000)
+  await pane.redraw()
+  expect(await isFolded(pane, 'mcp')).toBe(false)
+})
+
+test('a fold that ctui could not save stays, until a later click is saved', async ($, on) => {
+  const clock = mock.clock(on)
+  const world: World = { entries: {}, deny: 'refused by acme' }
+  host(on, world)
+  await start($)
+  const pane = await paneOf($, 'sidebar')
+  await click(pane, 'mcp')
+  await clock.advance(2000)
+  await pane.redraw()
+  expect(await isFolded(pane, 'mcp')).toBe(true)
+  delete world.deny
+  await click(pane, 'mcp')
+  expect(world.entries.folded).toEqual({ mcp: false })
+  world.entries.folded = { mcp: true }
+  await clock.advance(1000)
+  await pane.redraw()
+  expect(await isFolded(pane, 'mcp')).toBe(true)
+})
 
 test('a save repeats over another session’s write', async ($, on) => {
   const clock = mock.clock(on)

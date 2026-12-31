@@ -151,7 +151,7 @@ export type Turn = { durationMs: number; mode: string; model: string }
 declare module 'claude-code' {
   interface PluginState {
     ctui: {
-      folded: Record<string, boolean> // the person's clicks in this session, per section; unset reads its start state
+      folded: Record<string, boolean> // the person's clicks in this session, per section with the start state `folded` or `expanded`
       open: Record<string, readonly string[]> // per section, the lists and rows a click opened (`hooks/list.tsx`)
       scroll: number // Sidebar section offset, in rows
       now?: number // written by the tick while a timer shows

@@ -201,6 +201,7 @@ let themes: readonly string[] | undefined // the `theme` setting's options, read
 let hint = '' // PromptHint's text, as the engine last drew it
 let dockColumns = 0 // the docked Sidebar's columns, its rule included; 0 while it isn't docked
 let savedFolds: Saved = {} // the fold state all sessions share, as last read or saved
+let unsaved: Record<string, boolean> = {} // the clicks on sections with the start state `last` that the store does not hold
 let clicks: Record<string, boolean> = {} // `$.state`'s `folded`, which `/clear` and `/resume` empty
 let savedLevel: { model: string; level: unknown } | undefined // modelSettings[model].effortLevel at the last poll
 let effortCarry: string | null | undefined // the session's effort across /clear and /resume
@@ -945,10 +946,12 @@ function foldsKey($: EngineInterface): StoreKey {
   }
 }
 
-// Whether a section is folded: the person's click in this session, else its start state.
+// Whether a section is folded. From the start state `last`, the fold that all
+// sessions share, else the person's click until Claude Code stops.
 function isFolded(id: string, clicked: Record<string, boolean> = {}) {
   const { startState } = sectionConfig(config, id)
-  return clicked[id] ?? clicks[id] ?? (startState === 'last' ? savedFolds[id] === true : startState === 'folded')
+  if (startState === 'last') return unsaved[id] ?? savedFolds[id] === true
+  return clicked[id] ?? clicks[id] ?? startState === 'folded'
 }
 
 // Folds or unfolds a section, which closes what is open in it, or opens or
@@ -961,19 +964,39 @@ async function toggle($: EngineInterface, control: Control) {
     if (open[id]?.length) await $.state.set(OPEN, closeItems(open, id))
     const { value = {} } = await $.state.get(FOLDED)
     const folded = !isFolded(id, value)
+    if (sectionConfig(config, id).startState === 'last') return saveFold($, id, folded)
     clicks = { ...clicks, ...value, [id]: folded }
     await $.state.set(FOLDED, clicks)
-    if (sectionConfig(config, id).startState !== 'last') return
-    savedFolds = { ...savedFolds, [id]: folded }
-    const result = await inTurn(() => saveEntry(foldsKey($), id, folded))
-    if ('failure' in result) showToast($, { notice: `Can't save the fold of ${id}: ${result.failure}` })
   } else {
     await $.state.set(OPEN, toggleItem(open, id, control.item))
   }
 }
 
+// Saves a fold for every session. The click shows at once, and stays while the
+// store does not take it.
+async function saveFold($: EngineInterface, id: string, folded: boolean) {
+  unsaved = { ...unsaved, [id]: folded }
+  $.ui.invalidate('ui.render')
+  const result = await inTurn(async () => {
+    const result = await saveEntry(foldsKey($), id, folded)
+    if ('saved' in result) {
+      savedFolds = result.saved
+      // A later click still waits for its own save.
+      if (unsaved[id] === folded) dropUnsaved(id)
+    }
+    return result
+  })
+  if ('failure' in result) showToast($, { notice: `Can't save the fold of ${id}: ${result.failure}` })
+}
+
+function dropUnsaved(id: string) {
+  const { [id]: _, ...rest } = unsaved
+  unsaved = rest
+}
+
 // Drops a section's click, so it shows its start state.
 async function dropClick($: EngineInterface, id: string) {
+  dropUnsaved(id)
   const { [id]: _, ...rest } = { ...clicks, ...(await $.state.get(FOLDED)).value }
   clicks = rest
   await $.state.set(FOLDED, rest)
