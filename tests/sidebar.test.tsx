@@ -100,7 +100,7 @@ async function draw(
       config: readConfig({}),
       colors: colors(),
       folded: {},
-      expanded: {},
+      open: {},
       scroll: 0,
       focused: false,
       rowBackground: 'userMessageBackgroundHover',
@@ -246,7 +246,7 @@ test('under a selected Theme the root paint covers the spacers', async ($, on) =
 
 test('a long list caps at 4 rows', async ($, on) => {
   const capped = await draw($, on, { plugins: [list('mcp', 6)] })
-  expect(layout(capped.tree)).toEqual(['▼ mcp:6', B, 'mcp 1', 'mcp 2', 'mcp 3', 'mcp 4', '▸ 2 more', B, '', GEAR])
+  expect(layout(capped.tree)).toEqual(['▼ mcp:6', B, 'mcp 1', 'mcp 2', 'mcp 3', 'mcp 4', '↓ more', B, '', GEAR])
 })
 
 // 9 Todo tasks and 5 MCP servers, both expanded.
@@ -261,22 +261,22 @@ test('Todo caps at its own 8 rows; another list section keeps 4', async ($, on) 
   const sizes = layout((await draw($, on, { plugins: capsPlugins, data: CAPS, bodyRows: 60 })).tree)
   const tasks = tasksOf(sizes)
   expect(tasks).toEqual(Array.from({ length: 8 }, (_, i) => `󰄰  task ${i}`))
-  expect(sizes[sizes.indexOf(tasks[7]!) + 1]).toBe('▸ 1 more')
+  expect(sizes[sizes.indexOf(tasks[7]!) + 1]).toBe('↓ more')
   const servers = sizes.filter((size) => typeof size === 'string' && size.startsWith('󰗡  server'))
   expect(servers).toHaveLength(4)
-  expect(sizes[sizes.indexOf(servers[3]!) + 1]).toBe('▸ 1 more')
+  expect(sizes[sizes.indexOf(servers[3]!) + 1]).toBe('↓ more')
 })
 
-test('an expanded Todo shows every task and show less', async ($, on) => {
-  const sizes = layout((await draw($, on, { plugins: capsPlugins, data: CAPS, bodyRows: 60, expanded: { todo: true } })).tree)
+test('an expanded Todo shows every task and ↑ less', async ($, on) => {
+  const sizes = layout((await draw($, on, { plugins: capsPlugins, data: CAPS, bodyRows: 60, open: { todo: ['more:0'] } })).tree)
   const tasks = tasksOf(sizes)
   expect(tasks).toHaveLength(9)
-  expect(sizes[sizes.indexOf(tasks[8]!) + 1]).toBe('▾ show less')
+  expect(sizes[sizes.indexOf(tasks[8]!) + 1]).toBe('↑ less')
 })
 
-test('an expanded list shows every row and show less', async ($, on) => {
-  const open = await draw($, on, { plugins: [list('mcp', 6)], expanded: { mcp: true } })
-  expect(rows(open.tree).map((row) => row.text).slice(-5)).toEqual(['mcp 6', '▾ show less', '', '', GEAR])
+test('an expanded list shows every row and ↑ less', async ($, on) => {
+  const open = await draw($, on, { plugins: [list('mcp', 6)], open: { mcp: ['more:0'] } })
+  expect(rows(open.tree).map((row) => row.text).slice(-5)).toEqual(['mcp 6', '↑ less', '', '', GEAR])
 })
 
 test('a list of 4 has no toggle', async ($, on) => {

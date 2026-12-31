@@ -48,8 +48,19 @@ export type McpRow = {
   since?: number
 }
 
-// One invoked skill: its name as `/skills` lists it (`kit:review`) and its source.
-export type SkillRow = { name: string; source: string }
+// Which icon a skill's source has; `other` is a source that ctui does not name.
+export type SkillKind = 'user' | 'project' | 'built-in' | 'mcp' | 'plugin' | 'synced' | 'other'
+
+// A skill that the session loaded: its name as `/skills` lists it
+// (`kit:review`), its source and that source as a text.
+export type SkillUse = {
+  name: string
+  kind: SkillKind
+  source: string // `user`, a plugin's or an MCP server's name, …
+  state: 'used' | 'failed' // failed: no load was good
+  at: number // $.clock.now() of the first load; 0 when read from the messages
+  agent?: string // the agent type of the first subagent, while only subagents loaded it
+}
 
 // One todo row: a Task tool task (`id` set) or a `TodoWrite` todo.
 export type TodoItem = {
@@ -102,7 +113,7 @@ declare module 'claude-code' {
   interface PluginState {
     ctui: {
       folded: Record<string, boolean> // the person's clicks in this session, per section; unset reads its start state
-      expanded: Record<string, boolean> // list caps
+      open: Record<string, readonly string[]> // per section, the lists and rows a click opened (`hooks/list.tsx`)
       scroll: number // Sidebar section offset, in rows
       now?: number // written by the tick while a timer shows
       git?: GitSnapshot
@@ -112,7 +123,7 @@ declare module 'claude-code' {
       mcp: McpRow[] // A–Z, off rows last
       mcpObserved: Record<string, string> // tool segment → the source a run of its tool reported
       todo?: Todo
-      skills?: SkillRow[] // every skill the chat invoked, first use first; unset until loaded
+      usedSkills?: SkillUse[] // first load first, kept with the conversation; unset until read. 1.0.5 kept another shape as `skills`
       activeForms: Record<string, string> // Task id → activeForm, from TaskCreate/TaskUpdate inputs
       todoEnvSet?: boolean // ctui set CLAUDE_CODE_ENABLE_TODO_TOOLS
       versions?: Versions

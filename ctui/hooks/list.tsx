@@ -1,0 +1,140 @@
+import type { RenderNode } from 'claude-code'
+
+import type { Colors, Role } from '../plugins/colors'
+import { MARKS, type Mark, SWEEP, SWEEP_ROLE } from '../plugins/marks'
+import type { SidebarUi } from '../plugins/plugin'
+import type { CtuiMark, CtuiRow, CtuiRowLimit, CtuiText } from '../plugins/section'
+import { ROW_LIMIT } from './config'
+import { wrapped } from './format'
+import type { RowProps, TextRun } from './row'
+
+// The lists of a section: Long lists, Closed lists, and rows that a click opens.
+//
+// An item is what a click opens or closes in a section: `more:<list>` is the
+// rest of a Long list, `closed:<list>` a Closed list, and `text:<row>` the text
+// of a row. `$.state` holds the open items of each section.
+
+export type OpenItems = Record<string, readonly string[]>
+
+// The open items after a click on `item`. One text is open in a section at a time.
+export function toggleItem(open: OpenItems, section: string, item: string): OpenItems {
+  const items = open[section] ?? []
+  const isText = (held: string) => held.startsWith('text:')
+  const rest = items.filter((held) => held !== item && !(isText(held) && isText(item)))
+  return { ...open, [section]: items.includes(item) ? rest : [...rest, item] }
+}
+
+// The open items after a fold of `section`, which closes them all.
+export function closeItems(open: OpenItems, section: string): OpenItems {
+  const { [section]: _, ...rest } = open
+  return rest
+}
+
+// The key of a row's `Client`, whose click arrives with it at `ui.message`. The
+// id of a section holds no `/`.
+export const itemKey = (section: string, item: string) => `row-${section}/${item}`
+export function itemOfKey(key: string): { section: string; item: string } | undefined {
+  const [, section, item] = /^row-([^/]+)\/(.+)$/s.exec(key) ?? []
+  return section !== undefined && item !== undefined ? { section, item } : undefined
+}
+
+// One row of a section's body. `item` is there when the row has a click.
+export type BodyRow = { node: RenderNode; item?: string }
+
+// What a section's rows draw with. `width` is a body row's width in cells.
+export type SectionDraw = {
+  ui: SidebarUi
+  section: string
+  width: number
+  colors: Colors
+  rowBackground: string
+  open: readonly string[]
+}
+
+// The columns that a mark and its gap take: a text below a row starts under its name.
+const MARK_COLUMNS = 3
+
+const NAMED: Record<Exclude<CtuiMark, 'in-progress' | object>, Mark> = {
+  done: MARKS.checkbox_marked_circle,
+  waiting: MARKS.checkbox_blank_circle_outline,
+  failed: MARKS.close_circle,
+  off: MARKS.minus_circle_outline,
+  'in-progress-still': { glyph: SWEEP.still, role: SWEEP_ROLE },
+}
+
+// A mark as the surface modules draw it.
+export function markOf(mark: CtuiMark, c: Colors): NonNullable<RowProps['mark']> {
+  if (mark === 'in-progress') return { ...SWEEP, color: c[SWEEP_ROLE] }
+  if (typeof mark === 'object') return { glyph: mark.glyph, color: c[mark.color] }
+  const { glyph, role } = NAMED[mark]
+  return { glyph, color: c[role] }
+}
+
+// A text in its color, `role` when it names none. A line break shows as a space.
+export const runOf = (value: CtuiText, role: Role, c: Colors): TextRun => {
+  const { text, color } = typeof value === 'string' ? { text: value, color: role } : value
+  return { text: text.replace(/\s*\n\s*/g, ' '), color: c[color] }
+}
+
+const runsOf = (value: CtuiText | readonly CtuiText[] | undefined, role: Role, c: Colors): TextRun[] =>
+  (value === undefined ? [] : Array.isArray(value) ? (value as CtuiText[]) : [value as CtuiText])
+    .map((text) => runOf(text, role, c))
+    .filter(({ text }) => text !== '')
+
+// A row that a click opens or closes.
+const clickRow = ({ ui, section, width, rowBackground }: SectionDraw, item: string, props: Omit<RowProps, 'background'>): BodyRow => ({
+  item,
+  node: ui.row(itemKey(section, item), width, { ...props, background: rowBackground }),
+})
+
+// `entries` with a last row that opens and closes the rest when there are more
+// than `limit`. An entry is one item of the list with the rows below it.
+export function longList(draw: SectionDraw, list: string, entries: readonly (readonly BodyRow[])[], limit: CtuiRowLimit = ROW_LIMIT): BodyRow[] {
+  if (limit === 'all' || entries.length <= limit) return entries.flat()
+  const item = `more:${list}`
+  const isOpen = draw.open.includes(item)
+  const text = { text: isOpen ? '↑ less' : '↓ more', color: draw.colors.muted }
+  return [...(isOpen ? entries : entries.slice(0, limit)).flat(), clickRow(draw, item, { name: [], detail: [text] })]
+}
+
+// A blank row, then a row with `text` and a sign, whose click shows `entries`.
+export function closedList(
+  draw: SectionDraw,
+  list: string,
+  text: CtuiText | readonly CtuiText[],
+  entries: readonly (readonly BodyRow[])[],
+  limit?: CtuiRowLimit,
+): BodyRow[] {
+  if (!entries.length) return []
+  const item = `closed:${list}`
+  const isOpen = draw.open.includes(item)
+  const sign = { text: isOpen ? '−' : '+', color: draw.colors.muted }
+  return [
+    { node: '' },
+    clickRow(draw, item, { name: runsOf(text, 'muted', draw.colors), detail: [sign] }),
+    ...(isOpen ? longList(draw, list, entries, limit) : []),
+  ]
+}
+
+// The entry of one row of a list: the row, and its text while that is open.
+export function entryOf(draw: SectionDraw, list: string, row: CtuiRow): BodyRow[] {
+  const { ui, section, width, colors: c } = draw
+  const props = {
+    ...(row.mark && { mark: markOf(row.mark, c) }),
+    name: runsOf(row.name, 'main', c),
+    detail: runsOf(row.detail, 'muted', c),
+  }
+  if (!row.text) return [{ node: ui.row(itemKey(section, `at:${list}/${row.id}`), width, props) }]
+  const item = `text:${row.id}`
+  const lines = draw.open.includes(item) ? wrapped(row.text, width - MARK_COLUMNS) : []
+  return [
+    clickRow(draw, item, props),
+    ...lines.map((line) => ({
+      node: (
+        <ui.Box paddingLeft={MARK_COLUMNS}>
+          <ui.Text color={c.muted}>{line}</ui.Text>
+        </ui.Box>
+      ),
+    })),
+  ]
+}

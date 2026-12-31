@@ -4,8 +4,8 @@ import type { ClientModule } from 'claude-code'
 // background of that row below the pointer.
 export type PressProps = { label: string; color: string; hover: string; row?: { scope: string; background: string } }
 
-// A Sidebar control in a role color: a fold arrow (`▼` / `▶`), `▸ N more` or
-// `▾ show less`. A Button takes no color, so this surface module draws the
+// A sign in a role color: a section's fold arrow (`▼` / `▶`), or the menu's
+// `esc`. A Button takes no color, so this surface module draws the
 // label and posts a left click to the hooks module, which answers it at
 // `ui.message`. The pointer over it draws it in `hover`, as a dim Button
 // lights up. A fold arrow also takes `hover` and the row's background while the

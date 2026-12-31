@@ -9,7 +9,7 @@ import context from '../plugins/context'
 import limits from '../plugins/limits'
 import type { DataPlugin, SidebarData } from '../plugins/plugin'
 import type { ContextFill, Usage } from '../types'
-import { clientsAsTrees, titleRow } from './clients'
+import { clientsAsTrees, drawOf, titleRow } from './clients'
 
 // The `context` and `limits` Sidebar plugins: unit views with sample usage,
 // and a scenario where `session.measure` moves the Sidebar's rows.
@@ -48,11 +48,11 @@ async function draw(
 ) {
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     const ui = clientsAsTrees($.ui.resolve(e))
-    const { right, body } = drawSection(plugin.section(data, cfg), folded, ui, width, colors())
+    const { right, body } = drawSection(plugin.section(data, cfg), folded, drawOf(ui, width))
     return (
       <ui.Box flexDirection="column">
         {titleRow(ui, right)}
-        {body}
+        {body.map(({ node }) => node)}
       </ui.Box>
     )
   })

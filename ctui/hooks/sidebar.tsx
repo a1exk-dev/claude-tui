@@ -4,9 +4,10 @@ import type { Colors } from '../plugins/colors'
 import type { DrawnPlugin, SidebarData, SidebarId, SidebarPlugin, SidebarUi } from '../plugins/plugin'
 import { drawView } from './adapter'
 import type { Config } from './config'
-import { type DrawnSection, drawSection, wrapped } from './section'
+import { wrapped } from './format'
+import { type BodyRow, itemOfKey, type OpenItems, type SectionDraw } from './list'
+import { type DrawnSection, drawSection } from './section'
 
-export const CAP = 4
 // Space under an expanded section's title, and after an expanded section
 // before the rule, in whole rows: Claude Code cuts layout down to whole
 // cells (#120).
@@ -15,6 +16,8 @@ const GAP = 1
 // presentation, so no font draws `▶` as an emoji.
 const EXPANDED = '▼'
 const FOLDED = '▶\uFE0E'
+// The columns before a row of a section's body.
+const INDENT = 2
 const GEAR = '\uf013' // nf-fa-gear
 const GEAR_KEY = 'gear'
 
@@ -29,44 +32,57 @@ export type SidebarInput = {
   background?: string // a selected Theme's glass; none under `inherit`
   rowBackground: string // of a row with a click, below the pointer
   folded: Record<string, boolean> // per section; unset is expanded
-  expanded: Record<string, boolean>
+  open: OpenItems // per section, what a click opened in it
   scroll: number
   focused: boolean // the Pane's `isFocused`
-  onControl: (control: Control) => void
+  onControl: (control: Control) => Promise<unknown> | void
   onGear: () => Promise<unknown> // opens the `/ctui` menu
 }
 
-// A Sidebar control's key: `fold-<id>` or `more-<id>`. A section's title
-// row, `foldrow-<id>`, folds it as its `fold-<id>` arrow does.
-export type Control = { kind: 'fold' | 'more'; id: SidebarId }
-export const controlKey = ({ kind, id }: Control) => `${kind}-${id}`
-export const foldRowKey = (id: SidebarId) => `foldrow-${id}`
+// What a click in a section does: it folds the section, or opens and closes
+// one of its items (`list.tsx`).
+export type Control = { kind: 'fold'; id: SidebarId } | { kind: 'open'; id: SidebarId; item: string }
+
+// The keys of a section's fold arrow and of its title row, which folds it too.
+const foldKey = (id: SidebarId) => `fold-${id}`
+const foldRowKey = (id: SidebarId) => `foldrow-${id}`
+// The key of the Button that stands before a row with a click.
+const openKey = (id: SidebarId, item: string) => `open-${id}/${item}`
+
+// The control whose `Client` has `key`, among the sections `ids`.
+export function controlOf(key: string, ids: readonly SidebarId[]): Control | undefined {
+  const folded = ids.find((id) => key === foldKey(id) || key === foldRowKey(id))
+  if (folded) return { kind: 'fold', id: folded }
+  const row = itemOfKey(key)
+  const id = ids.find((held) => held === row?.section)
+  return row && id ? { kind: 'open', id, item: row.item } : undefined
+}
 
 // The Sidebar body (MEMORY.md "The Sidebar adapts to the dock's engine
 // chrome"): git header, the sections window, flexible space, versions footer
 // and gear on the last row. `maxScroll` is the window's last offset, 0 when it fits.
 export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: number } {
   const { ui, plugins, data, config, colors: c } = input
-  // Padding takes 2 columns each side; section rows indent 2 more.
+  // Padding takes 2 columns each side.
   const width = input.bodyColumns - 4
   const { Box, Text, Button } = ui
-  // A fold arrow or a list toggle. At rest a muted `Client`, whose click
-  // `register.tsx` answers at `ui.message`. A Client is outside the focus
-  // ring, so while the Pane holds the focus it is a dim Button instead.
-  // Both light main; a fold arrow does so with its title row's hover `scope`.
-  const control = (key: Control, label: string) => {
-    const row = key.kind === 'fold' ? { scope: foldRowKey(key.id), background: input.rowBackground } : undefined
+  // A fold arrow. At rest a muted `Client`, whose click `register.tsx` answers
+  // at `ui.message`. A Client is outside the focus ring, so while the Pane
+  // holds the focus it is a dim Button instead. Both light main with their
+  // title row's hover `scope`.
+  const arrow = (id: SidebarId, label: string) => {
+    const row = { scope: foldRowKey(id), background: input.rowBackground }
     return input.focused ? (
       <Button
-        key={controlKey(key)}
+        key={foldKey(id)}
         plain
         dimColor
         label={label}
-        {...(row && { hover: { scope: row.scope, color: c.main, backgroundColor: row.background, dimColor: false } })}
-        onPress={() => input.onControl(key)}
+        hover={{ scope: row.scope, color: c.main, backgroundColor: row.background, dimColor: false }}
+        onPress={() => input.onControl({ kind: 'fold', id })}
       />
     ) : (
-      ui.press(controlKey(key), { label, color: c.muted, hover: c.main, ...(row && { row }) })
+      ui.press(foldKey(id), { label, color: c.muted, hover: c.main, row })
     )
   }
   const row = (node: RenderNode, indent = 0) => (
@@ -81,6 +97,20 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     </Box>
   )
   const line = (node: RenderNode, indent = 0): Stop<RenderElement> => ({ nodes: [row(node, indent)], height: 1 })
+  // A row of a section's body. While the Pane holds the focus, a Button in the
+  // indent of a row with a click takes the keyboard. The row stays one `Client`
+  // under one key: a key swapped mid-click loses the click (#83).
+  const bodyLine = (id: SidebarId, { node, item }: BodyRow): Stop<RenderElement> =>
+    item === undefined || !input.focused
+      ? line(node, INDENT)
+      : line(
+          <Box>
+            <Box width={INDENT} flexShrink={0}>
+              <Button key={openKey(id, item)} plain dimColor label="›" onPress={() => input.onControl({ kind: 'open', id, item })} />
+            </Box>
+            {node}
+          </Box>,
+        )
   // An empty Box: the root's paint covers it.
   const spacer = (height: number) => <Box height={height} flexShrink={0} />
   const rowsOf = (slot: 'header' | 'footer', columns: number) =>
@@ -103,18 +133,26 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     const cfg = config[plugin.id]
     const folded = input.folded[plugin.id] ?? false
     // The sections draw here, so a section that throws stops only itself.
+    const draw: SectionDraw = {
+      ui,
+      section: plugin.id,
+      width: width - INDENT,
+      colors: c,
+      rowBackground: input.rowBackground,
+      open: input.open[plugin.id] ?? [],
+    }
     let drawn: DrawnSection
     let failure: string | undefined
     try {
       drawn =
         'section' in plugin
-          ? drawSection(plugin.section(data, cfg), folded, ui, width - 2, c)
-          : drawView(plugin, folded, data, ui, cfg, width, c)
+          ? drawSection(plugin.section(data, cfg), folded, draw)
+          : drawView(plugin, folded, data, cfg, draw)
     } catch (error) {
       failure = `Error: ${error instanceof Error ? error.message : String(error)}`
       drawn = { right: folded ? 'Error' : null, body: [] }
     }
-    const { right, body } = drawn
+    const { right, short, body } = drawn
     // The title and the count or summary are one Client, under the same key
     // in both focus modes; a click anywhere on it folds the section. Its
     // `width` leaves the arrow's cell: `flexGrow` alone laid the region out a
@@ -122,10 +160,11 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     const key = foldRowKey(plugin.id)
     const title = (
       <Box height={1} flexShrink={0} hover={{ scope: key, backgroundColor: input.rowBackground }}>
-        {control({ kind: 'fold', id: plugin.id }, folded ? FOLDED : EXPANDED)}
+        {arrow(plugin.id, folded ? FOLDED : EXPANDED)}
         {ui.foldRow(key, width - 1, {
           title: plugin.title,
           right,
+          ...(short && { short }),
           main: c.main,
           muted: c.muted,
           background: input.rowBackground,
@@ -149,25 +188,18 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
     if (folded) continue
     if (failure !== undefined) {
       sections.push(
-        ...wrapped(failure, width - 2).map((text) =>
+        ...wrapped(failure, width - INDENT).map((text) =>
           line(
             <Text color={c.muted} wrap="truncate-end">
               {text}
             </Text>,
-            2,
+            INDENT,
           ),
         ),
       )
       continue
     }
-    const expanded = input.expanded[plugin.id] ?? false
-    const cap = ('cap' in plugin && plugin.cap) || CAP
-    const capped = 'list' in plugin && body.length > cap
-    sections.push(...(capped && !expanded ? body.slice(0, cap) : body).map((node) => line(node, 2)))
-    if (capped) {
-      const label = expanded ? '▾ show less' : `▸ ${body.length - cap} more`
-      sections.push(line(control({ kind: 'more', id: plugin.id }, label), 2))
-    }
+    sections.push(...body.map((held) => bodyLine(plugin.id, held)))
   }
 
   if (previous === 'expanded') sections.push({ nodes: [spacer(GAP)], height: GAP })

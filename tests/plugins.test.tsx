@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { drawSection } from '../hooks/section'
 import { colors } from '../plugins/colors'
 import { plugins } from '../plugins'
-import { clientsAsTrees } from './clients'
+import { clientsAsTrees, drawOf } from './clients'
 
 // Mounts every Sidebar plugin's view in a Pane, as the Sidebar does, with no
 // data loaded yet: each view's rows must draw on the terminal surface.
@@ -17,7 +17,7 @@ test('every Sidebar plugin view draws with empty data', async ($, on) => {
     const view = !current
       ? []
       : 'section' in current
-        ? drawSection(current.section({}, cfg), false, ui, 38, colors()).body
+        ? drawSection(current.section({}, cfg), false, drawOf(ui, 38)).body.map(({ node }) => node)
         : current.view({}, ui, cfg, 38, colors())
     rows = view.length
     return <ui.Box flexDirection="column">{view}</ui.Box>
