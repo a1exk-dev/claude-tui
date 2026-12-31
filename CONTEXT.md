@@ -2,11 +2,11 @@
 
 ## Sidebar
 
-The docked pane the mod draws beside the transcript, specified by the renders in `docs/design/`. It is a mod `Pane`, not a native Claude Code panel: the Sidebar is the pane's body, and the frame around it (rule, `✕`, background) is Claude Code's. It shows the enabled **Sidebar plugins** in registry order. It exists only docked: where Claude Code would seat it inline above the prompt, the Sidebar is hidden.
+The docked pane the mod draws beside the transcript, specified by the renders in `docs/design/`. It is a mod `Pane`, not a native Claude Code panel: the Sidebar is the pane's body, and the frame around it (rule, `✕`, background) is Claude Code's. It shows the enabled **Sidebar plugins** in the order that the `order` setting gives. It exists only docked: where Claude Code would seat it inline above the prompt, the Sidebar is hidden.
 
 ## Sidebar plugin
 
-A pure module in `ctui/plugins/<id>/` that draws one foldable block of the **Sidebar**: `git` (header), `context`, `speed`, `limits`, `todo`, `skills`, `mcp`, `agents` ("Agents & shells"), or `versions` (footer). The `git` header and `versions` footer are always on and never move. A section between them is enabled by the `<id>_enable` setting or in the `/ctui` menu's Plugins screen, and drawn in the order the `order` setting gives. Its folded state is separate from enablement. It is not a Claude Code plugin: "the plugin" alone means `ctui`, the Claude Code plugin this repo ships.
+A pure module in `ctui/plugins/<id>/` for one block of the **Sidebar**: `git` (header), `context`, `speed`, `limits`, `todo`, `skills`, `mcp`, `agents` ("Agents & shells"), or `versions` (footer). The `git` header and `versions` footer are always on, never move, never fold, and draw themselves. A section between them folds, and gives plain data that one renderer draws. It is enabled by the `<id>_enable` setting or in the `/ctui` menu's Plugins screen. Its folded state is separate from enablement. It is not a Claude Code plugin: "the plugin" alone means `ctui`, the Claude Code plugin this repo ships.
 
 ## External Sidebar plugin
 

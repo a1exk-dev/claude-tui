@@ -32,10 +32,11 @@ const list = (id: 'mcp' | 'todo', items: number): SidebarPlugin => ({
   title: id,
   slot: 'section',
   needs: [],
-  list: true,
-  view: () => Array.from({ length: items }, (_, i) => `${id} ${i + 1}`),
-  count: () => `${items}`,
-  summary: () => `sum ${items}`,
+  section: () => ({
+    body: [{ type: 'list', rows: Array.from({ length: items }, (_, i) => ({ id: `${i}`, name: `${id} ${i + 1}` })) }],
+    count: `${items}`,
+    summary: `sum ${items}`,
+  }),
 })
 
 type Row = { text: string; props: Record<string, unknown> }
@@ -320,12 +321,12 @@ test('in 3 free rows a later title still shows', async ($, on) => {
   expect(windowOf(layout(tree))).toEqual([R, '▼ todo:2', B])
 })
 
-// A Sidebar plugin whose data has a shape its draws don't expect.
+// A Sidebar plugin whose data has a shape it doesn't expect.
 const broken = (message: string): SidebarPlugin => {
   const fail = () => {
     throw new Error(message)
   }
-  return { id: 'limits', title: 'limits', slot: 'section', needs: [], view: fail, count: fail, summary: fail }
+  return { id: 'limits', title: 'limits', slot: 'section', needs: [], section: fail }
 }
 
 for (const { name, message, folded, expected } of [

@@ -8,8 +8,8 @@ import type { SidebarClients } from './plugin'
 import type { SpinnerProps } from '../hooks/spinner'
 
 // A Client placeholder: where a Sidebar `Client` goes, as plain data: which of
-// the four, its key, its width and its props. A Sidebar plugin leaves one in
-// its tree, and the Sidebar's render hook in register.tsx draws each as its
+// the four, its key, its width and its props. The Sidebar's rows leave one in
+// their tree, and the Sidebar's render hook in register.tsx draws each as its
 // `Client`, the only place one is written (MEMORY.md "Sidebar plugins are
 // pure; only `register.tsx` touches `$`").
 export type ClientPlaceholder =

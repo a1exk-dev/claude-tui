@@ -1,6 +1,5 @@
 import type { ShownServer, ShownTool } from '../../hooks/mcp'
 import type { McpServer } from '../../types'
-import type { Role } from '../colors'
 import { type Mark, MARKS } from '../marks'
 import type { DataPlugin } from '../plugin'
 import type { CtuiMark, CtuiRow } from '../section'

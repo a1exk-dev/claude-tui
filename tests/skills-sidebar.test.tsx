@@ -6,7 +6,7 @@ import type { SkillUse } from '../types'
 // The `skills` Sidebar plugin (#543) through register.tsx's hooks: the calls of
 // the Skill tool, `skill.prompt` and a session's messages fill it, and clicks open it.
 
-// Each source's icon and the 2 marks (`plugins/marks.tsx`).
+// Each source's icon and the 2 marks (`plugins/marks.ts`).
 const USER = '\u{f0013}'
 const PROJECT = '\u{f0256}'
 const BUILT_IN = '\u{f01a7}'

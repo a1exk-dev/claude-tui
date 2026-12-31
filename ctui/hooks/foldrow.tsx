@@ -1,4 +1,4 @@
-import type { ClientModule, JsonValue, RenderElement } from 'claude-code'
+import type { ClientModule } from 'claude-code'
 
 import { frameOf, glyphOf, type Motion } from './motion'
 import type { SpinnerProps } from './spinner'
@@ -7,14 +7,11 @@ import type { SpinnerProps } from './spinner'
 // or moving, and its count, if it has one.
 export type TallyTerm = { text: string; color: string } | (({ glyph: string; color: string } | SpinnerProps) & { count?: number })
 
-// `right` is the count or folded summary: a string, a `TallyTerm[]`, or a
-// plugin's `RenderElement` tree, which crosses as plain data.
 export type FoldRowProps = {
   title: string
-  right: JsonValue
+  right: TallyTerm[] | null // the count or the folded summary
   short?: TallyTerm[] // in place of `right`'s terms where they don't fit
   main: string
-  muted: string
   background: string // of the row below the pointer
   scope: string
 }
@@ -27,7 +24,7 @@ export type FoldRowProps = {
 // mid-click loses the click (#83). A module's tree holds no nested `Client`, so
 // the row turns a tally's moving mark on its own frame clock, and only while
 // it has one.
-const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, short, main, muted, background, scope }, surface) => {
+const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, short, main, background, scope }, surface) => {
   surface.onPointer((e) => {
     if (e.type === 'down' && e.button === 'left') surface.post(null)
   })
@@ -41,9 +38,8 @@ const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, short, main
     }, 0)
   // `columns` is 0 before the first layout.
   const fits = (terms: readonly TallyTerm[], gap: number) => surface.columns === 0 || widthOf(terms, gap) <= surface.columns
-  const full = Array.isArray(right) ? (right as TallyTerm[]) : undefined
   // Too wide for the row, each gap goes to 1, and then the short terms draw.
-  const terms = full && short && !fits(full, 1) ? short : full
+  const terms = right && short && !fits(right, 1) ? short : right
   const gap = terms && !fits(terms, 2) ? ' ' : '  '
   const frame = frameOf(surface, terms?.flatMap((term) => ('frames' in term ? [term.ms] : []))[0])
   const { Box, Text } = surface.elements
@@ -55,7 +51,7 @@ const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, short, main
         {title}:
       </Text>
       <Box flexGrow={1} justifyContent="flex-end" paddingLeft={1}>
-        {terms ? (
+        {terms && (
           <Text color={main}>
             {terms.flatMap((term, index) => [
               ...(index ? [gap] : []),
@@ -64,12 +60,6 @@ const FoldRow: ClientModule<FoldRowProps, Motion> = ({ title, right, short, main
               </Text>,
             ])}
           </Text>
-        ) : typeof right === 'string' ? (
-          <Text color={muted} wrap="truncate-end">
-            {right}
-          </Text>
-        ) : (
-          (right as RenderElement | null)
         )}
       </Box>
     </Box>

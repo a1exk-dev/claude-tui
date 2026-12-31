@@ -149,6 +149,16 @@ A step that throws prints `!! …` and leaves the session up, so a mistyped step
 stops a session that will not quit, and only this scenario's: it reads the `cfg` and `pid` files written above,
 since a shell variable does not survive from one Bash call to the next.
 
+**The menu key** of a check is these 3 steps, in one `send`: `key \x18`, `wait 0.3`, `key k`. One `key` step with the
+two keys never opens or closes the menu.
+
+**Rows below the window.** At 45 rows the sections window has about 26 rows. It ends at Skills in a new session, and
+at Todo after 2 replies, when Context and Speed have all their rows. Before a check that reads Skills, MCP or
+Agents & shells, fold Context, Speed and Limits: `grep` each title, then `click 113 <that row>`. When the row is still
+below the window, send `wheel 120 20 down` until `grep` finds the row. One notch moves the window by one row. `grep`
+the title row again after any fold: a fold lifts the rows below it, so the cell that folded a section is not the cell
+that unfolds it.
+
 ## Scenario 1: `default-150` — 18 checks, 6 model turns
 
 Seed a scratch repo in `$S/repo` first — `git init`, a bare repo as `origin` with an upstream branch, one staged,
@@ -162,10 +172,8 @@ session does start as well as what it does not. Seed `--settings
 to read, and without the `env` every Agent call runs in the background, because the seeded session has no
 `web-fetch` agent, and `agents/foreground-end` has no foreground agent to read.
 
-At 150×45 the sections window ends at Skills, so **MCP and Agents start below it**, and a scroll bar shows at col 149. Scroll
-them into view with three `wheel 120 20 down` notches before the first check that reads either section, and
-`grep` the title row again after any fold: folding a section lifts the rows under it, so the cell that folded
-it is not the cell that unfolds it.
+**MCP and Agents start below the window**: fold and scroll as "Rows below the window" tells, before the first check that
+reads either section. Unfold Context, Speed and Limits again for `layout/scroll-bar`.
 
 | Check | Drive | `measured` carries |
 |---|---|---|
@@ -180,9 +188,9 @@ it is not the cell that unfolds it.
 | `agents/foreground-end` | one prompt asking Claude to start one `general-purpose` agent in the foreground, described as `foreground probe`, that runs `timeout 10 tail -f /dev/null` with Bash and then replies ok; `watch 30 general-p…` for its row, `grep general-p…` and `cells <row> 112 118` over it; then `watch 60 General-purpose done` for the toast, `grep ended`, `click 113 <that row>` when the row ends with `+`, and `grep general-p…` | the row's glyph while the agent runs, one of `circle_slice_1..8`; then the count of the `ended` row one higher than before, and `checkbox_marked_circle` on the agent's row below it, with `general-p… · <time>` at the right. Why the row ends: MEMORY.md, "Task ends come from notifications and the agent list; running tasks carry across `/clear` and `/resume`". The ended row stays. A row still running once the Agent call has returned is a FAIL |
 | `agents/fold-line-animates` | one prompt asking Claude to run `sleep 600` with Bash in the background and not wait; `watch 60 1 running`, `grep shells:` for the title row and `grep sleep 600` for the row itself, then `anim 2 0.3 sleep 600`, `click 113 <the title row>` to fold, `anim 2 0.3 shells:`, then `grep shells:` again and click that row to unfold | the folded `Agents & shells:` row's in-progress term in each of its two samples, which **differ**, as the shell row's own glyph does in its two. A background shell, not the Explore agent above: that agent ends in about 3 s and moves to the ended list, with a still mark, while a shell holds the section in progress for as long as its command runs. The shell is the same state, not a stand-in for one: a running row moves whatever its kind (MEMORY.md, "Agent and shell events go to toasts, the live list goes to the sidebar"). A row that ended before the second folded sample is a FAIL naming what the row showed |
 | `layout/frame-and-footer` | `grep claude cli:`, `runs` the footer rows and the `│` column, at 53 and again at 42 | one footer row at 53 and two at 42, the gear U+F013 at the right edge of the last one (col 167 at 53, col 147 at 42) in `inactive`, the `│` on every body row at the dock's left edge with the colours its cells carry, no update icon |
-| `layout/scroll-bar` | at 150×45 with the sections taller than the window, `cells <row> 147 149` on the window's first and last rows; three `wheel 120 20 down`, the same cells again; `wheel` to the end; then fold every section, `dump` | the bar at col 149 only, `┃` in `inactive` and `│` in `subtle`, its thumb at the top, then lower, then at the last row; the path on its own row at each step; no `↑ more` or `↓ more`; no bar once the rows fit |
+| `layout/scroll-bar` | at 150×45 with each section unfolded, `wheel 120 20 up` until the window is at the top; `cells <row> 147 149` on the window's first and last rows; three `wheel 120 20 down`, the same cells again; `wheel` to the end; then fold every section, `dump` | the bar at col 149 only, `┃` in `inactive` and `│` in `subtle`, its thumb at the top, then lower, then at the last row; the path on its own row at each step; no `↑ more` or `↓ more`; no bar once the rows fit |
 | `menu/gear-opens-at-120` | `resize 120 45`, `grep claude cli:`; `click` the gear at col 117 on the footer's last row, `wait 2`, `dump`, `key \e`; then `key \x18\t`, `key \t` until `runs` shows the gear inverted, `key \r`, `wait 2`, `dump`, `key \e`; `resize 150 45` | the menu's `Settings` tab with its first row after the click and after Enter, each time without a prompt first |
-| `menu/key-opens-at-120` | `resize 120 45`, `grep claude cli:`; `key \x18k`, `wait 2`, `dump`; `key \x1b[B`, `runs` the `Sequence` row; `move` onto the `Themes` row, `runs` it; `key \x18k`, `wait 2`, `dump`; then `key \x18\t` to give the Sidebar the keyboard, `key \x18k`, `wait 2`, `dump`, `key \x18k`; `resize 150 45` | the menu with `Sidebar plugins` as its first row after the key; the row background on `Sequence` after the arrow, then on `Themes` after the move; the Sidebar's footer after the second key; the menu, not the Sidebar, in front after the key with the Sidebar in focus |
+| `menu/key-opens-at-120` | `resize 120 45`, `grep claude cli:`; the menu key, `wait 2`, `dump`; `key \x1b[B`, `runs` the `Sequence` row; `move` onto the `Themes` row, `runs` it; the menu key, `wait 2`, `dump`; then `key \x18\t` to give the Sidebar the keyboard, the menu key, `wait 2`, `dump`, the menu key; `resize 150 45` | the menu with `Sidebar plugins` as its first row after the key; the row background on `Sequence` after the arrow, then on `Themes` after the move; the Sidebar's footer after the second key; the menu, not the Sidebar, in front after the key with the Sidebar in focus |
 | `layout/no-child-processes` | `sh for i in $(seq 10); do pstree -a -p $(pgrep -n -f 'claude --plugin-dir'); sleep 1; done \| sort -u` | the distinct child commands seen over the 10 s: the seeded `ctuistub` server and short `git` runs, and no `claude -p` or `claude mcp list` |
 | `rewrites/rule-gutter` | one prompt: a wrapped several-line ask for a reply that ends with a 200-character unbroken token, plus a long `Bash` run; then `dump` | the rightmost text column the prompt panel, the reply and the `$ Bash` row each reach, none of them at 105 or right of it, with the reply's forced token wrapping at 104 and cols 105–106 blank; and, as the control, the rightmost column the prompt box's own border rule reaches, which ctui does not pad |
 | `skills/glyph-columns` | `type /ctuicheck`, `enter`, `wait 10`; `grep ctuicheck` for its Skills row, then `cells <row> 112 118` over that row | the project icon U+F0256 at content column 0, with `project` at the row's right, its `fg` in `inactive`, the two gap cells, and the skill name's first text cell at content column 3 |
@@ -196,7 +204,7 @@ Seed fresh (no `pluginPanes` entry) and boot at 110×45.
 |---|---|---|
 | `docking/fresh-110-prompt-docks` | `dump` at rest, then `type hi`, `enter`, `wait 8`, `grep claude cli:` | no Sidebar row before the prompt, the footer row after it |
 | `docking/fresh-110-next-session-docks` | `quit`; `sh jq .pluginPanes "$CFG/.claude.json"`; boot the **same** `CFG` again at 110×45 and `grep claude cli:` before any prompt | the persisted `asked` entry, and the footer row at start of the second launch |
-| `menu/reset-after-restart` | before the `quit` above: `key \x18k`, `wait 2`, `enter`, open `MCP` with `key \x1b[B` and `enter`, select `Row limit`, `key \x1b[C` two times, `dump`, `key \x18k`. In the second launch, go to the same row, `dump`, `key r`, `wait 1`, `dump` | `• ‹ 6 ›` in the first launch, and again in the second launch with `• changed, reset: 4 (default)`; after `r`, `‹ 4 ›` with no `•` and no text in the second help row |
+| `menu/reset-after-restart` | before the `quit` above: the menu key, `wait 2`, `enter`, open `MCP` with `key \x1b[B` and `enter`, select `Row limit`, `key \x1b[C` two times, `dump`, the menu key. In the second launch, go to the same row, `dump`, `key r`, `wait 1`, `dump` | `• ‹ 6 ›` in the first launch, and again in the second launch with `• changed, reset: 4 (default)`; after `r`, `‹ 4 ›` with no `•` and no text in the second help row |
 
 ## Scenario 3: `dock-columns` — 1 check
 
@@ -291,7 +299,7 @@ The fixture is 800 transcripts and 381 MiB, so keep ~400 MB free and run `teardo
 ## Scenario 8: `views` — 3 checks, 3 model turns
 
 Boot at 150×45. Send one prompt for each check, and wait for its row before the click. At 150 columns the rows of
-the Sidebar have their name from content column 3, col 113 on. Click there, not on the mark. After each view, `key \e`
+the Sidebar have their name from content column 3, col 113 on. Click there, not on the mark. Agents & shells starts below the window: fold and scroll as "Rows below the window" tells. After each view, `key \e`
 and `grep claude cli:` show that the Sidebar is back.
 
 | Check | Drive | `measured` carries |

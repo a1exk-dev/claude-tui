@@ -1,4 +1,4 @@
-import type { ClientSurface, ElementTable, JsonValue } from 'claude-code'
+import type { ClientSurface, ElementTable } from 'claude-code'
 
 import FoldRow, { type FoldRowProps } from '../hooks/foldrow'
 import type { SectionDraw } from '../hooks/list'
@@ -49,7 +49,7 @@ export const drawOf = (ui: SidebarInput['ui'], width: number, open: readonly str
 
 // A folded section's title row with `right` at its right, as `sidebar.tsx`
 // draws a summary. Its second Text is the summary.
-export const titleRow = (ui: SidebarInput['ui'], right: unknown, short?: FoldRowProps['short']) => {
-  const props: FoldRowProps = { title: 'T', right: (right ?? null) as JsonValue, ...(short && { short }), main: 'text', muted: 'inactive', background: 'userMessageBackgroundHover', scope: 't' }
+export const titleRow = (ui: SidebarInput['ui'], right: FoldRowProps['right'], short?: FoldRowProps['short']) => {
+  const props: FoldRowProps = { title: 'T', right, ...(short && { short }), main: 'text', background: 'userMessageBackgroundHover', scope: 't' }
   return ui.foldRow('t', 36, props)
 }
