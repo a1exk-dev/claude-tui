@@ -304,6 +304,8 @@ test('a move of a section passes the sections of other plugins, and saves their 
   await menu.press({ key: 'row-plugins' })
   await menu.pointer({ type: 'move', x: 3, y: 0, in: 'item-plugin-acme.weather' })
   await menu.redraw()
+  // The toasts about a section name it by its id.
+  expect(await menu.find({ type: 'Text', text: 'acme.weather. enter opens settings.' })).toBeDefined()
   const row = await menu.find({ type: 'Client', key: 'item-plugin-acme.weather' })
   const { width, right } = row?.props.props as { width: number; right: { text: string }[] }
   const x = width - right.reduce((sum, { text }) => sum + text.length, 0)

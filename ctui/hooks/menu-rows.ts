@@ -209,9 +209,10 @@ function topRows(menu: Menu, facts: MenuFacts): Row[] {
   ]
 }
 
+// The help of an External Sidebar plugin has its id, which the toasts name it by.
 function pluginRow(section: Listed, facts: MenuFacts): Row {
   const { id, title } = section
-  const { config } = facts
+  const { config, external } = facts
   const { enable: isOn, startState = 'last' } = sectionConfig(config, id)
   const enable = enableOf(id)
   const changed = isSaved(enable.key, facts)
@@ -220,7 +221,7 @@ function pluginRow(section: Listed, facts: MenuFacts): Row {
       ? 'enter shows the settings'
       : undefined
   return {
-    ...openRow(rowKey(id), title, 'enter opens its settings.', startState, { open: 'plugin', plugin: id }),
+    ...openRow(rowKey(id), title, external.some((held) => held.id === id) ? `${id}. enter opens settings.` : 'enter opens its settings.', startState, { open: 'plugin', plugin: id }),
     eye: isOn ? 'on' : 'off',
     moves: true,
     ...(changed && { changed }),
