@@ -25,43 +25,44 @@ const CATALOG: Catalog = {
   configDir: '/home/a/.claude',
 }
 
-test('a skill’s source, from the skill listing, else the command list, else its prefix', () => {
-  const source = (name: string) => {
-    const { kind, source } = sourceOf(name, CATALOG)
-    return `${kind} ${source}`
-  }
-  expect(['tdd', 'deploy', 'kit:review', 'plugin-authoring', 'team-style', 'docs:refunds'].map(source)).toEqual([
-    'user user',
-    'project project',
-    'plugin kit',
-    'built-in built-in',
-    'synced synced',
-    'mcp docs',
-  ])
+for (const { name, expected } of [
+  { name: 'tdd', expected: 'user user' },
+  { name: 'deploy', expected: 'project project' },
+  { name: 'kit:review', expected: 'plugin kit' },
+  { name: 'plugin-authoring', expected: 'built-in built-in' },
+  { name: 'team-style', expected: 'synced synced' },
+  { name: 'docs:refunds', expected: 'mcp docs' },
   // Markdown commands that reach the model.
-  expect(['kit:notes', 'standup'].map(source)).toEqual(['plugin kit', 'user user'])
-  expect(source('acme:lint')).toBe('plugin acme')
-})
+  { name: 'kit:notes', expected: 'plugin kit' },
+  { name: 'standup', expected: 'user user' },
+  { name: 'acme:lint', expected: 'plugin acme' },
+]) {
+  test(`the source of ${name}, from the skill listing, else the command list, else its prefix`, () => {
+    const { kind, source } = sourceOf(name, CATALOG)
+    expect(`${kind} ${source}`).toBe(expected)
+  })
+}
 
 // #396: a skill with `disable-model-invocation: true` is in neither the skill
 // listing nor, as a project skill, anywhere the command list can say so.
-test('a skill the model can’t invoke takes its source from the event, else its folder', () => {
+const HINTED: { name: string; skill: string; hints?: SkillHints; expected: string }[] = [
   // The command list calls every file-backed command `user`.
-  const catalog = { ...CATALOG, commands: [...CATALOG.commands, { name: 'wayfinder', description: '', source: 'user' as const }] }
-  const source = (name: string, hints?: SkillHints) => sourceOf(name, catalog, hints).source
-  expect(source('wayfinder')).toBe('user')
-  expect(source('wayfinder', { source: 'projectSettings' })).toBe('project')
-  expect(source('wayfinder', { source: 'plugin', pluginName: 'kit' })).toBe('kit')
-  expect(source('wayfinder', { source: 'policySettings' })).toBe('policySettings')
-  expect(source('wayfinder', { dir: '/srv/x/.claude/skills/wayfinder' })).toBe('project')
-  // An event that states no source reads `built-in`: the lookup decides.
-  expect(source('tdd', { source: 'built-in' })).toBe('user')
-  // The command list's plugin outranks a folder.
-  expect(source('kit:notes', { dir: '/srv/x/.claude/skills/notes' })).toBe('kit')
-})
+  { name: 'no hint', skill: 'wayfinder', expected: 'user' },
+  { name: 'the source of the event', skill: 'wayfinder', hints: { source: 'projectSettings' }, expected: 'project' },
+  { name: 'the plugin of the event', skill: 'wayfinder', hints: { source: 'plugin', pluginName: 'kit' }, expected: 'kit' },
+  { name: 'a source that ctui does not know', skill: 'wayfinder', hints: { source: 'policySettings' }, expected: 'policySettings' },
+  { name: 'its folder', skill: 'wayfinder', hints: { dir: '/srv/x/.claude/skills/wayfinder' }, expected: 'project' },
+  { name: 'an event that states no source reads `built-in`: the lookup decides', skill: 'tdd', hints: { source: 'built-in' }, expected: 'user' },
+  { name: 'the plugin of the command list outranks a folder', skill: 'kit:notes', hints: { dir: '/srv/x/.claude/skills/notes' }, expected: 'kit' },
+]
+for (const { name, skill, hints, expected } of HINTED) {
+  test(`a skill the model can’t invoke takes its source from the event, else its folder: ${name}`, () => {
+    const catalog = { ...CATALOG, commands: [...CATALOG.commands, { name: 'wayfinder', description: '', source: 'user' as const }] }
+    expect(sourceOf(skill, catalog, hints).source).toBe(expected)
+  })
+}
 
-test('a skill folder is user under the config dir, project in another .claude', () => {
-  const config = '/home/a/.claude'
+test('the texts of the loaded skills give their folders', () => {
   const text = (dir: string) => `Base directory for this skill: ${dir}\n\nDo the thing.`
   const dirs = skillDirs([
     text('/srv/x/.claude/skills/wayfinder'),
@@ -69,17 +70,38 @@ test('a skill folder is user under the config dir, project in another .claude', 
     text('/home/a/.claude/skills/notes'),
     text('/home/a/.claude/plugins/cache/kit/skills/review'),
   ])
-  expect([...dirs.keys()]).toEqual(['wayfinder', 'notes', 'review'])
-  expect([...dirs.values()].map((dir) => dirSource(dir, config))).toEqual(['project', 'user', undefined])
-  expect(dirSource('/srv/x/.claude/commands/deploy', config)).toBe('project')
-  expect(dirSource(undefined, config)).toBeUndefined()
+  expect([...dirs]).toEqual([
+    ['wayfinder', '/srv/x/.claude/skills/wayfinder'],
+    ['notes', '/home/a/.claude/skills/notes'],
+    ['review', '/home/a/.claude/plugins/cache/kit/skills/review'],
+  ])
 })
 
-test('a call names a skill by its full name, or by its name alone when one skill has it', () => {
-  const catalog: Catalog = { ...CATALOG, commands: [...CATALOG.commands, { name: 'lab:notes', description: '', source: 'plugin', plugin: 'lab' }] }
-  const names = ['tdd', '/tdd', 'review', 'notes', 'no-such-skill']
-  expect(names.map((name) => fullName(name, catalog))).toEqual(['tdd', 'tdd', 'kit:review', 'notes', 'no-such-skill'])
-})
+for (const { name, dir, expected } of [
+  { name: 'another .claude', dir: '/srv/x/.claude/skills/wayfinder', expected: 'project' },
+  { name: 'the config dir', dir: '/home/a/.claude/skills/notes', expected: 'user' },
+  { name: 'the folder of a plugin', dir: '/home/a/.claude/plugins/cache/kit/skills/review', expected: undefined },
+  { name: 'a command in another .claude', dir: '/srv/x/.claude/commands/deploy', expected: 'project' },
+  { name: 'no folder', dir: undefined, expected: undefined },
+]) {
+  test(`a skill folder is user under the config dir, project in another .claude: ${name}`, () => {
+    expect(dirSource(dir, '/home/a/.claude')).toBe(expected)
+  })
+}
+
+for (const { call, expected } of [
+  { call: 'tdd', expected: 'tdd' },
+  { call: '/tdd', expected: 'tdd' },
+  { call: 'review', expected: 'kit:review' },
+  // 2 plugins have it.
+  { call: 'notes', expected: 'notes' },
+  { call: 'no-such-skill', expected: 'no-such-skill' },
+]) {
+  test(`a call names a skill by its full name, or by its name alone when one skill has it: ${call}`, () => {
+    const catalog: Catalog = { ...CATALOG, commands: [...CATALOG.commands, { name: 'lab:notes', description: '', source: 'plugin', plugin: 'lab' }] }
+    expect(fullName(call, catalog)).toBe(expected)
+  })
+}
 
 const load = (state: SkillLoad['state'], agent?: string): SkillLoad => ({ name: 'tdd', kind: 'user', source: 'user', at: 1, state, ...(agent && { agent }) })
 

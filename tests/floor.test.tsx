@@ -6,15 +6,26 @@ import { belowFloor, FLOOR } from '../hooks/floor'
 // The support floor (CONTEXT.md "Support floor"): which engine versions are
 // older than it, and the one toast an older engine gets per session.
 
-test('versions below the floor, the floor itself and later ones', () => {
+test('the floor is 2.1.346', () => {
   expect(FLOOR).toBe('2.1.346')
-  // 2.1.285 is the oldest engine that loads the hooks module.
-  expect(['2.1.285', '2.1.345'].map(belowFloor)).toEqual([true, true])
-  expect(['2.1.346', '2.1.358', '2.2.0', '3.0.0'].map(belowFloor)).toEqual([false, false, false, false])
-  // A development build carries the release it is built from first.
-  expect(belowFloor('2.1.345-dev.20261001.t101500.sha1a2b3c4')).toBe(true)
-  expect(belowFloor('2.1.346-dev.20261001.t101500.sha1a2b3c4')).toBe(false)
 })
+
+for (const { version, isBelow } of [
+  // The oldest engine that loads the hooks module.
+  { version: '2.1.285', isBelow: true },
+  { version: '2.1.345', isBelow: true },
+  { version: '2.1.346', isBelow: false },
+  { version: '2.1.358', isBelow: false },
+  { version: '2.2.0', isBelow: false },
+  { version: '3.0.0', isBelow: false },
+  // A development build carries the release it is built from first.
+  { version: '2.1.345-dev.20261001.t101500.sha1a2b3c4', isBelow: true },
+  { version: '2.1.346-dev.20261001.t101500.sha1a2b3c4', isBelow: false },
+]) {
+  test(`${version} is below the floor: ${isBelow}`, () => {
+    expect(belowFloor(version)).toBe(isBelow)
+  })
+}
 
 // The world beneath the plugin: an engine of `version`, and every toast shown.
 function host(on: On, version: string, toasts: string[]) {

@@ -329,11 +329,12 @@ test('a failed subagent opens from its row and from its reason', async ($, on) =
 })
 
 // The test kit gives no hook of a test the `$.ui.scroll` of a mod, so a stub `$` records it.
-for (const { name, offset, by, kind, follows } of [
-  { name: 'a scroll to the last row follows the output again', offset: 60, by: 3, kind: 'person', follows: true },
-  { name: 'a scroll up stays there', offset: 57, by: -3, kind: 'person', follows: false },
-  { name: 'a scroll down to an earlier row stays there', offset: 30, by: 3, kind: 'person', follows: false },
-  { name: 'the scroll of ctui itself starts no other', offset: 60, by: 3, kind: 'plugin', follows: false },
+const TO_END: UiScrollArgs = { in: 'view', to: 'end' }
+for (const { name, offset, by, kind, expected } of [
+  { name: 'a scroll to the last row follows the output again', offset: 60, by: 3, kind: 'person', expected: [TO_END] },
+  { name: 'a scroll up stays there', offset: 57, by: -3, kind: 'person', expected: [] },
+  { name: 'a scroll down to an earlier row stays there', offset: 30, by: 3, kind: 'person', expected: [] },
+  { name: 'the scroll of ctui itself starts no other', offset: 60, by: 3, kind: 'plugin', expected: [] },
 ]) {
   test(name, async () => {
     const scrolls: UiScrollArgs[] = []
@@ -345,6 +346,6 @@ for (const { name, offset, by, kind, follows } of [
     const $ = { ui: { scroll: async (args: UiScrollArgs) => (scrolls.push(args), {}) } }
     const e = { component: 'Pane', requestId: 'view', offset, by, bodyRows: 40, contentRows: 100, origin: { kind } }
     expect(await hooks[0]?.($, e, async () => 'moved')).toBe('moved')
-    expect(scrolls).toEqual(follows ? [{ in: 'view', to: 'end' }] : [])
+    expect(scrolls).toEqual(expected)
   })
 }

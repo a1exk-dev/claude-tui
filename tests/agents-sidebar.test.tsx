@@ -149,15 +149,16 @@ const FIVE = [
   // An end that ctui read from the messages can have no time.
   ended('Find', 'completed', { end: { status: 'completed', at: 0 } }),
 ]
-for (const { name, ended: work, open, limit, expected } of [
-  { name: 'closed', ended: FIVE, open: [], expected: ['', '5 ended · 1 failed | +'] },
-  { name: 'with no failure', ended: FIVE.slice(0, 1), open: [], expected: ['', '1 ended | +'] },
+for (const { name, ended: work, open, limit, expected, reasons } of [
+  { name: 'closed', ended: FIVE, open: [], expected: ['', '5 ended · 1 failed | +'], reasons: [] },
+  { name: 'with no failure', ended: FIVE.slice(0, 1), open: [], expected: ['', '1 ended | +'], reasons: [] },
   {
     name: 'open, a reason does not count for the row limit',
     ended: FIVE,
     open: OPEN,
     limit: 3,
     expected: ['', '5 ended · 1 failed | −', `${DONE}  Compare | general · 21s`, `${GONE}  Check | general · 21s`, 'auth failed', `${STOPPED}  Rewrite | general · 21s`, ' | ↓ more'],
+    reasons: ['error'],
   },
   {
     name: 'with no row limit',
@@ -165,14 +166,14 @@ for (const { name, ended: work, open, limit, expected } of [
     open: OPEN,
     limit: 'all' as const,
     expected: ['', '2 ended | −', `${DONE}  review | workflow · 21s`, `${DONE}  Find | general`],
+    reasons: [],
   },
-  { name: 'with nothing ended', ended: [], open: OPEN, expected: [] },
+  { name: 'with nothing ended', ended: [], open: OPEN, expected: [], reasons: [] },
 ]) {
   test(`the ended work: ${name}`, async ($, on) => {
     const { texts, runs } = await bodyOf($, on, { ended: work }, open, limit)
     expect(texts).toEqual(['nothing running', ...expected])
-    const reason = runs.find(({ text }) => text === 'auth failed')
-    if (reason) expect(reason.color).toBe('error')
+    expect(runs.filter(({ text }) => text === 'auth failed').map(({ color }) => color)).toEqual(reasons)
   })
 }
 
