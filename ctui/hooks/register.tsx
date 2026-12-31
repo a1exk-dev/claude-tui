@@ -171,7 +171,9 @@ let mcpObserved: Record<string, string> = {}
 // a reload brings, which never sees its end. A reload thus drops the calls, and
 // no mark moves for good.
 let mcpCalls: McpUseCall[] = []
-let themeSeen: { path?: string; mtimeMs?: number } = {} // the active custom /theme file, last read
+// The active custom /theme file, last read: undefined until the first read, and
+// with no path for a /theme that has no file.
+let themeSeen: { path?: string; mtimeMs?: number } | undefined
 let themeNames: ThemeName[] | undefined // every Theme's slug and name, read once
 let todoRunning = false
 let todoAgain = false // a reload came while one ran: run once more after it
@@ -581,7 +583,7 @@ async function refreshGlass($: EngineInterface) {
   const stat = path ? await $.fs.stat(path).catch(() => undefined) : undefined
   // `/clear` and `/resume` empty `$.state` with no `session.start`: read again.
   const { value } = await $.state.get(GLASS)
-  if (value !== undefined && path === themeSeen.path && stat?.mtimeMs === themeSeen.mtimeMs) return
+  if (value !== undefined && themeSeen && path === themeSeen.path && stat?.mtimeMs === themeSeen.mtimeMs) return
   let glass: string | null
   let rowBackground: string | null
   try {
