@@ -137,7 +137,7 @@ function host(
 ) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: '/srv/x' }))
-  on('session.version', () => ({ value: { version: '2.1.300' } }))
+  on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('agent.list', () => ({ value: [] }))
   on('session.usage', () => ({
     value: { startedAt: 0, context: { window: 200000 }, rateLimits: [], cost: { usd: 0 } },
@@ -156,7 +156,7 @@ function host(
   on('env.get', (_, e) => ({ value: world.env[e.name] }))
   on('env.set', (_, e) => {
     world.env[e.name] = e.value
-    return { value: undefined }
+    return { value: {} }
   })
   on('tool.list', () => ({
     value: world.tools.map((name): ToolInfo => ({ name, description: '', mcp: false })),

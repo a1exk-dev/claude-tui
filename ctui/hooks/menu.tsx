@@ -127,7 +127,7 @@ export type MenuInput = {
   monthly?: number // the saved monthly cost, on Limits' screen
   colors: Colors // the Sidebar's roles
   background?: string // the Sidebar's
-  placement: 'dock' | 'inline'
+  placement: 'dock' | 'inline' | 'widget' | 'full'
   bodyRows: number
   bodyColumns: number
 }
@@ -164,7 +164,7 @@ type Row = { key: string; label: string; lead?: { text: string; color: string };
 export function menuView(input: MenuInput): RenderElement {
   const { ui, menu, themes, theme, plugins, settings, monthly, colors: c, background, bodyRows, bodyColumns } = input
   const { Box, Text, Input, Button } = ui
-  const docked = input.placement === 'dock'
+  const docked = input.placement !== 'inline'
   const width = bodyColumns - 4
   const footer = FOOTER[menu.level]
   const opened = plugins.find(({ id }) => id === menu.focus)

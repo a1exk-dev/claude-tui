@@ -61,9 +61,10 @@ function host(on: On, world: World = {}) {
     world.toasts?.push(e.text)
     return { value: undefined }
   })
-  on('ui.focus', () => ({}))
+  // The kit's own `$.ui.focus` names ctui's element, which a hook with no `plugin` doesn't hear.
+  on('ui.focus', { plugin: '*' }, () => ({}))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
-  on('env.set', () => ({ value: undefined }))
+  on('env.set', () => ({ value: {} }))
   return seen
 }
 
@@ -73,7 +74,7 @@ const start = ($: Engine) => $.session.start({ cwd: '/srv/x', surface: 'terminal
 const run = ($: Engine, args = '') =>
   $.command.run({ command: 'ctui', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 150 } })
 
-const menu = ($: Engine, placement: 'dock' | 'inline' = 'dock') =>
+const menu = ($: Engine, placement: 'dock' | 'inline' | 'widget' = 'dock') =>
   $.ui.mount({
     plugin: 'ctui',
     surface: 'terminal',
@@ -236,12 +237,18 @@ test('/ctui opens while a reply streams, and the reply keeps streaming', async (
   expect(end.done === true && end.value.answer).toBe('Hello')
 })
 
-test('docked, the menu fills the body rows; inline it fits its content', async ($, on) => {
+// `widget` is a minimized pane in the desktop app; the engine says to draw any seat but `inline` as `dock`.
+for (const placement of ['dock', 'widget'] as const) {
+  test(`seated as ${placement}, the menu fills the body rows`, async ($, on) => {
+    host(on)
+    await run($)
+    expect((await (await menu($, placement)).find({ type: 'Box' }))?.props).toMatchObject({ width: 42, height: 30 })
+  })
+}
+
+test('inline, the menu fits its content', async ($, on) => {
   host(on)
   await run($)
-  const docked = await menu($)
-  expect((await docked.find({ type: 'Box' }))?.props).toMatchObject({ width: 42, height: 30 })
-  await docked.unmount()
   expect((await (await menu($, 'inline')).find({ type: 'Box' }))?.props).not.toHaveProperty('height')
 })
 
@@ -323,7 +330,7 @@ test('a refused menu read at session start still starts the session, ticks and d
   mock.env(on, {})
   // What the boot reads beneath the plugin, so the hook runs to its end.
   on('session.cwd', () => ({ value: '/srv/x' }))
-  on('session.version', () => ({ value: { version: '2.1.300' } }))
+  on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000 }, rateLimits: [] } }))
   on('tool.list', () => ({ value: [] }))
   on('fs.exists', () => ({ value: false }))

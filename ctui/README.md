@@ -6,7 +6,7 @@ ctui is a [mod](https://code.claude.com/docs/en/plugins/mods/overview) for Claud
 
 ![The sidebar with every section expanded](https://raw.githubusercontent.com/a1exk-dev/claude-tui/main/docs/design/sidebar-3-all-expanded.png)
 
-Needs Claude Code 2.1.292 or later. Tested with 2.1.300.
+Needs Claude Code 2.1.292 or later. Tested with 2.1.358.
 
 ## Install
 

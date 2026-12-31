@@ -16,7 +16,7 @@ The sidebar folded and expanded. ctui also restyles the Read, Edit and Bash rows
 
 ## Install
 
-Needs Claude Code 2.1.292 or later. Tested with 2.1.300.
+Needs Claude Code 2.1.292 or later. Tested with 2.1.358.
 
 ```text
 /plugin marketplace add a1exk-dev/claude-tui
