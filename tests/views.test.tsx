@@ -154,6 +154,29 @@ test('a click on a shell opens its command, its state and its live output', asyn
   expect((await textsOf(view)).at(-1)).toBe('PASS one\nPASS two\n')
 })
 
+test('the view follows the width of the terminal while it is docked, and asks for none over the whole window', async ($, on) => {
+  const world = worldOf({ file: 'PASS one\n' })
+  const { clock, view: first } = await shellView($, on, world)
+  await first.unmount()
+  world.opens.length = 0
+  const draw = async (placement: 'full' | 'dock', bodyColumns: number, columns: number) => {
+    const view = await $.ui.mount({
+      plugin: 'ctui',
+      surface: 'terminal',
+      component: 'Pane',
+      requestId: 'view',
+      props: { title: 'Shell output', isFocused: false, bodyColumns, placement, scroll: { offset: 0, bodyRows: 60 }, view: {} },
+      viewport: { columns, rows: 40, isFullscreen: true },
+    })
+    await clock.settle()
+    await view.unmount()
+  }
+  await draw('full', 170, 170)
+  expect(world.opens).toEqual([])
+  await draw('dock', 42, 127) // docked beside a prompt with text, widened to 170 columns
+  expect(world.opens.map(({ id, columns, focus }) => [id, columns, focus])).toEqual([['view', 53, undefined], ['sidebar', 53, undefined]])
+})
+
 test('the view of a shell stays open after the end, with its last output and its state', async ($, on) => {
   const world = worldOf({ file: 'one\n' })
   const { clock, view, sidebar } = await shellView($, on, world)
