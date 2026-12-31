@@ -103,7 +103,7 @@ export function sidebar(input: SidebarInput): { tree: RenderElement; maxScroll: 
         {control({ kind: 'fold', id: plugin.id }, folded ? FOLDED : EXPANDED)}
         {ui.foldRow(key, width - 1, {
           title: plugin.title,
-          // A plugin's tree crosses to the surface module as plain data.
+          // A plugin's tree or tally crosses to the surface module as plain data.
           right: right as JsonValue,
           main: c.main,
           muted: c.muted,

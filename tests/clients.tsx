@@ -1,6 +1,6 @@
-import type { ClientSurface, ElementTable } from 'claude-code'
+import type { ClientSurface, ElementTable, JsonValue } from 'claude-code'
 
-import FoldRow from '../hooks/foldrow'
+import FoldRow, { type FoldRowProps } from '../hooks/foldrow'
 import Press from '../hooks/press'
 import type { SidebarInput } from '../hooks/sidebar'
 import Spinner from '../hooks/spinner'
@@ -29,4 +29,11 @@ export function clientsAsTrees(table: ElementTable): SidebarInput['ui'] {
     foldRow: (_key, _width, props) => FoldRow(props, surface()),
     sweep: (_key, props) => Spinner(props, surface()),
   }
+}
+
+// A folded section's title row with `right` at its right, as `sidebar.tsx`
+// draws a summary. Its second Text is the summary.
+export const titleRow = (ui: SidebarInput['ui'], right: unknown) => {
+  const props: FoldRowProps = { title: 'T', right: (right ?? null) as JsonValue, main: 'text', muted: 'inactive', accent: 'suggestion', scope: 't' }
+  return ui.foldRow('t', 36, props)
 }

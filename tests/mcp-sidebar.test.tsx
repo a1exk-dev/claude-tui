@@ -4,7 +4,7 @@ import { type Engine, expect, mock, test } from 'claude-code/testing'
 import { colors } from '../plugins/colors'
 import mcp from '../plugins/mcp'
 import type { McpRow } from '../types'
-import { clientsAsTrees } from './clients'
+import { clientsAsTrees, titleRow } from './clients'
 
 // The `mcp` Sidebar plugin: its view with sample rows, and a scenario where
 // `.claude.json`'s disabled list drives `off` through register.tsx's hooks.
@@ -38,7 +38,7 @@ async function draw($: Engine, on: On, part: 'view' | 'summary', rows: McpRow[])
     const drawn =
       part === 'view'
         ? mcp.view({ mcp: rows }, ui, { enable: true }, 36, colors())
-        : mcp.summary?.({ mcp: rows }, ui, { enable: true }, 36, colors())
+        : titleRow(ui, mcp.summary?.({ mcp: rows }, ui, { enable: true }, 36, colors()))
     return <ui.Box flexDirection="column">{drawn}</ui.Box>
   })
   return $.ui.mount({ ...PANE, plugin: 'test', requestId: 'unit' })
@@ -50,10 +50,9 @@ const AUTH = '\u{f0028}' // nf-md-alert_circle
 const CONNECTING = '\u{f043e}' // nf-md-radiobox_marked
 const DOWN = '\u{f0159}' // nf-md-close_circle
 const OFF = '\u{f0377}' // nf-md-minus_circle_outline
-// A busy row draws the sweep in the glyph cell instead; at rest its Client
-// draws the first frame, and a fold line's busy term the frozen sixth.
+// A busy row draws the sweep in the glyph cell instead, and a folded title's
+// busy term sweeps too; before a tick each draws the first frame.
 const SWEEP_1 = '\u{f0a9e}' // nf-md-circle_slice_1
-const SWEEP_6 = '\u{f0aa3}' // nf-md-circle_slice_6
 const SWEEP_FRAMES = Array.from({ length: 8 }, (_, index) => String.fromCodePoint(0xf0a9e + index))
 const CIRCLES = new RegExp(`^[${OK}${AUTH}${CONNECTING}${DOWN}${OFF}${SWEEP_1}]`, 'u')
 
@@ -162,27 +161,27 @@ test('folded, a tally of the states present, each in its role, in state order', 
   let rows: McpRow[] = [...ROWS, { server: 'x', label: 'x', source: 'dynamic', state: 'ok', tools: 3 }]
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     const ui = clientsAsTrees($.ui.resolve(e))
-    return <ui.Box>{mcp.summary?.({ mcp: rows }, ui, { enable: true }, 36, colors()) ?? <ui.Text>none</ui.Text>}</ui.Box>
+    return <ui.Box>{titleRow(ui, mcp.summary?.({ mcp: rows }, ui, { enable: true }, 36, colors()))}</ui.Box>
   })
   const pane = await $.ui.mount({ ...PANE, plugin: 'test', requestId: 'unit' })
   const summary = async (next: McpRow[]) => {
     rows = next
     await pane.redraw()
-    return (await pane.find({ type: 'Text' }))?.text
+    return (await pane.findAll({ type: 'Text' }))[1]?.text
   }
   expect(await summary(rows)).toBe(`${OK}  3  ${AUTH}  1  ${CONNECTING}  1  ${DOWN}  1  ${OFF}  1`)
   const terms = await pane.findAll({ type: 'Text', text: /^\S {2}\d$/u })
   expect(terms.map((term) => term.props.color)).toEqual(['success', 'warning', 'warning', 'error', 'subtle'])
   // A state with no servers has no term, so the terms sum to the listed servers.
   expect(await summary(ROWS.filter((row) => row.state === 'ok'))).toBe(`${OK}  2`)
-  expect(await summary([])).toBe('none')
+  expect(await summary([])).toBeUndefined()
 
   // Folded, the busy term leads in `warning` however the busy servers' own
-  // states differ, drawing the frozen frame; a busy server leaves its state
-  // term, so the terms still sum to the server count.
+  // states differ; a busy server keeps its state term, so the state terms
+  // still sum to the server count.
   const working = ROWS.map((row) => (row.state === 'ok' || row.state === 'down' ? { ...row, busy: true as const } : row))
   expect(await summary(working)).toBe(
-    `${SWEEP_6}  3  ${OK}  2  ${AUTH}  1  ${CONNECTING}  1  ${DOWN}  1  ${OFF}  1`,
+    `${SWEEP_1}  3  ${OK}  2  ${AUTH}  1  ${CONNECTING}  1  ${DOWN}  1  ${OFF}  1`,
   )
   expect((await pane.findAll({ type: 'Text', text: /^\S {2}\d$/u })).map((term) => term.props.color)).toEqual([
     'warning',
@@ -518,7 +517,7 @@ test('two overlapping calls leave the row busy until the second ends', async ($,
   // the glyph cell is the Client's, so the row's own text starts at the gap.
   expect(await sentryRow(pane)).toEqual({
     text: '  sentrydynamic · 1 tool',
-    sweep: { frames: SWEEP_FRAMES, ms: 100, color: 'success' },
+    sweep: { frames: SWEEP_FRAMES, still: '\u{f0aa3}', ms: 100, color: 'success' },
   })
   answers[0]?.(OK_RESULT)
   await first
@@ -573,7 +572,7 @@ test('a call to a down server sweeps in error without changing its state text', 
   // saying "the last read said down", and the sweep takes the row's own role.
   expect(await sentryRow(pane)).toEqual({
     text: '  sentrydynamic · down',
-    sweep: { frames: SWEEP_FRAMES, ms: 100, color: 'error' },
+    sweep: { frames: SWEEP_FRAMES, still: '\u{f0aa3}', ms: 100, color: 'error' },
   })
   // The header count is about reachability, not work.
   expect(await pane.find({ type: 'Text', text: '0/1', in: 'foldrow-mcp' })).toBeDefined()
@@ -646,7 +645,7 @@ test('folded with a busy server, the busy term leads and the terms sum to the se
   await pane.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'foldrow-mcp' })
   const terms = await pane.findAll({ type: 'Text', text: /^\S {2}\d$/u, in: 'foldrow-mcp' })
   expect(terms.map((term) => [term.text, term.props.color])).toEqual([
-    [`${SWEEP_6}  1`, 'warning'],
+    [`${SWEEP_1}  1`, 'warning'],
     [`${OK}  2`, 'success'],
     [`${OFF}  1`, 'subtle'],
   ])

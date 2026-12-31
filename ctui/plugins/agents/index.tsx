@@ -1,13 +1,16 @@
 import { formatElapsed } from '../../hooks/format'
 import type { Task } from '../../types'
-import { frozenSweep, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from '../marks'
+import { IN_PROGRESS, lead, type Mark, MARKS, SWEEP_ROLE, sweeping, tally } from '../marks'
 import type { SidebarPlugin } from '../plugin'
 
 // An ended row's mark from the Sidebar's shared circle vocabulary
 // (`plugins/marks.tsx`). A row ends `completed`, `failed`,
 // `killed` or `interrupted` (MEMORY.md "Task ends come from notifications and
-// the agent list"); every end that is not a success draws the one error circle.
-const ended = (status: string): Mark => (status === 'completed' ? MARKS.checkbox_marked_circle : MARKS.close_circle)
+// the agent list"). Only a failure draws the error circle: a stop, which is
+// every other end word, is no error and draws the grey one.
+const ENDED = { completed: MARKS.checkbox_marked_circle, failed: MARKS.close_circle, stopped: MARKS.minus_circle_outline }
+type End = keyof typeof ENDED
+const endOf = (task: Task): End => (task.status === 'completed' || task.status === 'failed' ? task.status : 'stopped')
 
 // Tasks in start order, each followed by the tasks it holds; `depth` counts
 // held parents.
@@ -21,7 +24,6 @@ function tree(tasks: Record<string, Task>): { task: Task; depth: number }[] {
 }
 
 const isRunning = (task: Task) => task.status === 'running'
-const isCompleted = (task: Task) => task.status === 'completed'
 const running = (tasks: Record<string, Task> = {}) => Object.values(tasks).filter(isRunning).length
 
 // A failure shows its reason; a kill, an interrupt or another engine word shows that word.
@@ -56,7 +58,7 @@ const plugin: SidebarPlugin = {
         ? sweeping(ui, `spinner-${task.id}`, task.label, c, SWEEP_ROLE)
         : [
             <Text color={c.main} wrap="truncate-end">
-              {lead(Text, ended(task.status), c)}
+              {lead(Text, ENDED[endOf(task)], c)}
               <Text color={c.main}>{task.label}</Text>
               {why ? <Text color={c.muted}> · {why}</Text> : null}
             </Text>,
@@ -83,18 +85,18 @@ const plugin: SidebarPlugin = {
   },
   count: ({ tasks }) => `${running(tasks)} running`,
   // Folded, every state the section holds rather than the running ones alone:
-  // a tally whose running term is the frozen sweep (a fold line never
-  // animates). An empty tree has no terms, so it says what it says empty.
-  summary: ({ tasks = {} }, { Text }, _cfg, _width, c) => {
-    const all = Object.values(tasks)
-    const count = (held: (task: Task) => boolean) => all.filter(held).length
+  // a tally, the running ones first. An empty tree has no terms, so it says
+  // what it says empty.
+  summary: ({ tasks = {} }, _ui, _cfg, _width, c) => {
+    const ends = Object.values(tasks).filter((task) => !isRunning(task))
+    const count = (end: End) => ends.filter((task) => endOf(task) === end).length
     return (
       tally(
-        Text,
         [
-          { mark: frozenSweep(SWEEP_ROLE), count: count(isRunning) },
-          { mark: MARKS.checkbox_marked_circle, count: count(isCompleted) },
-          { mark: MARKS.close_circle, count: count((task) => !isRunning(task) && !isCompleted(task)) },
+          { mark: IN_PROGRESS, count: running(tasks) },
+          { mark: ENDED.completed, count: count('completed') },
+          { mark: ENDED.failed, count: count('failed') },
+          { mark: ENDED.stopped, count: count('stopped') },
         ],
         c,
       ) ?? 'nothing running'

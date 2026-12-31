@@ -3,8 +3,8 @@ import { type Engine, expect, test } from 'claude-code/testing'
 
 import type { SidebarInput } from '../hooks/sidebar'
 import { colors } from '../plugins/colors'
-import { frozenSweep, lead, MARKS, SWEEP, sweeping, tally } from '../plugins/marks'
-import { clientsAsTrees } from './clients'
+import { IN_PROGRESS, lead, type Mark, MARKS, SKILL_ICONS, SWEEP, sweeping, tally } from '../plugins/marks'
+import { clientsAsTrees, titleRow } from './clients'
 
 // The Sidebar's shared circle vocabulary: each mark's codepoint and its one
 // colour role, the sweep's frames, and the two helpers every section draws its
@@ -12,10 +12,9 @@ import { clientsAsTrees } from './clients'
 
 // The marks, as codepoints, so a changed glyph shows as a number.
 test('every mark carries its codepoint and its one role', () => {
-  const table = Object.fromEntries(
-    Object.entries(MARKS).map(([name, { glyph, role }]) => [name, [glyph.codePointAt(0)?.toString(16), role]]),
-  )
-  expect(table).toEqual({
+  const table = (marks: Record<string, Mark>) =>
+    Object.fromEntries(Object.entries(marks).map(([name, { glyph, role }]) => [name, [glyph.codePointAt(0)?.toString(16), role]]))
+  expect(table(MARKS)).toEqual({
     checkbox_marked_circle: ['f0133', 'success'],
     checkbox_blank_circle_outline: ['f0130', 'faint'],
     check_circle_outline: ['f05e1', 'success'],
@@ -23,7 +22,15 @@ test('every mark carries its codepoint and its one role', () => {
     radiobox_marked: ['f043e', 'warning'],
     close_circle: ['f0159', 'error'],
     minus_circle_outline: ['f0377', 'faint'],
-    asterisk_circle_outline: ['f1a27', 'muted'],
+  })
+  expect(table(SKILL_ICONS)).toEqual({
+    user: ['f0013', 'muted'],
+    project: ['f0256', 'muted'],
+    'built-in': ['f01a7', 'muted'],
+    mcp: ['f1425', 'muted'],
+    plugin: ['f0a66', 'muted'],
+    synced: ['f0163', 'muted'],
+    other: ['f1a27', 'muted'],
   })
 })
 
@@ -89,27 +96,22 @@ test('a sweeping lead turns in the role it is handed, then the gap and the label
   expect((await pane.find({ type: 'Text', text: /sentry/ }))?.text).toBe('  sentry')
 })
 
-test('a fold line’s working term freezes the sweep at circle_slice_6 in the row’s own role', () => {
-  expect(frozenSweep('error')).toEqual({ glyph: '\u{f0aa3}', role: 'error' })
-  expect(SWEEP.frames[5]).toBe(frozenSweep('warning').glyph)
+test('a folded title’s term in progress carries the sweep and its still mark, in warning', () => {
+  expect(tally([{ mark: IN_PROGRESS, count: 2 }], colors())).toEqual([{ ...SWEEP, color: 'warning', count: 2 }])
+  expect(SWEEP.still).toBe('\u{f0aa3}')
 })
 
 test('a tally draws each term’s mark, two spaces, its count, and two between terms', async ($, on) => {
   const c = colors()
-  const pane = await draw($, on, ({ Text }) =>
-    tally(
-      Text,
-      [
-        { mark: MARKS.checkbox_marked_circle, count: 3 },
-        { mark: frozenSweep('warning'), count: 1 },
-        { mark: MARKS.checkbox_blank_circle_outline, count: 4 },
-      ],
-      c,
-    ),
-  )
-  expect((await pane.find({ type: 'Text', text: /󰄳/ }))?.text).toBe('󰄳  3  󰪣  1  󰄰  4')
+  const terms = [
+    { mark: IN_PROGRESS, count: 1 },
+    { mark: MARKS.checkbox_marked_circle, count: 3 },
+    { mark: MARKS.checkbox_blank_circle_outline, count: 4 },
+  ]
+  const pane = await draw($, on, (ui) => titleRow(ui, tally(terms, c)))
+  expect((await pane.find({ type: 'Text', text: /󰄳/ }))?.text).toBe('󰪞  1  󰄳  3  󰄰  4')
   const roles = (await pane.findAll({ type: 'Text', text: /^\S {2}\d$/u })).map((term) => term.props.color)
-  expect(roles).toEqual(['success', 'warning', 'subtle'])
+  expect(roles).toEqual(['warning', 'success', 'subtle'])
 })
 
 test('a term with no count is left out, and an all-empty tally draws nothing', async ($, on) => {
@@ -118,7 +120,7 @@ test('a term with no count is left out, and an all-empty tally draws nothing', a
     { mark: MARKS.checkbox_marked_circle, count: 0 },
     { mark: MARKS.checkbox_blank_circle_outline, count: 2 },
   ]
-  const pane = await draw($, on, ({ Text }) => tally(Text, terms, c))
+  const pane = await draw($, on, (ui) => titleRow(ui, tally(terms, c)))
   expect((await pane.find({ type: 'Text', text: /󰄰/ }))?.text).toBe('󰄰  2')
-  expect(tally({} as never, [{ mark: MARKS.close_circle, count: 0 }], c)).toBeUndefined()
+  expect(tally([{ mark: MARKS.close_circle, count: 0 }], c)).toBeUndefined()
 })

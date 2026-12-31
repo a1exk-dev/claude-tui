@@ -1,7 +1,7 @@
 import type { ElementTable, RenderElement, RenderNode } from 'claude-code'
 
 import type { SectionConfig } from '../hooks/config'
-import type { FoldRowProps } from '../hooks/foldrow'
+import type { FoldRowProps, TallyTerm } from '../hooks/foldrow'
 import type { PressProps } from '../hooks/press'
 import type { GitSnapshot, McpRow, SkillRow, Task, Todo, Usage, Versions } from '../types'
 import type { Colors } from './colors'
@@ -46,6 +46,7 @@ type Draw<T> = (data: SidebarData, ui: SidebarUi, cfg: SectionConfig, width: num
 // terminal's foreground, not the theme's.
 // `view` returns one node per row. A `section` gets a header row with a fold
 // button: `count` shows at its right while expanded, `summary` while folded.
+// A `summary` that counts states is a `tally` (`marks.tsx`), whose mark in progress moves.
 // A `list` section is capped at `cap` rows, 4 unless it sets its own.
 export type SidebarPlugin = {
   id: SidebarId
@@ -56,5 +57,5 @@ export type SidebarPlugin = {
   cap?: number
   view: Draw<readonly RenderNode[]>
   count?: Draw<RenderNode | undefined>
-  summary?: Draw<RenderNode | undefined>
+  summary?: Draw<RenderNode | TallyTerm[] | undefined>
 }
