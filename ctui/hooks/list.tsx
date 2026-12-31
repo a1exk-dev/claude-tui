@@ -13,13 +13,14 @@ import type { RowProps, TextRun } from './row'
 //
 // An item is what a click opens or closes in a section: `more:<list>` is the
 // rest of a Long list, `closed:<list>` a Closed list, `text:<row>` the text of a
-// row, and `rows:<row>` the rows below a row. `$.state` holds the open items of
-// each section.
+// row, and `rows:<row>` the rows below a row. The list that a click shows has the
+// name of its own item, as `more:closed:<list>`. `$.state` holds the open items
+// of each section.
 
 export type OpenItems = Record<string, readonly string[]>
 
 // The open items after a click on `item`. One text is open in a section at a time,
-// and the rest of a Long list closes with the row that holds the list.
+// and the rest of a Long list closes with the item that shows the list.
 export function toggleItem(open: OpenItems, section: string, item: string): OpenItems {
   const items = open[section] ?? []
   const isText = (held: string) => held.startsWith('text:')
@@ -126,7 +127,7 @@ export function closedList(
   return [
     { node: '' },
     clickRow(draw, item, { name: runsOf(text, 'muted', draw.colors), detail: [sign] }),
-    ...(isOpen ? longList(draw, list, entries, limit) : []),
+    ...(isOpen ? longList(draw, item, entries, limit) : []),
   ]
 }
 
