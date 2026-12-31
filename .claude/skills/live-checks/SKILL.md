@@ -10,7 +10,7 @@ disable-model-invocation: true
 costs — so every resize, `/theme`, `setopt` and fold happens inside its session. You are the **lead**: run the
 gate, spawn one subagent per scenario, merge the rows they return into one report, print its path.
 
-One run spends 8 boots, 14 model turns (a floor, not an estimate: a pass has spent 14) and about 550 MB of
+One run spends 8 boots, 14 model turns (a floor, not an estimate) and about 550 MB of
 temp churn. The model and effort it runs on, and which pull request runs it, are the operator's call:
 `CONTRIBUTING.md` holds both, and the report's version block records what this run used.
 
@@ -257,10 +257,10 @@ the same turn. Drive `todo/spinner-animates`, `todo/fold-line-animates` and `tod
 | Check | Drive | `measured` carries |
 |---|---|---|
 | `todo/own-list-hidden` | boot at 150×45, turn 1, then `grep ctrl+t`, `dump`; `key \x14`, `dump` | no list under the spinner, the footer reading `ctrl+t to show tasks`, and Claude Code's own list after ctrl+t |
-| `todo/spinner-animates` | `anim 2 0.3 <the in-progress task's text>` | the in-progress cell's glyph in each of the two samples, ~300 ms apart |
+| `todo/spinner-animates` | `anim 2 0.3 <the first words of the in-progress task's name>` | the in-progress cell's glyph in each of the two samples, ~300 ms apart |
 | `todo/fold-line-animates` | `grep Todo:` for the title row, then, inside the hold above, `click 113 <that row>` to fold, `anim 2 0.3 Todo:`. Then `click <the column of the moving mark> <that row>` to unfold, and `grep Todo:` | the folded `Todo:` row's in-progress term in each of its two samples, which **differ**, and the arrow `▼` after the click on the moving mark's own cell. A turn that finished its list before the second folded sample is a FAIL naming what the row showed |
 | `todo/spinner-focused` | `key \x18\t`, then `anim 2 0.3 <the same text>` | the glyph differing across the samples while the Sidebar holds the engine-granted focus |
-| `todo/glyph-columns` | `grep` a completed task's text for its row, then `cells <row> 112 118` over that row | the `checkbox_marked_circle` codepoint at content column 0, its `fg`, the two gap cells, and the task's first text cell at content column 3 |
+| `todo/glyph-columns` | after turn 1, `grep all done` for its row (with a task still open, the text of the last completed one), then `cells <row> 112 118` over that row | the `checkbox_marked_circle` codepoint at content column 0, its `fg`, the two gap cells, and the first text cell at content column 3 |
 | `todo/no-dock-100-cols` | wait until no turn runs (`grep esc to interrupt` finds no row), then `resize 100 45`. Then send the third turn, `mark one task completed and the next one in progress, then run "timeout 30 tail -f /dev/null" with Bash in the foreground and wait for it`. While it runs, `grep ctrl+t`, `dump`. A resize during a turn leaves the list hidden, because the turn's task calls ran while docked: that reading is not a FAIL, so send the third turn and read again | Claude Code's list drawn under the spinner and the footer reading `ctrl+t to hide tasks` |
 
 ## Scenario 7: `cost-cold-cache` — 2 checks

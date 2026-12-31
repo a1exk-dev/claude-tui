@@ -25,6 +25,7 @@ export type SidebarData = {
   now?: number
   mcp?: McpList
   todo?: Todo
+  mainTurn?: boolean // the main turn runs
   skills?: SkillList
   tasks?: Record<string, Task> // what runs, and what ended since the last change of the session
   ended?: readonly EndedWork[] // the newest end first
@@ -67,11 +68,10 @@ export type DataPlugin = Plugin & {
 // `view` returns one node per row. A `section` gets a header row with a fold
 // button: `count` shows at its right while expanded, `summary` while folded.
 // A `summary` that counts states is a `tally` (`marks.tsx`), whose mark in progress moves.
-// A `list` section is capped at `cap` rows, 4 unless it sets its own.
+// A `list` section is capped at 4 rows.
 export type DrawnPlugin = Plugin & {
   slot: 'header' | 'section' | 'footer'
   list?: true
-  cap?: number
   view: Draw<readonly RenderNode[]>
   count?: Draw<RenderNode | undefined>
   summary?: Draw<RenderNode | TallyTerm[] | undefined>

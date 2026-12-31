@@ -35,6 +35,7 @@ const DATA: SidebarData = {
     [{ tool: 'mcp__playwright__browser_click', count: 2, failed: 0 }],
     [],
   ),
+  mainTurn: true,
   todo: {
     tools: 'task',
     items: [

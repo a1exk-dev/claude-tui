@@ -14,6 +14,6 @@ export function drawView(plugin: DrawnPlugin, folded: boolean, data: SidebarData
   return {
     // A plugin's tree or tally crosses to the surface module as plain data.
     right: right as JsonValue,
-    body: longList(draw, '0', entries, plugin.list ? plugin.cap : 'all'),
+    body: longList(draw, '0', entries, plugin.list ? undefined : 'all'),
   }
 }
