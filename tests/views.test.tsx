@@ -16,12 +16,12 @@ type World = {
   messages?: Record<string, SessionMessage[]> // absent: Claude Code refuses them
   agents?: AgentInfo[]
   focused?: string
-  panes: Set<string>
+  panes: Map<string, string | undefined> // the title of each open pane
   calls: string[]
   opens: PaneOpenArgs[]
   reads: string[]
 }
-const worldOf = (fields: Partial<World> = {}): World => ({ outputPath: OUTPUT, file: '', panes: new Set(['sidebar']), calls: [], opens: [], reads: [], ...fields })
+const worldOf = (fields: Partial<World> = {}): World => ({ outputPath: OUTPUT, file: '', panes: new Map([['sidebar', 'Sidebar']]), calls: [], opens: [], reads: [], ...fields })
 
 const bytesOf = (text: string) => new TextEncoder().encode(text)
 
@@ -69,11 +69,11 @@ function host(on: On, world: World) {
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.invalidate', () => ({ value: undefined }))
-  on('ui.panes', () => ({ value: [...world.panes].map((id): UiPane => ({ id, title: id, isShown: true, isFocused: id === world.focused, isPlaced: true })) }))
+  on('ui.panes', () => ({ value: [...world.panes].map(([id, title = id]): UiPane => ({ id, title, isShown: true, isFocused: id === world.focused, isPlaced: true })) }))
   on('ui.open', (_, e) => {
     world.calls.push(`open ${e.id}`)
     world.opens.push(e)
-    world.panes.add(e.id)
+    world.panes.set(e.id, e.title)
     return { value: { isPlaced: true } }
   })
   on('ui.close', (_, e) => {
@@ -143,7 +143,7 @@ async function shellView($: Engine, on: On, world: World, command?: string) {
 test('a click on a shell opens its command, its state and its live output', async ($, on) => {
   const world = worldOf({ file: 'PASS one\n' })
   const { clock, view } = await shellView($, on, world, 'npm test \\\n  --watch')
-  expect(world.opens).toMatchObject([{ id: 'view', title: 'Shell output', focus: true, closeOnEscape: true, placement: 'full' }])
+  expect(world.opens.at(-1)).toMatchObject({ id: 'view', title: 'Shell output', focus: true, closeOnEscape: true, placement: 'full' })
   expect(await textsOf(view)).toEqual(['Shell output', 'Running', 'esc', 'npm test \\ --watch', 'PASS one\n'])
   world.file += 'PASS two\n'
   await clock.advance(1000)
@@ -164,7 +164,7 @@ test('the view of a shell stays open after the end, with its last output and its
   await clock.advance(5000)
   expect(await textsOf(view)).toEqual(ended)
   expect(await openers(sidebar)).toEqual([])
-  expect(world.calls).toEqual(['open view'])
+  expect(world.calls).toEqual(['open sidebar', 'open view'])
 })
 
 for (const { name, end, expected } of [
@@ -219,19 +219,40 @@ test('after /clear the view closes, because its session is gone', async ($, on) 
   const { clock } = await shellView($, on, world)
   isCleared = true
   await clock.advance(1000)
-  expect(world.calls).toEqual(['open view', 'close view'])
+  expect(world.calls).toEqual(['open sidebar', 'open view', 'close view'])
 })
 
 for (const { name, focused, calls } of [
-  { name: 'at rest, the view opens and the Sidebar stays', focused: undefined, calls: ['open view'] },
+  { name: 'at rest, the Sidebar opens again for the name of its tab, and then the view opens in front', focused: undefined, calls: ['open sidebar', 'open view'] },
   { name: 'with the keyboard in the Sidebar, the Sidebar closes and opens again behind the view', focused: 'sidebar', calls: ['close sidebar', 'open view', 'open sidebar'] },
 ]) {
   test(name, async ($, on) => {
     const world = worldOf({ ...(focused && { focused }) })
     await shellView($, on, world)
     expect(world.calls).toEqual(calls)
+    expect(world.panes.get('sidebar')).toBe('Main session')
   })
 }
+
+test('the tab of the Sidebar has the name Main session only while the view is open', async ($, on) => {
+  const world = worldOf()
+  const { clock, view } = await shellView($, on, world)
+  world.calls.length = 0
+  await clock.advance(2000)
+  expect(world.calls).toEqual([])
+  expect(world.panes.get('sidebar')).toBe('Main session')
+  await view.press({ key: 'view-esc' })
+  await clock.advance(2000)
+  expect(world.calls).toEqual(['close view', 'open sidebar'])
+  expect(world.panes.get('sidebar')).toBe('Sidebar')
+})
+
+test('when another mod refuses the new name of the tab, the view still opens', async ($, on) => {
+  const world = worldOf()
+  on('ui.open', { id: 'sidebar' }, () => ({ deny: 'refused by acme' }))
+  await shellView($, on, world)
+  expect(world.calls).toEqual(['open view'])
+})
 
 test('a long command gets shorter by its cells, so its row keeps the time and one line', async ($, on) => {
   const { sidebar } = await shellView($, on, worldOf(), `echo ${'漢字'.repeat(20)}`)
@@ -264,7 +285,7 @@ test('a click on a subagent opens its messages, which follow the subagent until 
   expect((await openers(sidebar)).map(([key]) => key)).toEqual([AGENT_KEY])
   await sidebar.press({ key: AGENT_KEY })
   await clock.settle()
-  expect(world.opens).toMatchObject([{ id: 'view', title: 'Subagent', focus: true, closeOnEscape: true, placement: 'full' }])
+  expect(world.opens.at(-1)).toMatchObject({ id: 'view', title: 'Subagent', focus: true, closeOnEscape: true, placement: 'full' })
   const view = await paneOf($, 'view', { bodyColumns: 100 })
   expect(await textsOf(view)).toEqual(['Subagent', 'esc', 'Explore · list work dir', 'List the folder.', 'I **look**.'])
 
@@ -276,7 +297,7 @@ test('a click on a subagent opens its messages, which follow the subagent until 
   const reads = world.reads.length
   await clock.advance(5000)
   expect(world.reads).toHaveLength(reads)
-  expect(world.calls).toEqual(['open view'])
+  expect(world.calls).toEqual(['open sidebar', 'open view'])
 })
 
 test('a subagent whose messages Claude Code refuses has a row with no click', async ($, on) => {
