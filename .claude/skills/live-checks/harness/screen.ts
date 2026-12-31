@@ -17,8 +17,8 @@ const cellAt = (term: Terminal, y: number, x: number): IBufferCell | undefined =
 /** One cell's drawing attributes, the form every check reads a theme role off. */
 const attrs = (cell: IBufferCell | undefined): string =>
   cell
-    ? `fg=${color(cell, 'fg')} bg=${color(cell, 'bg')} b=${bit(cell.isBold())} u=${bit(cell.isUnderline())}`
-    : 'fg=default bg=default b=0 u=0'
+    ? `fg=${color(cell, 'fg')} bg=${color(cell, 'bg')} b=${bit(cell.isBold())} u=${bit(cell.isUnderline())} i=${bit(cell.isInverse())}`
+    : 'fg=default bg=default b=0 u=0 i=0'
 
 interface Run {
   key: string
@@ -71,7 +71,7 @@ export const dumpbg = (term: Terminal): string[] =>
 export const grep = (term: Terminal, needle: string): string[] =>
   dump(term).filter((row) => row.slice(4).includes(needle))
 
-/** Per-cell colors over a column range of one row: `(y,x) 'c' fg=… bg=… b=<bold> u=<underline>`. */
+/** Per-cell colors over a column range of one row: `(y,x) 'c' fg=… bg=… b=<bold> u=<underline> i=<inverse>`. */
 export const cells = (term: Terminal, y: number, from: number, to: number): string[] => {
   const out: string[] = []
   for (let x = from; x <= to; x++) {
@@ -82,7 +82,7 @@ export const cells = (term: Terminal, y: number, from: number, to: number): stri
   return out
 }
 
-/** One row as its runs of fg/bg/bold, with the run's text — how a theme role is read off a row. */
+/** One row as its runs of equal attributes, with the run's text — how a theme role is read off a row. */
 export const runs = (term: Terminal, y: number): string[] =>
   rowRuns(term, y, attrs)
     .filter((run) => run.text.trim())

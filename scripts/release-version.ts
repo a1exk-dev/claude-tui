@@ -22,8 +22,16 @@ const latestTag = (tags: string[]): Semver | undefined =>
     .sort(compare)
     .at(-1)
 
+const gitTags = (...args: string[]) => execFileSync('git', ['tag', ...args], { encoding: 'utf8' }).split('\n').filter(Boolean)
+
 // The repo's tags that start with v, for nextVersion, which ignores any that are not v<semver>.
-export const versionTags = () => execFileSync('git', ['tag', '--list', 'v*'], { encoding: 'utf8' }).split('\n').filter(Boolean)
+export const versionTags = () => gitTags('--list', 'v*')
+
+// The same tags as they were before the merge commit. A second run of the release job
+// then gets the version of the first run, which already tagged that commit.
+export const versionTagsBefore = (mergeSha: string) => gitTags('--list', 'v*', '--no-contains', mergeSha)
+
+export const tagsOn = (sha: string) => gitTags('--points-at', sha)
 
 export function nextVersion(headRef: string, tags: string[]): string {
   const latest = latestTag(tags)
@@ -43,8 +51,8 @@ export function nextVersion(headRef: string, tags: string[]): string {
 
 // The version a merge of headRef into main gets, and its changelog entry. Fails unless
 // that entry is on top of the changelog and plugin.json's version equals it.
-export function checkedRelease(headRef: string): { version: string; notes: string } {
-  const version = nextVersion(headRef, versionTags())
+export function checkedRelease(headRef: string, tags = versionTags()): { version: string; notes: string } {
+  const version = nextVersion(headRef, tags)
   const notes = topEntry(readFileSync(CHANGELOG, 'utf8'), version)
   assertManifestVersion(readFileSync(MANIFEST, 'utf8'), version)
   return { version, notes }

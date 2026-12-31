@@ -2,15 +2,19 @@
 
 ## Sidebar
 
-The docked pane the mod draws beside the transcript, specified by the renders in `docs/design/`. It is a mod `Pane`, not a native Claude Code panel: the Sidebar is the pane's body, and the frame around it (rule, `✕`, background) is Claude Code's. It shows the enabled **Sidebar plugins** in registry order. It exists only docked: where Claude Code would seat it inline above the prompt, the Sidebar is hidden.
+The docked pane the mod draws beside the transcript, specified by the renders in `docs/design/`. It is a mod `Pane`, not a native Claude Code panel: the Sidebar is the pane's body, and the frame around it (rule, `✕`, background) is Claude Code's. It shows the enabled **Sidebar plugins** in the order that the `order` setting gives. It exists only docked: where Claude Code would seat it inline above the prompt, the Sidebar is hidden.
 
 ## Sidebar plugin
 
-A pure module in `ctui/plugins/<id>/` that draws one foldable block of the **Sidebar**: `git` (header), `context`, `limits`, `todo`, `skills`, `mcp`, `agents` ("Agents & shells"), or `versions` (footer). The `git` header and `versions` footer are always on and never move. A section between them is enabled by the `<id>_enable` setting or in the `/ctui` menu's Plugins screen, and drawn in the order the `order` setting gives. Its folded state is separate from enablement. It is not a Claude Code plugin: "the plugin" alone means `ctui`, the Claude Code plugin this repo ships.
+A pure module in `ctui/plugins/<id>/` for one block of the **Sidebar**: `git` (header), `context`, `speed`, `limits`, `todo`, `skills`, `mcp`, `agents` ("Agents & shells"), or `versions` (footer). The `git` header and `versions` footer are always on, never move, never fold, and draw themselves. A section between them folds, and gives plain data that one renderer draws. It is enabled by the `<id>_enable` setting or in the `/ctui` menu's Plugins screen. Its folded state is separate from enablement. It is not a Claude Code plugin: "the plugin" alone means `ctui`, the Claude Code plugin this repo ships.
 
 ## External Sidebar plugin
 
-A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. The code does not have this design yet: each section of ctui still draws itself.
+A section of the **Sidebar** that another author's Claude Code plugin gives to ctui, for example `acme.weather`. It obeys the same contract as a section of ctui: it is plain data that ctui checks and draws, never the author's own elements. Its id has two or more parts with dots, and the id of a section of ctui has none. The person can fold, move and hide it like each other section. It is not the author's plugin: that plugin sends the section, and the section goes away with it. `ctui/types/contract.d.ts` holds the contract, `docs/author-guide.md` explains it to an author, and `examples/acme-weather/` is the sample plugin. The sections of ctui also use **internal parts**, such as bars, strips, charts and nested rows, that the contract does not have.
+
+## Start state
+
+The fold from which a section of the **Sidebar** starts: `last`, `folded` or `expanded`. `last` is the default and means the **saved fold state**, one per section, which all sessions share and which each click then changes. With `folded` or `expanded`, a click holds only until Claude Code stops and changes no saved fold state. The start state is a setting; the saved fold state is not, so a reset of the settings keeps it.
 
 ## In progress
 
@@ -21,15 +25,19 @@ The one state that the **Sidebar** draws motion for. A row is in progress in 4 c
 - An `mcp` server is in progress when it has one or more calls in flight.
 - A `skills` row is in progress when Claude loads that skill through the `Skill` tool. The load includes the time that the skill waits for approval. After the load, the row only tells that the session used the skill.
 
-An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice. The code does not have that design yet. In the code, a `skills` row is never in progress. The mark of a `todo` item in progress also moves when the main turn does not run.
+An `mcp` server that connects is not in progress, because it waits. Do not call the state "working" or "busy": busy names only the `mcp` case. Before you change a mark or its motion, read `docs/adr/0005-sidebar-marks-follow-opencode.md` for the cause of each choice.
 
 ## Long list
 
-A list in a **Sidebar plugin** that shows some of its rows and hides the rest: its first rows, or in `todo` the last done item, the items in progress and the next 2 waiting items. `↓ more` at the right edge opens it, and `↑ less` closes it. The two texts name only this list, never hidden scroll rows. Compare **Closed list**, which shows no item until a click. The code does not have this design yet: it draws `▸ N more` and `▾ show less`, and uses `↓ more` for the scroll.
+A list in a **Sidebar plugin** that shows some of its rows and hides the rest: its first rows, or in `todo` the last done item, the items in progress and the next 2 waiting items. `↓ more` at the right edge opens it, and `↑ less` closes it. The two texts name only this list, never hidden scroll rows. Compare **Closed list**, which shows no item until a click.
 
 ## Closed list
 
-A second list in a **Sidebar plugin** for the items of less interest, for example ended subagents. It starts with no item visible: one row with a text such as `2 ended`, and `+` at the right edge. A click shows the items and changes the sign to `−`. An open Closed list can itself be a **Long list**. The code does not have this design yet.
+A second list in a **Sidebar plugin** for the items of less interest, for example ended subagents. It starts with no item visible: one row with a text such as `2 ended`, and `+` at the right edge. A click shows the items and changes the sign to `−`. An open Closed list can itself be a **Long list**. In the code, `skills`, `mcp` and `agents` have one.
+
+## View
+
+The pane of **ctui** that shows one background shell or one subagent over the whole window: the live output of the shell, or the messages of the subagent. A click on a row of Agents & shells opens it, and `esc` closes it. It only reads, so it never stops the shell or the subagent. It is not Claude Code's own view of a subagent (`$.ui.view`), where `esc` stops a running subagent. It is also not the `view` function of a **Sidebar plugin** that draws itself.
 
 ## Theme
 

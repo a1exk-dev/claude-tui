@@ -2,6 +2,8 @@
 
 A [mod](https://code.claude.com/docs/en/plugins/mods/overview) for Claude Code, built around a sidebar docked beside the transcript.
 
+Needs Claude Code 2.1.346 or later. Tested with 2.1.358.
+
 ![The sidebar with every section folded](docs/design/sidebar-1-all-folded.png)
 
 ![The sidebar with every section expanded](docs/design/sidebar-3-all-expanded.png)
@@ -12,11 +14,9 @@ The sidebar folded and expanded. ctui also restyles the Read, Edit and Bash rows
 
 ![The Themes screen of the /ctui menu](docs/design/menu-4-themes.png)
 
-`/ctui` opens the settings menu: turn sidebar sections on or off, reorder them, change each one's settings, and pick a theme.
+`/ctui` opens the settings menu: turn sidebar sections on or off, reorder them, change each one's settings, pick a theme, and reset what you changed.
 
 ## Install
-
-Needs Claude Code 2.1.292 or later. Tested with 2.1.300.
 
 ```text
 /plugin marketplace add a1exk-dev/claude-tui
@@ -29,6 +29,7 @@ The sidebar docks only in fullscreen, in a terminal 110 or more columns wide. Te
 
 - [`ctui/README.md`](ctui/README.md): what ctui does and how to set it up.
 - [`docs/configuration.md`](docs/configuration.md): every setting, and the known differences from the renders.
+- [`docs/author-guide.md`](docs/author-guide.md): how to add a section to the sidebar from your own plugin.
 - [`ctui/CHANGELOG.md`](ctui/CHANGELOG.md): what each release changed.
 
 ## Developing

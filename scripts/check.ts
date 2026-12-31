@@ -145,6 +145,8 @@ if (!/^\d+\.\d+\.\d+$/.test(pin)) error(`the Claude Code pin must be an exact ve
 // The engine heads the types it writes with its version; claude-code-tools has no such line.
 const floorWritten = /^\/\/ Written by Claude Code (\S+)\.$/m.exec(readFileSync('vendor/claude-code-types-floor/claude-code/index.d.ts', 'utf8'))?.[1] ?? ''
 same('the floor in ctui/hooks/floor.ts and the version that wrote vendor/claude-code-types-floor', floor, floorWritten)
+// Claude Code reads the range at install, and gives an engine below it an earlier release that fits.
+same('the claude-code range of engines in plugin.json and >= the floor in ctui/hooks/floor.ts', manifest.engines?.['claude-code'] ?? '', `>=${floor}`)
 const supported = `Needs Claude Code ${floor} or later. Tested with ${pin}.`
 // Each README is read once.
 const readmes: Record<string, string> = Object.fromEntries(['README.md', 'ctui/README.md'].map((path) => [path, readFileSync(path, 'utf8')]))
@@ -182,6 +184,9 @@ run('node', ['--test', 'scripts/cost-fixture.test.ts'])
 // The version a merge into main gets, from its branch name and the v* tags.
 run('node', ['--test', 'scripts/release-version.test.ts'])
 
+// The two tags of a release, in a scratch repo with a stand-in for gh.
+run('node', ['--test', 'scripts/release.test.ts'])
+
 // The changelog entry that the check on pull requests into main reads and release.ts publishes.
 run('node', ['--test', 'scripts/changelog.test.ts'])
 
@@ -190,6 +195,9 @@ run('node', ['--test', 'scripts/plugin-version.test.ts'])
 
 // The back-merge from main into develop after a release.
 run('node', ['--test', 'scripts/back-merge.test.ts'])
+
+// The author guide's code examples and the sample plugin, against the types that ctui/package.json exports.
+run('node', ['--test', 'scripts/author-kit.test.ts'])
 
 // Themes and the docs/configuration.md table: regenerating must change nothing.
 run('node', ['--test', 'scripts/themes.test.ts'])

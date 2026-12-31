@@ -2,6 +2,7 @@ import type { ElementTable, On } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
 
 import { readConfig } from '../hooks/config'
+import { mcpList } from '../hooks/mcp'
 import { sidebar, type SidebarInput } from '../hooks/sidebar'
 import { plugins } from '../plugins'
 import { type Colors, colors } from '../plugins/colors'
@@ -23,11 +24,18 @@ const DATA: SidebarData = {
     rateLimits: [{ kind: 'five_hour', percentUsed: 34, resetsAt: new Date(NOW + 3_600_000).toISOString() }],
     cost: { usd: 0.21 },
   },
+  context: { state: 'current', cache: 62_000, input: 15_600, reply: 4400 },
+  speed: { older: [44, 51, 39], last: { turn: 't4', at: 0, ttft: 1200, pp: 9400, tokens: 62, ms: 1000 } },
   now: NOW,
-  mcp: [
-    { server: 'playwright', label: 'playwright', source: 'dynamic', state: 'ok', tools: 22 },
-    { server: 'github', label: 'github', source: 'dynamic', state: 'off' },
-  ],
+  mcp: mcpList(
+    [
+      { name: 'playwright', source: 'dynamic', state: 'connected', toolCount: 22 },
+      { name: 'github', source: 'dynamic', state: 'disabled', toolCount: 0 },
+    ],
+    [{ tool: 'mcp__playwright__browser_click', count: 2, failed: 0 }],
+    [],
+  ),
+  mainTurn: true,
   todo: {
     tools: 'task',
     items: [
@@ -73,17 +81,21 @@ async function draw($: Engine, on: On, input: Partial<SidebarInput> = {}, column
   on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
     return sidebar({
       ui: clientsAsTrees($.ui.resolve(e)),
-      bodyRows: 60,
+      bodyRows: 70,
       bodyColumns: e.props.bodyColumns,
       plugins,
       data: DATA,
       config: readConfig({}),
       colors: colors(),
       folded: {},
-      expanded: {},
+      open: {},
       scroll: 0,
       focused: false,
+      rowBackground: 'userMessageBackgroundHover',
       onControl: () => {},
+      onOpen: async () => {},
+      onAction: async () => {},
+      onGear: async () => {},
       ...input,
     }).tree
   })
@@ -97,7 +109,7 @@ async function draw($: Engine, on: On, input: Partial<SidebarInput> = {}, column
       isFocused: false,
       bodyColumns: columns,
       placement: 'dock',
-      scroll: { offset: 0, bodyRows: 60 },
+      scroll: { offset: 0, bodyRows: 70 },
       view: {},
     },
   })
@@ -112,12 +124,12 @@ test('every run of text draws in a theme key; fold arrows draw muted', async ($,
   const { runs: all } = await draw($, on)
   const keys = Object.values(colors())
   expect(all.filter((run) => !keys.includes(run.color ?? ''))).toEqual([])
-  expect(colorOf(all, '▼')).toEqual(Array(6).fill('inactive'))
+  expect(colorOf(all, '▼')).toEqual(Array(7).fill('inactive'))
 })
 
-test('main text draws with the text key: path, branch, titles, labels, percents, versions', async ($, on) => {
+test('main text draws with the text key: path, branch, titles, labels, counts, versions', async ($, on) => {
   const { runs: all } = await draw($, on)
-  for (const text of ['~/Projects/claude-tui', 'Context:', 'MCP:', 'playwright', '9%', '34%', '2.1.292', '1.0.1, Tokyo Night']) {
+  for (const text of ['~/Projects/claude-tui', 'Context:', 'MCP:', 'playwright', '4.4k', '2.1.292', '1.0.1, Tokyo Night']) {
     expect(colorOf(all, text), text).toEqual(['text'])
   }
   expect(colorOf(all, 'Run the tests')).toEqual(['text'])
@@ -143,11 +155,11 @@ test('the git header: glyphs muted, counts in their roles, lines changed muted',
   ])
 })
 
-test('bars: the empty part faint ─, the percent main; waiting todo 󰄰 faint with muted text, the sweeps warning', async ($, on) => {
+test('bars: the empty part faint ░, a percent in its level; waiting todo 󰄰 faint with muted text, the sweeps warning', async ($, on) => {
   const { runs: all } = await draw($, on)
-  // Shorter than a rule between sections, which spans the body.
-  const empty = all.filter((run) => /^─+$/.test(run.text) && run.text.length < 38)
+  const empty = all.filter((run) => /^░+$/.test(run.text))
   expect(empty.map((run) => run.color)).toEqual(['subtle', 'subtle'])
+  expect(['41%', '34%'].map((text) => colorOf(all, text))).toEqual([['success'], ['success']])
   expect(colorOf(all, '󰄰')).toEqual(['subtle'])
   expect(colorOf(all, 'Open the PR')).toEqual(['inactive'])
   // Two sweeps on one screen: the Todo item in progress and the running
@@ -155,9 +167,22 @@ test('bars: the empty part faint ─, the percent main; waiting todo 󰄰 faint 
   expect(colorOf(all, '󰪞')).toEqual(['warning', 'warning'])
 })
 
+test('Speed: values bold in main over muted labels, older bars muted, the last one accent, the scale faint', async ($, on) => {
+  const { pane, runs: all } = await draw($, on)
+  expect(['1.2s          9.4k t/s        62 t/s', 'TTFT             PP               TG', '62', '39'].map((text) => colorOf(all, text))).toEqual([
+    ['text'],
+    ['inactive'],
+    ['subtle'],
+    ['subtle'],
+  ])
+  expect((await pane.find({ type: 'Text', text: /^1\.2s/ }))?.props.bold).toBe(true)
+  // The bottom row of the 4 bars.
+  expect(['▆█▁', '█'].map((text) => colorOf(all, text).at(-1))).toEqual(['inactive', 'suggestion'])
+})
+
 test('a rule between every two sections draws faint across the body', async ($, on) => {
   const { runs: all } = await draw($, on)
-  expect(colorOf(all, '─'.repeat(38))).toEqual(Array(5).fill('subtle'))
+  expect(colorOf(all, '─'.repeat(38))).toEqual(Array(6).fill('subtle'))
 })
 
 test('the double rule under the git header draws faint across the body', async ($, on) => {
@@ -170,16 +195,17 @@ test('a section header draws its count muted', async ($, on) => {
   expect(colorOf(all, '1/2')).toEqual(['inactive'])
 })
 
-test('scroll marks draw muted', async ($, on) => {
+test('the scroll bar draws its thumb muted and its track faint', async ($, on) => {
   const { runs: all } = await draw($, on, { bodyRows: 15, scroll: 2 })
-  expect(colorOf(all, '↑ more')).toEqual(['inactive'])
-  expect(colorOf(all, '↓ more')).toEqual(['inactive'])
+  expect(new Set(colorOf(all, '┃'))).toEqual(new Set(['inactive']))
+  expect(new Set(colorOf(all, '│'))).toEqual(new Set(['subtle']))
 })
 
-test('a capped list draws ▸ N more muted', async ($, on) => {
-  const mcp = Array.from({ length: 6 }, (_, i) => ({ server: `s${i}`, label: `s${i}`, source: 'user', state: 'ok' as const, tools: 1 }))
+test('a Long list draws ↓ more muted', async ($, on) => {
+  const servers = Array.from({ length: 6 }, (_, i) => ({ name: `s${i}`, source: 'user', state: 'failed' as const, toolCount: 0 }))
+  const mcp = mcpList(servers, [], [])
   const { runs: all } = await draw($, on, { data: { ...DATA, mcp } })
-  expect(colorOf(all, '▸ 2 more')).toEqual(['inactive'])
+  expect(colorOf(all, '↓ more')).toEqual(['inactive'])
 })
 
 // The footer is one row where it fits the body width, else two; nothing truncates.
@@ -188,14 +214,16 @@ for (const [columns, ctui, theme, footer] of [
   [42, '1.0.1', 'Tokyo Night', ['claude cli: 2.1.292', 'ctui: 1.0.1, Tokyo Night']],
   [57, '1.0.1', 'Tokyo Night', ['claude cli: 2.1.292 │ ctui: 1.0.1, Tokyo Night']],
   [42, 'local', 'inherit', ['claude cli: 2.1.292', 'ctui: local, inherit']],
-  [46, 'local', 'inherit', ['claude cli: 2.1.292 │ ctui: local, inherit']],
+  // The gear and the column before it take 2 of the row's columns.
+  [47, 'local', 'inherit', ['claude cli: 2.1.292', 'ctui: local, inherit']],
+  [48, 'local', 'inherit', ['claude cli: 2.1.292 │ ctui: local, inherit']],
 ] as const) {
   test(`the versions footer at ${columns} columns with ctui ${ctui} under ${theme}: ${footer.length} row(s)`, async ($, on) => {
     const data = { ...DATA, versions: { ctui, claude: '2.1.292', theme } }
     const { pane, runs: all } = await draw($, on, { data }, columns)
     const rows = await pane.findAll({ type: 'Text', text: /^(claude cli|ctui): \S/ })
     expect(rows.map((row) => row.text)).toEqual([...footer])
-    for (const row of rows) expect(row.text.length).toBeLessThanOrEqual(columns - 4)
+    for (const row of rows) expect(row.text.length).toBeLessThanOrEqual(columns - 6)
     expect(['claude cli:', 'ctui:'].map((t) => colorOf(all, t)[0])).toEqual(['inactive', 'inactive'])
     expect(colorOf(all, '│')).toEqual(footer.length === 1 ? ['subtle'] : [])
   })
@@ -209,6 +237,6 @@ test("a Theme's overrides reach every role", async ($, on) => {
   expect(GLYPHS.map((glyph) => colorOf(all, glyph))).toEqual([['#918c7e'], ['#918c7e'], ['#918c7e']])
   expect(colorOf(all, '│')).toEqual(['#475258'])
   expect(colorOf(all, '═'.repeat(53))).toEqual(['#475258'])
-  expect(colorOf(all, '▼')).toEqual(Array(6).fill('#918c7e'))
+  expect(colorOf(all, '▼')).toEqual(Array(7).fill('#918c7e'))
   expect(all.some((run) => ['text', 'inactive', 'subtle'].includes(run.color ?? ''))).toBe(false)
 })

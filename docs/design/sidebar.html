@@ -1,15 +1,17 @@
 <!doctype html>
 <!--
   The source of the design renders in this folder: renders 1–3 the Sidebar,
-  4–7 the `/ctui` menu's four screens in its `Settings` tab, docked in the
+  4–7 the `/ctui` menu's four levels in its `Settings` tab, docked in the
   Sidebar's place.
 
-  Open it with ?render=1 … 7 for one render at its 1320×810 size; with no
-  query it shows all seven. To re-export the PNGs after an edit, from the repo root:
+  Open it with ?render=1 … 7 for one render at its own size; with no query it
+  shows all seven. A window is 1320×810, except render 3, which is as high as
+  all expanded sections need. To re-export the PNGs after an edit, from the
+  repo root:
 
     for r in 1:sidebar-1-all-folded 2:sidebar-2-some-folded 3:sidebar-3-all-expanded \
       4:menu-1-top 5:menu-2-plugins 6:menu-3-plugin 7:menu-4-themes; do
-      npx -y playwright@1.63.0 screenshot --viewport-size=1320,810 \
+      npx -y playwright@1.63.0 screenshot --full-page --viewport-size=1320,810 \
         "file://$PWD/docs/design/sidebar.html?render=${r%%:*}" "docs/design/${r#*:}.png"
     done
 
@@ -17,31 +19,33 @@
   were first drawn in: 8.4px columns, 20.25px rows. The Sidebar's spacing is in
   whole rows, as Claude Code lays it out: a faint `─` rule across the body
   between every two sections, 1 row under an expanded title and 1 row after an
-  expanded section before the rule, none after a folded one. A faint `═` rule
-  with 1 blank row on each side parts the git header from the sections. In
-  the header, 1 blank row parts the path from the git rows, each led by its
-  Devicons glyph in muted and one space: U+E725 branch, U+E702 changeset,
-  U+E728 lines. The header keeps those Devicons by the exemption in
-  `docs/adr/0003-one-glyph-one-colour.md`; every section row draws the
-  shared circle vocabulary of `ctui/plugins/marks.tsx` instead, each mark
-  followed by the two spaces a Nerd Font icon takes, so a row's text starts
-  at column 3 and its label truncates a column earlier. A fold line draws the
+  expanded section, none after a folded one. A faint `═` rule with 1 blank row
+  on each side parts the git header from the sections. In the header, 1 blank
+  row parts the path from the git rows, each led by its Devicons glyph in muted
+  and one space: U+E725 branch, U+E702 changeset, U+E728 lines. The header keeps
+  those Devicons by the exemption in `docs/adr/0003-one-glyph-one-colour.md`.
+  Every section row draws a mark or an icon of `ctui/plugins/marks.ts`
+  (`docs/adr/0005-sidebar-marks-follow-opencode.md`) with the two spaces a Nerd
+  Font icon takes, so a row's text starts at column 3. A folded title draws the
   same marks as a tally, mark then count, both in the mark's role, two spaces
-  between terms.
-  At the Sidebar's 42 columns the footer takes two rows: `claude cli: <v>`,
-  then `ctui: <version or local>, <Theme name>`.
+  between terms. No main turn runs in the renders, so the Todo item in progress
+  has the still mark; the subagents and the shell show one frame of their motion.
+  Where the sections don't fit, the scroll bar stands in the last column of the
+  right padding. At the Sidebar's 42 columns the footer takes two rows:
+  `claude cli: <v>`, then `ctui: <version or local>, <Theme name>`, with the gear
+  at the right edge.
 
   The menu draws as `menuView()` in `ctui/hooks/menu.tsx` ships it: a bold
-  breadcrumb (` › ` muted), blank, faint `═`, blank, the screen's rows, then a
-  faint `─` and a footer of `key: label` pairs (key main, label muted, faint
-  ` · `) on the last body rows, wrapping whole pairs at 38 columns. Each row
-  leads with the engine's one-cell `›` Button: dim (the `/theme`'s muted) at
-  rest, inverse on the ringed row, whose label is bold accent (`suggestion`,
-  the renders' purple). Field labels are ctui Text, `Monthly cost` padded to
-  14 cells; the field itself (value, dim placeholder, inverse cursor,
-  `⏎ submit`) is the engine's, in the `/theme`'s colors. Each screen shows as
-  it opens: the ring on the first row, on Themes in the filter. At 37 body
-  rows the Themes window holds all 23 rows, so neither `more` row shows.
+  breadcrumb (` › ` muted) with `esc` at the right, blank, faint `═`, blank, the
+  level's rows, blank, 2 help rows, blank, faint `─`, blank, and the keys (key
+  main, action muted, 2 columns between pairs), wrapping whole pairs at 38
+  columns. Each row leads with the engine's one-cell `›` Button: dim (the
+  `/theme`'s muted) at rest, inverse on the selected row, which has the row
+  background from edge to edge, a bold label, and its move or step signs. An
+  accent `•` marks a changed setting. The `›` and the label of a field are ctui
+  Text; the field itself (value, dim placeholder, inverse cursor, `⏎ submit`) is
+  the engine's, in the `/theme`'s colors. Each level shows as it opens: the
+  first row selected, on Themes the filter.
 -->
 <html lang="en">
 <head>
@@ -58,6 +62,7 @@
     --dot: #333333;
     --bg: #0a0a0a;
     --panel: #141414;
+    --row-bg: #2e2e2e;
     --border: #484848;
     --main: #eeeeee;
     --muted: #808080;
@@ -110,37 +115,40 @@
   .code { margin-left: 59px; width: 789px; background: var(--panel); }
   .code .del { background: var(--diff-del); } .code .add { background: var(--diff-add); }
   .input {
-    position: absolute; left: 17px; top: 755px; width: 931px; height: 29px;
+    position: absolute; left: 17px; bottom: 24px; width: 931px; height: 29px;
     border: 1px solid var(--border); border-radius: 4px; padding-left: 10px;
     line-height: 28px; color: var(--placeholder);
   }
-  .mode { position: absolute; left: 25px; width: 915px; top: 784px; }
+  .mode { position: absolute; left: 25px; width: 915px; bottom: 3.75px; }
 
   /* Sidebar */
   .sidebar { position: absolute; left: 965px; right: 0; top: 0; bottom: 0; background: var(--panel); }
   .body {
-    position: absolute; left: 17px; width: calc(38 * var(--col)); top: 36.5px; bottom: 9px;
+    position: absolute; left: 17px; width: calc(38 * var(--col)); top: 36.5px;
     display: flex; flex-direction: column;
   }
   .fill { flex: 1; }
   .gap { height: var(--row); }
   .indent { padding-left: calc(2 * var(--col)); }
   .more { text-align: right; }
-  .a { color: var(--purple); }
   .ring { background: var(--main); color: var(--panel); }
-  .footer { display: flex; flex-wrap: wrap; }
-  .footer > span { height: var(--row); white-space: pre; }
+  .selected { background: var(--row-bg); }
+  .keys { display: flex; flex-wrap: wrap; column-gap: calc(2 * var(--col)); }
+  .keys > span { height: var(--row); white-space: pre; }
+  .window-rows { position: relative; }
+  .scroll-bar { position: absolute; left: calc(39 * var(--col)); top: 0; }
 </style>
 </head>
 <body>
 <script>
-  // What each render shows: for the Sidebar, a fold state per Sidebar plugin
-  // and whether the sections window overflows into `↓ more`; for the menu, its
-  // screen. `file` is the PNG it exports to.
+  // What each render shows: for the Sidebar, the expanded sections; for the
+  // menu, its level. `file` is the PNG it exports to, `rows` the rows of the
+  // body, less its padding.
+  const ROWS = 37
   const RENDERS = {
     1: { file: 'sidebar-1-all-folded', expanded: [] },
-    2: { file: 'sidebar-2-some-folded', expanded: ['skills', 'agents'] },
-    3: { file: 'sidebar-3-all-expanded', expanded: ['context', 'limits', 'todo', 'skills', 'mcp', 'agents'], more: true },
+    2: { file: 'sidebar-2-some-folded', expanded: ['todo', 'skills', 'agents'] },
+    3: { file: 'sidebar-3-all-expanded', expanded: ['context', 'speed', 'limits', 'todo', 'skills', 'mcp', 'agents'], rows: 83 },
     4: { file: 'menu-1-top', menu: 'top' },
     5: { file: 'menu-2-plugins', menu: 'plugins' },
     6: { file: 'menu-3-plugin', menu: 'plugin' },
@@ -150,238 +158,253 @@
   const span = (cls, text) => `<span class="${cls}">${text}</span>`
   const row = (html, cls = '') => `<div class="row ${cls}">${html}</div>`
   const split = (left, right, cls = '') => row(`<span>${left}</span><span>${right}</span>`, `split ${cls}`)
-  const bar = (percent, cells, color) => {
-    const filled = Math.round((percent / 100) * cells)
-    return span(color, '━'.repeat(filled)) + span('f', '─'.repeat(cells - filled))
-  }
+  // A bar's parts, each a role, a glyph and its cells; `░` fills the rest.
+  const bar = (cells, ...parts) =>
+    parts.map(([cls, glyph, count]) => span(cls, glyph.repeat(count))).join('') +
+    span('f', '░'.repeat(cells - parts.reduce((sum, [, , count]) => sum + count, 0)))
 
-  // The Sidebar's shared circle vocabulary, as `ctui/plugins/marks.tsx` draws
-  // it, by the `nf-md-` name of each glyph.
-  const DONE = '\u{f0133}' // checkbox_marked_circle: a todo done, a task completed
+  // The marks and icons of `ctui/plugins/marks.ts`, by the `nf-md-` name of each glyph.
+  const DONE = '\u{f0133}' // checkbox_marked_circle: a todo done, a subagent that ended well
   const WAITING = '\u{f0130}' // checkbox_blank_circle_outline: a todo still waiting
-  const OK = '\u{f05e1}' // check_circle_outline: an MCP server with tools
-  const GONE = '\u{f0159}' // close_circle: an MCP server down, a task ended any other way
-  const OFF = '\u{f0377}' // minus_circle_outline: an MCP server disabled
-  const REST = '\u{f1a27}' // asterisk_circle_outline: a skills row, the one state it has
-  const SWEEP = '\u{f0aa1}' // circle_slice_4: one frame of a working row's sweep
-  const FROZEN = '\u{f0aa3}' // circle_slice_6: the frame a fold line's working term freezes at
+  const OK = '\u{f05e1}' // check_circle_outline: a connected MCP server
+  const SIGN_IN = '\u{f0028}' // alert_circle: an MCP server that needs a sign-in
+  const FAILED = '\u{f0159}' // close_circle: a failed MCP server, subagent or skill load
+  const SWEEP = '\u{f0aa1}' // circle_slice_4: one frame of a moving mark
+  const STILL = '\u{f0aa3}' // circle_slice_6: in progress, but not moving
+  const USER = '\u{f0013}' // account_outline: a skill of the user
+  const PROJECT = '\u{f0256}' // folder_outline: a skill of the project
+  const BUILT_IN = '\u{f01a7}' // cube_outline: a built-in skill
+  const PLUGIN = '\u{f0a66}' // puzzle_outline: a skill of a plugin
+  const AGENTS = '\u{f06a9}' // robot: the subagents
+  const SHELLS = '\u{f018d}' // console: the shells
+  const GEAR = '\uf013'
 
-  // A row's lead: the mark in its colour role, then the two spaces every Nerd
+  // A row's lead: the mark in its color role, then the two spaces every Nerd
   // Font icon takes, so the row's text starts at column 3.
   const mark = (cls, glyph) => span(cls, glyph) + '  '
-  // A fold line's tally: each term's mark, two spaces, its count, all in the
-  // mark's own role, with two spaces between terms.
-  const tally = (terms) => terms.map(([cls, glyph, count]) => span(cls, `${glyph}  ${count}`)).join('  ')
+  // A folded title's tally: each term's mark, two spaces and its count, all in
+  // the mark's own role, with two spaces between terms. A term can have no count.
+  const tally = (terms) => terms.map(([cls, glyph, count]) => span(cls, count === undefined ? glyph : `${glyph}  ${count}`)).join('  ')
+  const MORE = split('', span('m', '↓ more'))
+  const closedList = (text) => row('') + split(text, span('m', '+'))
+  // An MCP server: its state or its calls, then `+` when it has called tools.
+  const server = (cls, glyph, name, detail, sign = '+') => split(`${mark(cls, glyph)}${name}`, `${detail}  ${span('m', sign)}`)
 
   // Each section: its title, the right side folded (summary) and expanded
-  // (count), and its body rows. A list shows its first `cap` rows (4 unless
-  // it sets its own) plus a `▸ N more` row unless the render expands it.
+  // (count), and its body as HTML rows.
+  const CONTEXT = `${span('m', '82k / 200k')}  ${span('g', '41%')}`
   const SECTIONS = [
     {
       id: 'context', title: 'Context',
-      summary: span('m', '9%'),
-      body: () => [
-        split(bar(9, 20, 'g'), '9%'),
-        row(span('m', '18,402 / 200k tokens')),
+      summary: CONTEXT,
+      count: CONTEXT,
+      body: [
+        row(bar(36, ['v', '█', 11], ['o', '▓', 3], ['g', '▒', 1])),
+        split(`${span('v', '█')} ${span('m', 'from the cache')}`, '62k'),
+        split(`${span('o', '▓')} ${span('m', 'new input')}`, '15.6k'),
+        split(`${span('g', '▒')} ${span('m', 'last reply')}`, '4.4k'),
+      ],
+    },
+    {
+      id: 'speed', title: 'Speed',
+      summary: span('m', '62 t/s'),
+      body: [
+        row('<b>1.2s          9.4k t/s        62 t/s</b>'),
+        row(span('m', 'TTFT             PP               TG')),
+        // One bar for each turn, the last one in accent, with the scale at the right.
+        row(''),
+        split(`${span('m', '     ▁  ▄█▃')}${span('v', '▂')}`, span('f', '71')),
+        row(`${span('m', ' ▂  ▇█▅ ███')}${span('v', '█')}`),
+        split(`${span('m', '▅█▁▇███████')}${span('v', '█')}`, span('f', '39')),
       ],
     },
     {
       id: 'limits', title: 'Limits',
-      summary: span('m', '62$ · 5h 34% · wk 81%'),
-      body: () => [
-        split(`cost   ${bar(62, 20, 'o')}`, '62%'),
-        row(span('m', '       62.00$ of 100$')),
-        split(`5h     ${bar(34, 20, 'g')}`, '34%'),
-        row(span('m', '       resets in 2h 17m')),
-        split(`week   ${bar(81, 20, 'o')}`, '81%'),
-        row(span('m', '       resets in 3d 4h, Mon 09:00')),
+      summary: `${span('m', '62$')}  ${span('g', '5h 34%')}  ${span('o', 'wk 81%')}`,
+      body: [
+        row(`cost  ${bar(25, ['o', '█', 16])}  ${span('o', '62%')}`),
+        row(span('m', '      62.00$ of 100$')),
+        row(`5h    ${bar(25, ['g', '█', 9])}  ${span('g', '34%')}`),
+        row(span('m', '      resets in 2h 17m')),
+        row(`week  ${bar(25, ['o', '█', 20])}  ${span('o', '81%')}`),
+        row(span('m', '      resets in 3d 4h, Mon 09:00')),
       ],
     },
     {
       id: 'todo', title: 'Todo',
-      // Folded, a tally of the three states: how much is done, not what is
-      // happening, so the current task's `activeForm` goes.
-      summary: tally([['g', DONE, 2], ['o', FROZEN, 1], ['f', WAITING, 5]]),
+      summary: tally([['o', STILL, 1], ['g', DONE, 2], ['f', WAITING, 5]]),
       count: span('m', '2/8'),
-      cap: 8,
-      list: [
-        row(`${mark('g', DONE)}${span('m', 'read sync command')}`),
+      // The strip has one part for each item. Below it: the last done item, the
+      // one in progress and the next 2 waiting items.
+      body: [
+        row(`${span('g', '━━━ ━━━━')} ${span('o', '━━━')} ${span('f', '──── ──── ─── ──── ────')}`),
+        row(''),
         row(`${mark('g', DONE)}${span('m', 'add the flag')}`),
-        row(`${mark('o', SWEEP)}write the test`),
+        row(`${mark('o', STILL)}write the test`),
         row(`${mark('f', WAITING)}${span('m', 'update README')}`),
         row(`${mark('f', WAITING)}${span('m', 'add --dry-run to help text')}`),
-        row(`${mark('f', WAITING)}${span('m', 'check Windows paths')}`),
-        row(`${mark('f', WAITING)}${span('m', 'run full test suite')}`),
-        row(`${mark('f', WAITING)}${span('m', 'write changelog entry')}`),
+        MORE,
       ],
     },
     {
       id: 'skills', title: 'Skills',
-      // One state, so one term before the count.
-      summary: tally([['m', REST, 5]]),
-      count: span('m', '5'),
-      // A–Z by name, then source; a long name truncates, the source never does.
-      list: [
-        split(`${mark('m', REST)}artifact-capabi…`, span('m', 'anthropic-skills')),
-        split(`${mark('m', REST)}git-guardrails-claude-code`, span('m', 'user')),
-        split(`${mark('m', REST)}review`, span('m', 'code-tools')),
-        split(`${mark('m', REST)}review`, span('m', 'pr-kit')),
-        split(`${mark('m', REST)}tdd`, span('m', 'user')),
+      summary: tally([['m', USER, 2], ['m', PROJECT, 1], ['m', BUILT_IN, 1], ['m', PLUGIN, 1]]),
+      count: span('m', '5/21'),
+      // The newest first use at the top.
+      body: [
+        split(`${mark('m', USER)}tdd`, span('m', 'user')),
+        split(`${mark('m', PLUGIN)}review`, span('m', 'code-tools')),
+        split(`${mark('m', PROJECT)}release-notes`, span('m', 'project')),
+        split(`${mark('m', USER)}git-guardrails`, span('m', '@Explore')),
+        MORE,
+        closedList(span('m', '16 more available')),
       ],
     },
     {
       id: 'mcp', title: 'MCP',
-      // Folded, a tally in the states' own order, so the terms sum to the
-      // listed servers.
-      summary: tally([['g', OK, 5], ['r', GONE, 1], ['f', OFF, 1]]),
-      count: span('m', '5/7'),
-      // A–Z, off rows last; the source and its · muted, the status in its role.
-      list: [
-        split(`${mark('g', OK)}Claude Docs`, span('m', 'claude.ai · 9 tools')),
-        split(`${mark('g', OK)}context7`, span('m', 'context7 · 2 tools')),
-        split(`${mark('g', OK)}linear`, span('m', 'claude.ai · 31 tools')),
-        split(`${mark('g', OK)}playwright`, span('m', 'user · 22 tools')),
-        split(`${mark('g', OK)}postgres`, span('m', 'project · 6 tools')),
-        split(`${mark('r', GONE)}sentry`, `${span('m', 'user · ')}${span('r', 'down')}`),
-        split(`${mark('f', OFF)}github`, span('m', 'user · off')),
+      summary: `${tally([['o', SWEEP, 1], ['r', FAILED, 1], ['o', SIGN_IN, 1]])}  ${span('m', '×19')}`,
+      count: span('m', '5/8'),
+      // Problems first, then calls in progress, then the others, each A–Z.
+      body: [
+        server('o', SIGN_IN, 'linear', span('o', 'sign in'), ' '),
+        server('r', FAILED, 'sentry', span('r', 'failed'), ' '),
+        server('g', SWEEP, 'context7', span('m', '×4')),
+        server('g', OK, 'playwright', span('m', '×12')),
+        MORE,
+        closedList(span('m', '3 not used')),
       ],
     },
     {
       id: 'agents', title: 'Agents &amp; shells',
-      // Folded, every state the section holds, its running term the frozen
-      // sweep frame, because a fold line never animates.
-      summary: tally([['o', FROZEN, 3], ['g', DONE, 1], ['r', GONE, 1]]),
+      summary: tally([['o', SWEEP], ['m', AGENTS, 2], ['m', SHELLS, 1], ['r', FAILED, 1]]),
       count: span('m', '3 running'),
-      // One mark, and it means state. The kind is a muted word at the right
-      // beside the elapsed time, in the half that never shrinks, so the name
-      // takes the bright truncating slot at the left and an ended row's
-      // reason follows it there. Rows in start order, each held task under
-      // its parent.
-      list: [
-        split(`${mark('g', DONE)}glyph sweep`, span('m', 'workflow · 3m 11s')),
-        split(`${mark('r', GONE)}npm test${span('m', ' · killed')}`, span('m', 'shell · 41s')),
-        split(`${mark('o', SWEEP)}map the auth fl…`, span('m', 'Explore · 1m 15s')),
-        split(`  ${span('m', '└ ')}${mark('o', SWEEP)}read M…`, span('m', 'general-purpose · 21s')),
-        split(`${mark('o', SWEEP)}bun test --watch`, span('m', 'shell · 5m 03s')),
+      // A group for each kind, the oldest first, a nested subagent under its parent.
+      body: [
+        split(`${mark('m', AGENTS)}${span('m', 'subagents')}`, span('m', '2')),
+        split(`${mark('o', SWEEP)}map the auth flow`, span('m', 'Explore  1m 15s')),
+        split(`${span('f', '└ ')}${mark('o', SWEEP)}read MEMORY.md`, span('m', 'general-p…  21s')),
+        row(''),
+        split(`${mark('m', SHELLS)}${span('m', 'shells')}`, span('m', '1')),
+        split(`${mark('o', SWEEP)}bun test --watch`, span('m', '5m 03s')),
+        closedList(`${span('m', '2 ended')}${span('r', ' · 1 failed')}`),
       ],
     },
   ]
-  const CAP = 4
   // The `─` rule between two sections, across the body's 38 columns.
   const RULE = row(span('f', '─'.repeat(38)))
-  // The sections window's rows above `↓ more`: 37 body rows less the header
-  // (5), the double rule's 3, `↓ more`, the footer's gap and the footer (2).
-  const ROOM = 37 - 5 - 3 - 1 - 1 - 2
+  // The rows of the body that are not sections: the header (5), the double
+  // rule's 3, the footer's gap and the footer (2).
+  const FIXED = 5 + 3 + 1 + 2
 
-  // The sections as scroll stops, as `sidebar()` builds them: a title's stop
-  // holds the blank row and rule before it and its own blank row. With
-  // `↓ more`, only the stops that fit `ROOM` whole show.
-  function sections(render) {
-    const stops = []
-    let previous = 'none'
-    for (const section of SECTIONS) {
-      const expanded = render.expanded.includes(section.id)
-      let title = ''
-      let height = 1
-      if (previous === 'expanded') (title += '<div class="gap"></div>'), height++
-      if (previous !== 'none') (title += RULE), height++
-      previous = expanded ? 'expanded' : 'folded'
-      const right = expanded ? (section.count ?? '') : section.summary
-      title += split(`${span('m', expanded ? '▼' : '▶\uFE0E')} <b>${section.title}:</b>`, right)
-      if (expanded) (title += '<div class="gap"></div>'), height++
-      stops.push({ html: title, height })
-      if (!expanded) continue
-      let body = section.body ? section.body() : section.list
-      if (section.list) {
-        const cap = section.cap ?? CAP
-        if (render.lists?.includes(section.id)) body = [...body, row(span('m', '▾ show less'))]
-        else if (body.length > cap) body = [...body.slice(0, cap), row(span('m', `▸ ${body.length - cap} more`))]
-      }
-      stops.push(...body.map((html) => ({ html: `<div class="indent">${html}</div>`, height: 1 })))
+  // The rows of the sections as `sidebar()` builds them. Where they don't fit,
+  // the window shows its first ones, with the scroll bar beside it.
+  function sections({ expanded, rows = ROWS }) {
+    const all = []
+    let previous
+    for (const { id, title, summary = '', count = '', body } of SECTIONS) {
+      const isExpanded = expanded.includes(id)
+      if (previous === 'expanded') all.push(row(''))
+      if (previous) all.push(RULE)
+      previous = isExpanded ? 'expanded' : 'folded'
+      all.push(split(`${span('m', isExpanded ? '▼' : '▶\uFE0E')} <b>${title}:</b>`, isExpanded ? count : summary))
+      if (!isExpanded) continue
+      all.push(row(''), ...body.flatMap((html) => html.match(/<div.*?<\/div>/g)).map((html) => `<div class="indent">${html}</div>`))
     }
-    let used = 0
-    const shown = render.more ? stops.filter((stop) => (used += stop.height) <= ROOM) : stops
-    return shown.map((stop) => stop.html).join('')
+    if (previous === 'expanded') all.push(row(''))
+    const room = rows - FIXED
+    if (all.length <= room) return all.join('')
+    const thumb = Math.round((room * room) / all.length)
+    const cells = Array.from({ length: room }, (_, index) => row(index < thumb ? span('m', '┃') : span('f', '│')))
+    return `<div class="window-rows">${all.slice(0, room).join('')}<div class="scroll-bar">${cells.join('')}</div></div>`
   }
 
-  // The `/ctui` menu: each screen's breadcrumb, rows and footer keys, as
-  // `menuView()` draws them. A row is the `›` cell, a space, then its lead,
-  // label and right value; `ring` marks the row that holds the ring.
-  const menuRow = ({ label, lead = '', right = '', ring = false }) =>
-    split(`${ring ? span('ring', '›') : span('m', '›')} ${lead}${ring ? span('a', `<b>${label}</b>`) : label}`, right)
-  // Sections in registry order: Plugins lists them with an eye (shown) or
-  // eye-slash (hidden), and their Start folded state at the right.
+  // The `/ctui` menu: each level's breadcrumb, rows, help and keys, as
+  // `menuView()` draws them, with 4 settings changed. A row is the `›` cell, a
+  // space, then its eye, label and right side; `selected` marks the first one.
+  const menuRow = ({ label, eye = '', right = '', selected = false }) =>
+    split(`${selected ? span('ring', '›') : span('m', '›')} ${eye}${selected ? `<b>${label}</b>` : label}`, right, selected ? 'selected' : '')
+  const CHANGED = `${span('v', '•')} `
+  // The sections in their sequence, with an eye (on) or eye-slash (off) and
+  // their start state at the right.
   const PLUGINS = [
-    { title: 'Context', enable: true, folded: false },
-    { title: 'Limits', enable: true, folded: false },
-    { title: 'Todo', enable: true, folded: true },
-    { title: 'Skills', enable: true, folded: true },
-    { title: 'MCP', enable: false, folded: false },
-    { title: 'Agents &amp; shells', enable: true, folded: false },
+    { title: 'Context' },
+    { title: 'Speed' },
+    { title: 'Limits', changed: true },
+    { title: 'Todo', start: 'folded', changed: true },
+    { title: 'Skills', start: 'folded', changed: true },
+    { title: 'MCP', off: true, changed: true },
+    { title: 'Agents &amp; shells' },
   ]
   const THEMES = ['inherit', 'Catppuccin', 'Catppuccin Latte', 'Ethereal', 'Everforest', 'Flexoki Light', 'Gruvbox',
     'Hackerman', 'Kanagawa', 'Last Horizon', 'Lumon', 'Lupine', 'Matte Black', 'Miasma', 'Nord', 'Osaka Jade',
     'Retro 82', 'Ristretto', 'Rose Pine', 'Solitude', 'Tokyo Night', 'Vantablack', 'White']
+  // The Themes that the list window holds at 37 rows; `↓ more` marks the rest.
+  const THEMES_ROOM = 21
   const PLACEHOLDER = 'type to filter'
-  const SCREENS = {
+  const LEVELS = {
     top: {
       crumbs: [],
-      rows: () => [
-        menuRow({ label: 'Plugins', right: span('m', `${PLUGINS.filter((p) => p.enable).length}/${PLUGINS.length} ›`), ring: true }),
+      rows: [
+        menuRow({ label: 'Sidebar plugins', right: span('m', '6/7 ›'), selected: true }),
+        menuRow({ label: 'Sequence', right: span('m', 'default ›') }),
         menuRow({ label: 'Themes', right: span('m', 'inherit ›') }),
+        menuRow({ label: 'Sidebar', right: `${span('g', 'on')}  ` }),
+        menuRow({ label: 'Reset all', right: span('m', '4 changed') }),
       ],
-      footer: [['↑↓', 'move'], ['enter', 'open'], ['esc', 'close']],
+      help: 'On and off, and their settings.',
+      keys: [['↑↓', 'select'], ['enter/←→', 'open/change'], ['r', 'reset'], ['esc', 'close']],
     },
     plugins: {
       crumbs: ['Plugins'],
-      rows: () => PLUGINS.map(({ title, enable, folded }, index) => menuRow({
+      rows: PLUGINS.map(({ title, start = 'last', off, changed }, index) => menuRow({
         label: title,
-        lead: enable ? span('g', '\u{f06e}  ') : span('m', '\u{f070}  '),
-        right: span('m', folded ? 'folded ›' : 'expanded ›'),
-        ring: index === 0,
+        eye: off ? span('f', '\u{f070} ') : span('g', '\u{f06e} '),
+        right: `${index ? '' : '▲ ▼  '}${changed ? CHANGED : ''}${span('m', `${start} ›`)}`,
+        selected: index === 0,
       })),
-      footer: [['↑↓', 'move'], ['enter', 'settings'], ['x', 'show/hide'], ['k/j', 'move row'], ['esc', 'back']],
+      help: 'enter opens its settings.',
+      keys: [['↑↓', 'select'], ['enter', 'settings'], ['x', 'on/off'], ['k/j', 'move'], ['esc', 'back']],
     },
     plugin: {
       crumbs: ['Plugins', 'Limits'],
-      rows: () => [
-        menuRow({ label: 'Start folded', right: span('m', 'off'), ring: true }),
-        menuRow({ label: 'Cost', right: span('m', 'auto') }),
-        row(`  ${'Monthly cost'.padEnd(14)}100`),
+      rows: [
+        menuRow({ label: 'Start state', right: `${span('m', '‹ ')}last${span('m', ' ›')}`, selected: true }),
+        menuRow({ label: 'Cost', right: `${CHANGED}  ${span('g', 'on')}  ` }),
+        row(`${span('f', '›')} ${'Monthly cost'.padEnd(15)}100`),
       ],
-      footer: [['↑↓', 'move'], ['enter', 'change'], ['esc', 'back']],
+      help: 'last keeps your last click.',
+      keys: [['↑↓', 'select'], ['enter/←→', 'change'], ['r', 'reset'], ['esc', 'back']],
     },
     themes: {
       crumbs: ['Themes'],
-      rows: () => [
+      rows: [
         // The focused filter: the cursor inverse on the placeholder's first cell.
-        split(`${span('a', '<b>filter </b>')}${span('ring', PLACEHOLDER[0])}${span('m', PLACEHOLDER.slice(1))}`, span('m', '⏎ submit')),
-        // The field's blank row, then the window's `↑ more` and `↓ more` rows:
-        // blank, as all 23 rows fit.
+        split(`${span('v', '<b>filter </b>')}${span('ring', PLACEHOLDER[0])}${span('m', PLACEHOLDER.slice(1))}`, span('m', '⏎ submit')),
         row(''),
-        row(''),
-        ...THEMES.map((name) => menuRow({ label: name, right: name === 'inherit' ? span('a', '●') : '' })),
-        row(''),
+        row(''), // `↑ more`, when rows above are hidden
+        ...THEMES.slice(0, THEMES_ROOM).map((name) => menuRow({ label: name, right: name === 'inherit' ? span('v', '●') : '' })),
+        row(span('f', '↓ more')),
       ],
-      footer: [['type', 'filter'], ['↑↓', 'move'], ['enter', 'pick'], ['esc', 'back']],
+      help: '',
+      keys: [['type', 'filter'], ['↑↓', 'select'], ['enter', 'pick'], ['esc', 'back']],
     },
   }
 
   function menu(level) {
-    const screen = SCREENS[level]
-    const crumbs = screen.crumbs.map((crumb) => `${span('m', ' › ')}${crumb}`).join('')
-    const footer = screen.footer
-      .map(([key, label], index) => `<span>${key}:${span('m', ` ${label}`)}${index < screen.footer.length - 1 ? span('f', ' · ') : ''}</span>`)
-      .join('')
+    const { crumbs, rows, help, keys } = LEVELS[level]
     return `
-      ${row(`<b>Settings${crumbs}</b>`)}
+      ${split(`<b>Settings${crumbs.map((crumb) => `${span('m', ' › ')}${crumb}`).join('')}</b>`, span('m', 'esc'))}
       ${row('')}
       ${row(span('f', '═'.repeat(38)))}
       ${row('')}
-      ${screen.rows().join('')}
-      <div class="fill"></div>
-      ${row(span('f', '─'.repeat(38)))}
-      <div class="footer">${footer}</div>`
+      ${rows.join('')}
+      ${row('')}
+      ${row(span('m', help))}
+      ${row('')}
+      ${row('')}
+      ${RULE}
+      ${row('')}
+      <div class="keys">${keys.map(([key, action]) => `<span>${key}${span('m', ` ${action}`)}</span>`).join('')}</div>`
   }
 
   function sidebar(render) {
@@ -389,17 +412,15 @@
           ${row('<b>~/Projects/open-claude-mod</b>')}
           ${row('')}
           ${row(`${span('m', '\ue725')} main`)}
-          ${row(`${span('m', '\ue702')} ⇡2  ⇣0  ${span('g', '+1')}  ${span('o', '!3')}  ${span('m', '?2')}  ${span('v', '≡1')}`)}
+          ${row(`${span('m', '\ue702')} ↑2  ↓0  ${span('g', '+1')}  ${span('o', '!3')}  ${span('m', '?2')}  ${span('v', '≡1')}`)}
           ${row(`${span('m', '\ue728')} ${span('g', '+24')} ${span('r', '-1')} ${span('m', 'lines changed')}`)}
           ${row('')}
           ${row(span('f', '═'.repeat(38)))}
           ${row('')}
           ${sections(render)}
-          ${render.more ? row(span('m', '↓ more'), 'more') : ''}
           <div class="fill"></div>
-          ${row('')}
-          ${row(`${span('m', 'claude cli:')} 2.1.292`)}
-          ${row(`${span('m', 'ctui:')} 1.0.1, inherit`)}`
+          ${row(`${span('m', 'claude cli:')} 2.1.358`)}
+          ${split(`${span('m', 'ctui:')} 2.0.0, inherit`, span('m', GEAR))}`
   }
 
   const TRANSCRIPT = `
@@ -430,12 +451,12 @@
   function draw(n) {
     const render = RENDERS[n]
     return `
-      <div class="window" id="render-${n}" title="${render.file}.png">
+      <div class="window" id="render-${n}" title="${render.file}.png" style="height: calc(810px + ${(render.rows ?? ROWS) - ROWS} * var(--row))">
         <div class="titlebar"><i style="left:10px"></i><i style="left:27px"></i><i style="left:44px"></i>~/Projects/open-claude-mod — claude</div>
         <div class="transcript">${TRANSCRIPT}</div>
         <div class="input"><span style="color:var(--chevron)">&gt;</span> Ask anything</div>
         <div class="mode split row"><span>claude-opus-5-5 ${span('m', '· high effort')}</span>${span('g', '⏵⏵ accept edits')}</div>
-        <div class="sidebar"><div class="body">${render.menu ? menu(render.menu) : sidebar(render)}</div></div>
+        <div class="sidebar"><div class="body" style="height: calc(${render.rows ?? ROWS} * var(--row))">${render.menu ? menu(render.menu) : sidebar(render)}</div></div>
       </div>`
   }
 

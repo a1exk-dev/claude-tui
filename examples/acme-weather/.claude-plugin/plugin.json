@@ -1,0 +1,7 @@
+{
+  "name": "acme-weather",
+  "version": "1.0.0",
+  "description": "A sample plugin: adds a Weather section to the ctui sidebar.",
+  "author": { "name": "Aliaksandr Katkou" },
+  "license": "MIT"
+}

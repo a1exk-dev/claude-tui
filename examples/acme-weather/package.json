@@ -1,0 +1,8 @@
+{
+  "name": "acme-weather",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@a1exk-dev/ctui": "^2.0.0"
+  }
+}

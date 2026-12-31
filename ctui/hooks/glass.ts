@@ -35,6 +35,15 @@ export function inheritGlass(overrides: Readonly<Record<string, unknown>>): stri
   return mix(inverseText, text, 0.06)
 }
 
+// The background of the row below the pointer: 12% of the main text mixed into
+// the Sidebar's background. Undefined when one of the two is no known hex.
+export function rowBackgroundOf(background: unknown, text: unknown): string | undefined {
+  if (typeof background !== 'string' || typeof text !== 'string' || !HEX.test(background) || !HEX.test(text)) {
+    return undefined
+  }
+  return mix(background, text, 0.12)
+}
+
 // The file of a user custom theme, `custom:<name>`, in Claude Code's config
 // dir. Built-in themes have none; a plugin's theme (`custom:<plugin>:<slug>`)
 // isn't read.

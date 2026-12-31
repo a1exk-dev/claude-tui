@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { grey, inheritGlass, mix, themeFile } from '../hooks/glass'
+import { grey, inheritGlass, mix, rowBackgroundOf, themeFile } from '../hooks/glass'
 
 // Omarchy's Tokyo Night as `custom:omarchy`: `inverseText` is the theme's
 // background and `text` its foreground; no dock color.
@@ -20,6 +20,16 @@ test('a theme that colors its own dock, or lacks a hex background or foreground,
   expect(inheritGlass({ text: '#a9b1d6' })).toBeUndefined()
   expect(inheritGlass({ ...TOKYO, inverseText: 'ansi:black' })).toBeUndefined()
 })
+
+for (const { name, background, text, expected } of [
+  { name: "Everforest's glass and text", background: '#363d41', text: '#d3c6aa', expected: '#494d4e' },
+  { name: 'no known background', background: undefined, text: '#d3c6aa', expected: undefined },
+  { name: 'a text that is no hex', background: '#363d41', text: 'ansi:white', expected: undefined },
+]) {
+  test(`the row below the pointer takes 12% of the main text: ${name}`, () => {
+    expect(rowBackgroundOf(background, text)).toBe(expected)
+  })
+}
 
 test('grey keeps the luminance of a dark or light glass on equal channels', () => {
   // Solitude's and Everforest's glass, which 256 colors drew as #5f5f5f, and
