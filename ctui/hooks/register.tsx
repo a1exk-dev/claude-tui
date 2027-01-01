@@ -1,4 +1,4 @@
-import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, TurnStepResult } from 'claude-code'
+import type { EngineInterface, PaneOpenArgs, PluginOptions, Register, RenderElement, RenderSurface, RenderViewport, TurnStepResult } from 'claude-code'
 
 import { plugins } from '../plugins'
 import { type ClientPlaceholder, clientPlaceholders, type MenuPlaceholder, placeholdersIn, withClients } from '../plugins/clients'
@@ -32,12 +32,12 @@ import { grey, inheritGlass, rowBackgroundOf, themeFile } from './glass'
 import { closeItems, toggleItem } from './list'
 import { replay } from './replay'
 import { addLoad, type Catalog, fullName, type SkillHints, skillDirs, skillList, type SkillLoad, skillName, skillsFrom, sourceOf } from './skills'
-import { ESC_KEY, keyOfItem, menuView, type MenuWindow, partOfAction } from './menu'
-import { type Change, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, type MenuFacts, monthlyKey, NO_CONFIG, PARENT, type Part, rowKey, selectedOf, settingKey, stopsOf, takenBy, type ThemeName, topKey, windowFrom, withSelected } from './menu-rows'
+import { ESC_KEY, keyOfItem, menuView, type MenuWindow } from './menu'
+import { type Change, CLI_ONLY, failedText, FILTER, isMonthlyKey, levelRows, MENU_START, type MenuFacts, monthlyKey, NO_CONFIG, PARENT, type Part, rowKey, selectedOf, settingKey, stopsOf, takenBy, type ThemeName, topKey, windowFrom, withSelected } from './menu-rows'
 import type { MenuRowPost } from './menurow'
 import { inTurn, type Saved, savedOf, saveEntry, saveRecord, type StoreKey } from './settings'
 import { type Control, controlOf, sidebar, type SidebarInput } from './sidebar'
-import { endOfNote, outputOf, READ_BYTES } from './shell-output'
+import { END_BYTES, endOfNote, HELD_READ_BYTES, outputOf, READ_BYTES, shownStart } from './shell-output'
 import { addStep, counted, estimated, measured, meterOf, type StepMeter } from './speed'
 import { assistantMessage } from './skin/assistant'
 import { promptLabelRow } from './skin/prompt'
@@ -139,7 +139,6 @@ let enabled: readonly (SectionPlugin | DrawnPlugin)[] = [] // in the saved order
 let external: readonly CtuiSection[] = [] // the sections of External Sidebar plugins, as last answered
 let externalRunning = false
 let needs = new Set<keyof SidebarData>()
-let tracking = false // tasks feed the Sidebar section and the toasts
 let inherit = true
 let look: ReturnType<typeof themeLook> | undefined // read once per Theme
 let tick: { cancel: () => void } | undefined
@@ -148,6 +147,7 @@ let gitAgain = false // a refresh came while git ran: run once more after it
 let checking = false // a viewport check is queued
 let waiting = false // open but not placed: open again on the person's prompt
 let requested: number | undefined // the columns last asked for
+let isBeside = false // the menu or a view is open, so Claude Code draws a tab for the Sidebar
 let maxScroll = 0 // the sections window's last offset, as last drawn
 let isStoreRead = false // since the load: until then, `config` holds no value of the store
 let menuWindow: MenuWindow = { from: 0, room: 0, keys: [] } // the menu's list, as last drawn
@@ -172,7 +172,9 @@ let mcpObserved: Record<string, string> = {}
 // a reload brings, which never sees its end. A reload thus drops the calls, and
 // no mark moves for good.
 let mcpCalls: McpUseCall[] = []
-let themeSeen: { path?: string; mtimeMs?: number } = {} // the active custom /theme file, last read
+// The active custom /theme file, last read: undefined until the first read, and
+// with no path for a /theme that has no file.
+let themeSeen: { path?: string; mtimeMs?: number } | undefined
 let themeNames: ThemeName[] | undefined // every Theme's slug and name, read once
 let todoRunning = false
 let todoAgain = false // a reload came while one ran: run once more after it
@@ -188,6 +190,8 @@ let toasts: Toast[] = []
 let toasting = false
 let lastToast = -Infinity
 let agentsRunning = false
+// The tasks' toasts came on: an end that the next list read finds can be from before that.
+let hasOldEnds = false
 let endsRunning = false
 const lostEnds = new Set<string>() // subagents of this session whose messages Claude Code refused
 // The subagents whose messages ctui asked for, and whether Claude Code gave them.
@@ -439,7 +443,9 @@ async function listTranscripts($: EngineInterface, since: number, current: strin
 // The ended sessions' cost this month (#147): each transcript's last
 // `cost-state`, cached per session in `$.store` so unchanged transcripts aren't
 // read again and totals outlive the 30-day transcript sweep. A failed scan
-// keeps the cached totals; the next one retries.
+// keeps the cached totals; the next one retries. The total is set before the
+// store writes, which take about 1 ms each (#562): a total not stored, after a
+// failed write or an early exit, is read from its transcript again.
 async function scanMonth($: EngineInterface) {
   if (monthRunning) return
   monthRunning = true
@@ -450,6 +456,7 @@ async function scanMonth($: EngineInterface) {
     const prefix = costKey(month, '')
     const keys = await $.store.keys()
     const cached: Record<string, Cached> = {}
+    const read: Record<string, Cached> = {}
     for (const key of keys) {
       if (key.startsWith(prefix)) cached[key.slice(prefix.length)] = (await $.store.get(key)) as Cached
       // Earlier months' totals go.
@@ -463,20 +470,17 @@ async function scanMonth($: EngineInterface) {
         // 1 is no line found.
         if (exitCode > 1 || isStdoutTruncated) throw new Error(`grep exited ${exitCode}`)
         const costs = lastCosts(stdout)
-        for (const { session, mtimeMs, size } of stale) {
-          const entry = { usd: costs[session] ?? 0, mtimeMs, size }
-          await $.store.set(costKey(month, session), entry)
-          cached[session] = entry
-        }
+        for (const { session, mtimeMs, size } of stale) read[session] = { usd: costs[session] ?? 0, mtimeMs, size }
       }
     } catch {
       // Failed: the cached totals stand until the next scan.
     }
-    const total = { month, session: current, usd: monthTotal(cached, current) }
+    const total = { month, session: current, usd: monthTotal({ ...cached, ...read }, current) }
     const { value } = await $.state.get(MONTH)
     if (differs(value, total)) await $.state.set(MONTH, total)
+    for (const [session, entry] of Object.entries(read)) await $.store.set(costKey(month, session), entry)
   } catch {
-    // The store can't be read: the last total stands.
+    // The store can't be read or written: the last total stands.
   } finally {
     monthRunning = false
   }
@@ -580,7 +584,7 @@ async function refreshGlass($: EngineInterface) {
   const stat = path ? await $.fs.stat(path).catch(() => undefined) : undefined
   // `/clear` and `/resume` empty `$.state` with no `session.start`: read again.
   const { value } = await $.state.get(GLASS)
-  if (value !== undefined && path === themeSeen.path && stat?.mtimeMs === themeSeen.mtimeMs) return
+  if (value !== undefined && themeSeen && path === themeSeen.path && stat?.mtimeMs === themeSeen.mtimeMs) return
   let glass: string | null
   let rowBackground: string | null
   try {
@@ -832,9 +836,12 @@ async function refreshWork($: EngineInterface, session: string | undefined, task
     const { value: work = [] } = await $.state.get(WORK)
     for (const { id, kind, end } of work) {
       if (kind !== 'agent' || end || tasks[id] || carry?.[id] || listed.has(id) || lostEnds.has(id)) continue
-      const messages = await $.session.messages({ agentId: id }).catch(() => undefined)
-      if (!messages || 'deny' in messages) lostEnds.add(id)
-      else await keep(workKey($), session, (held) => held?.map((entry) => (entry.id === id && !entry.end ? { ...entry, end: endFrom(messages) } : entry)))
+      const [messages, sent] = await Promise.all([
+        $.session.messages({ agentId: id }).catch(() => undefined),
+        $.session.messages({ agentId: id, as: 'api', last: 1 }).catch(() => undefined),
+      ])
+      if (!messages || 'deny' in messages || !sent || 'deny' in sent) lostEnds.add(id)
+      else await keep(workKey($), session, (held) => held?.map((entry) => (entry.id === id && !entry.end ? { ...entry, end: endFrom(messages, sent) } : entry)))
     }
   } finally {
     endsRunning = false
@@ -868,14 +875,22 @@ async function drainToasts($: EngineInterface) {
   }
 }
 
+const holdsTasks = async ($: EngineInterface) => Object.keys((await $.state.get(TASKS)).value ?? {}).length > 0
+
 // Agent status from the list, which has no change event. The first list read
 // in a new session decides the rows carried into it, so the carry is taken
 // before the read: a read the session changed under leaves it to the next
-// tick, as a failed read does.
+// tick, as a failed read does. With the section off, it reads only for work
+// that ctui holds, so that each end has its time.
 async function refreshAgents($: EngineInterface) {
   if (agentsRunning) return
   agentsRunning = true
   try {
+    if (!needs.has('tasks') && !carry && !(await holdsTasks($))) {
+      hasOldEnds = false
+      return
+    }
+    const hadOldEnds = hasOldEnds
     const session = await $.session.id().catch(() => undefined)
     const readAt = await $.clock.now()
     const carried = carry
@@ -883,8 +898,11 @@ async function refreshAgents($: EngineInterface) {
     let merged: Task[] = []
     const tasks = await updateTasks($, (tasks, now) => {
       merged = carried && carried === carry ? mergeCarry(tasks, carried, read) : []
-      return applyAgentList(tasks, read, now)
+      const raised = applyAgentList(tasks, read, now)
+      return hasOldEnds ? [] : raised
     })
+    // Toasts that came on during this read leave the next one quiet too.
+    if (hadOldEnds) hasOldEnds = false
     if (carried === carry) carry = undefined
     // Carried work ends in this session, so its list takes it.
     if (merged.length) void keepMerged($, merged).catch(() => undefined)
@@ -1096,23 +1114,51 @@ const menuPane = (): PaneOpenArgs => ({
 
 // Opens a pane of ctui in front of the Sidebar. While the Sidebar has the
 // keyboard, a new pane opens as a tab behind it, so the Sidebar closes first
-// and opens again behind the pane. From a Button, `onPress` returns this
-// promise: without it, no pane docks below 144 columns.
+// and opens again behind the pane. Else the Sidebar opens again before the
+// pane, for the new name of its tab. The person asks for the pane, so that open
+// also counts for the Sidebar: a click on the menu's row `Sidebar`, which
+// Claude Code does not count, can then dock it below 144 columns. From a
+// Button, `onPress` returns this promise: without it, no pane docks there.
 async function openInFront($: EngineInterface, pane: PaneOpenArgs) {
-  // A refused read costs only the front position.
-  const panes = await $.ui.panes().catch(() => [])
-  if (!panes.some(({ id, isFocused }) => id === SIDEBAR && isFocused)) {
-    await $.ui.open(pane)
-    return
-  }
+  // A refused read costs only the front position and the name of the tab.
+  const sidebar = (await $.ui.panes().catch(() => [])).find(({ id }) => id === SIDEBAR)
+  isBeside = true
   // No viewport check sees the closed Sidebar: it would open it too early.
   checking = true
   try {
-    await $.ui.close({ id: SIDEBAR })
+    if (sidebar?.isFocused) await $.ui.close({ id: SIDEBAR })
+    // Refused, the tab keeps its old name, and below 144 columns that click docks nothing.
+    else if (sidebar) await openSidebar($, askedColumns()).catch(() => undefined)
     await $.ui.open(pane)
   } finally {
     checking = false
-    await openSidebar($, askedColumns())
+    if (sidebar?.isFocused) await openSidebar($, askedColumns())
+  }
+}
+
+// Gives the tab of the Sidebar its name for the panes that are open now. No
+// event comes when Claude Code itself drops a pane, so each beat looks.
+async function nameSidebar($: EngineInterface) {
+  const panes = await $.ui.panes()
+  // `openInFront` names the tab itself.
+  if (checking) return
+  isBeside = panes.some(({ id }) => id === MENU_PANE || id === VIEW_PANE)
+  const sidebar = panes.find(({ id }) => id === SIDEBAR)
+  if (sidebar?.isPlaced && sidebar.title !== sidebarTitle()) await openSidebar($, askedColumns())
+}
+
+// The pane of `view`, on the Sidebar's background and with its width where it docks.
+async function viewPane($: EngineInterface, view: View): Promise<PaneOpenArgs> {
+  const { background } = await lookNow($)
+  return {
+    id: VIEW_PANE,
+    title: view.kind === 'shell' ? 'Shell output' : 'Subagent',
+    focus: true,
+    closeOnEscape: true,
+    placement: 'full',
+    columns: askedColumns(),
+    rows: 24,
+    ...(background && { backgroundColor: background }),
   }
 }
 
@@ -1127,19 +1173,10 @@ async function openView($: EngineInterface, id: string) {
   const { type, label } = held
   const view: View | undefined = task?.kind !== 'shell' ? { kind: 'agent', id, type, label } : task.outputPath ? { kind: 'shell', id, label, outputPath: task.outputPath } : undefined
   if (!view) return
-  const { background } = await lookNow($)
+  const pane = await viewPane($, view)
   stopView()
   await $.state.set(VIEW, view)
-  await openInFront($, {
-    id: VIEW_PANE,
-    title: view.kind === 'shell' ? 'Shell output' : 'Subagent',
-    focus: true,
-    closeOnEscape: true,
-    placement: 'full',
-    columns: askedColumns(),
-    rows: 24,
-    ...(background && { backgroundColor: background }),
-  })
+  await openInFront($, pane)
   startView($)
   void followEnd($).catch(() => undefined)
 }
@@ -1178,13 +1215,19 @@ async function refreshView($: EngineInterface) {
       await $.ui.close({ id: VIEW_PANE })
       return
     }
-    if (viewed?.id !== view.id) viewed = { id: view.id }
+    if (viewed?.id !== view.id) viewed = { id: view.id, isHeld: false }
     const held = viewed
+    const { isHeld } = held
     const before = JSON.stringify([held.isFailed, held.isSteady])
     let isRead = false
     try {
-      isRead = await (view.kind === 'shell' ? readShell($, view.outputPath, held) : readAgent($, view.id, held))
+      const read = await (view.kind === 'shell' ? readShell($, view.outputPath, held) : readAgent($, view.id, held))
       held.isFailed = false
+      // After a scroll during the read, its text can have the wrong start. The next beat reads again.
+      if (held.isHeld === isHeld) {
+        Object.assign(held, read)
+        isRead = read.isStale === false
+      }
     } catch {
       held.isFailed = true
     }
@@ -1194,27 +1237,37 @@ async function refreshView($: EngineInterface) {
   }
 }
 
-// Reads the end of the output file when the file changed. True when it read.
-async function readShell($: EngineInterface, path: string, held: Viewed) {
+// Reads the output file when it changed: its end, or while the person reads
+// older output, the text from the same start.
+async function readShell($: EngineInterface, path: string, held: Viewed): Promise<Partial<Viewed>> {
   const { size } = await $.fs.stat(path)
-  held.isSteady = held.size === size
-  if (held.isSteady) return false
-  const offset = Math.max(0, size - READ_BYTES)
-  held.output = outputOf(await $.fs.read(path, { offset, length: READ_BYTES }), offset > 0)
-  held.size = size
-  return true
+  const isSteady = held.size === size
+  if (isSteady && !held.isStale) return { isSteady }
+  const read = { isSteady, isStale: false, size }
+  const readEnd = async (length: number) => {
+    const offset = Math.max(0, size - length)
+    return { offset, raw: await $.fs.read(path, { offset, length }) }
+  }
+  if (held.isHeld && held.from) {
+    const { offset, start } = held.from
+    const output = outputOf(await $.fs.read(path, { offset, length: HELD_READ_BYTES }), offset > 0, start)
+    // This end can be past the shown text, so its line is not in that text.
+    const { ending } = outputOf((await readEnd(END_BYTES)).raw, true)
+    return { ...read, output: { ...(ending && { ending: { ...ending, line: '' } }), ...output } }
+  }
+  const { offset, raw } = await readEnd(READ_BYTES)
+  const start = shownStart(raw)
+  return { ...read, from: { offset, start }, output: outputOf(raw, offset > 0, start) }
 }
 
 // Reads the messages of a subagent while it runs, and one time after its end.
-async function readAgent($: EngineInterface, id: string, held: Viewed) {
+async function readAgent($: EngineInterface, id: string, held: Viewed): Promise<Partial<Viewed>> {
   const { value: tasks } = await $.state.get(TASKS)
   const isRunning = tasks?.[id]?.status === 'running'
-  if (!isRunning && held.isSteady) return false
+  if (!isRunning && held.isSteady && !held.isStale) return {}
   const [messages, cwd, home] = await Promise.all([$.session.messages({ agentId: id }), $.session.cwd(), $.env.get('HOME')])
   if ('deny' in messages) throw new Error(messages.deny)
-  held.transcript = transcriptOf(messages, { cwd, home })
-  held.isSteady = !isRunning
-  return true
+  return { isSteady: !isRunning, isStale: false, transcript: transcriptOf(messages, { cwd, home }, held.isHeld ? held.transcript : undefined) }
 }
 
 // Keeps the end of the shell in the view, which `tasks` drops.
@@ -1226,11 +1279,6 @@ async function endViewed($: EngineInterface, id: string, end: ShellEnd) {
 // `/ctui`, its key, and the gear in the Sidebar's footer.
 async function startMenu($: EngineInterface) {
   await setMenu($, MENU_START)
-  // The person asks for the menu, but Claude Code does not count a click on its
-  // row `Sidebar`. This open counts for the Sidebar: such a click can then dock
-  // it below 144 columns. While the Sidebar has the keyboard, `openInFront` opens it.
-  const panes = await $.ui.panes().catch(() => [])
-  if (panes.some(({ id, isFocused }) => id === SIDEBAR && !isFocused)) await openSidebar($, askedColumns())
   await openInFront($, menuPane())
 }
 
@@ -1488,12 +1536,41 @@ function setDock($: EngineInterface, dock: number) {
   }
 }
 
+// The name of the Sidebar's tab. From a view over the whole window, this tab is
+// the way back to the main session.
+const sidebarTitle = () => (isBeside ? 'Main session' : 'Sidebar')
+
 async function openSidebar($: EngineInterface, columns: number) {
   if (!config.sidebar) return
   requested = columns
-  const opened = await $.ui.open({ id: SIDEBAR, title: 'Sidebar', columns })
+  const opened = await $.ui.open({ id: SIDEBAR, title: sidebarTitle(), columns })
   waiting = !opened.isPlaced
   if (waiting) setDock($, 0)
+}
+
+// Opens the docked panes again when the terminal asks another width. Claude Code
+// draws only the pane in front, so `inFront` gives the one over the Sidebar.
+function followWidth(
+  $: EngineInterface,
+  { viewport, props }: { viewport?: RenderViewport; props: { bodyColumns: number; placement: string } },
+  inFront?: () => PaneOpenArgs | Promise<PaneOpenArgs>,
+) {
+  if (!viewport || props.placement === 'inline' || props.placement === 'full') return
+  // The viewport here is the transcript's width.
+  const columns = widthFor(viewport.columns + props.bodyColumns + 1)
+  if (columns === requested) return
+  // A refused open keeps the dock at its old width for the session: the width
+  // asked is already recorded, so no later draw asks again.
+  requested = columns
+  const reopen = async () => {
+    if (inFront) {
+      // An open with `focus` takes the keys from an empty prompt.
+      const { focus: _, ...pane } = await inFront()
+      await $.ui.open(pane)
+    }
+    await openSidebar($, askedColumns())
+  }
+  $.clock.after(0, () => void reopen().catch(() => undefined))
 }
 
 // Closes the Sidebar of a session whose `sidebar` setting is off. Claude Code's
@@ -1536,14 +1613,14 @@ async function toastProblems($: EngineInterface, problems: readonly Problem[]) {
 
 // Puts `values`, what the store holds, in force over `/config`'s, with no reload.
 function use(values: Saved, themes?: readonly string[]) {
-  const { theme } = config
+  const { theme, agents } = config
   saved = values
   config = readConfig(options, saved, themes, external)
   enabled = [...plugins, ...external.map(externalPlugin)]
     .filter((plugin) => sectionConfig(config, plugin.id).enable)
     .sort((a, b) => config.order.indexOf(a.id) - config.order.indexOf(b.id))
   needs = new Set(enabled.flatMap((plugin) => plugin.needs))
-  tracking = needs.has('tasks') || config.agents.toasts
+  if (config.agents.toasts && !agents.toasts) hasOldEnds = true
   // Turned off, the tasks' toasts that wait go too.
   if (!config.agents.toasts) toasts = toasts.filter(isNotice)
   inherit = config.theme === 'inherit'
@@ -1645,11 +1722,14 @@ export const register: Register = (on, given) => {
     clicks = { ...clicks, ...(await $.state.get(FOLDED).catch(() => undefined))?.value }
     await readStore($).catch(() => undefined)
     await load($)
+    // `/config` turns the toasts on with a reload, which keeps the tasks and not this module's state.
+    hasOldEnds = await holdsTasks($).catch(() => false)
     let ticks = 0
     tick?.cancel()
     tick = $.clock.every(1000, () => {
       ticks++
       void followStore($).catch(() => undefined)
+      void nameSidebar($).catch(() => undefined)
       void refreshExternal($).catch(() => undefined)
       void refreshModel($).catch(() => undefined)
       if (ticks % 5 === 0 && needs.has('git')) void refreshGit($).catch(() => undefined)
@@ -1661,7 +1741,7 @@ export const register: Register = (on, given) => {
       if (needs.has('skills')) void refreshSkills($).catch(() => undefined)
       if (needs.has('now')) void setNow($).catch(() => undefined)
       if (inherit) void refreshGlass($).catch(() => undefined)
-      if (tracking) void refreshAgents($).catch(() => undefined)
+      void refreshAgents($).catch(() => undefined)
     })
     return next(e)
   })
@@ -1781,7 +1861,7 @@ export const register: Register = (on, given) => {
     // Refused, the subagent runs and shows, but is absent from the ended list.
     const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
-    if (tracking && done.agentId && !e.isTeammate && !e.workflow) {
+    if (done.agentId && !e.isTeammate && !e.workflow) {
       const id = done.agentId
       const tasks = await updateTasks($, (tasks, now) => {
         const task: Task = {
@@ -1805,10 +1885,10 @@ export const register: Register = (on, given) => {
   // An agent dead on an API error: StopFailure comes before the list says `failed`.
   on('classic.StopFailure', async ($, e, next) => {
     const id = e.agent_id
-    if (tracking && id) {
+    if (id) {
       await updateTasks($, (tasks) => {
         const task = tasks[id]
-        if (task?.kind === 'agent') tasks[id] = { ...task, reason: failureReason(e.error) }
+        if (task?.kind === 'agent') tasks[id] = { ...task, reason: failureReason(e.error), isFailureQuiet: !config.agents.toasts }
       })
     }
     return next(e)
@@ -1819,7 +1899,7 @@ export const register: Register = (on, given) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const done = await next(e)
     const { backgroundTaskId: id, backgroundOutputPath: outputPath } = (done.isError ? undefined : done.result) ?? {}
-    if (!tracking || !id) return done
+    if (!id) return done
     const agentId = e.agentId
     await updateTasks($, async (tasks, now) => {
       const shell: Task = {
@@ -1853,7 +1933,7 @@ export const register: Register = (on, given) => {
     const session = await $.session.id().catch(() => undefined)
     const done = await next(e)
     const result = done.isError ? undefined : done.result
-    if (tracking && result?.taskId) {
+    if (result?.taskId) {
       const id = result.taskId
       const tasks = await updateTasks($, (tasks, now) => {
         const task: Task = {
@@ -1877,7 +1957,7 @@ export const register: Register = (on, given) => {
   on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
     const done = await next(e)
     const id = done.isError ? undefined : done.result?.task_id
-    if (tracking && id) {
+    if (id) {
       void endViewed($, id, { state: 'killed' }).catch(() => undefined)
       await updateTasks($, (tasks, now) => {
         const task = tasks[id]
@@ -1888,13 +1968,13 @@ export const register: Register = (on, given) => {
   })
 
   on('prompt.submit', { origin: { kind: 'task-notification' } }, async ($, e, next) => {
-    if (tracking) await onNotification($, e.text)
+    await onNotification($, e.text)
     return next(e)
   })
 
   // A /tasks kill's notification is delivered only as this row, with the next prompt.
   on('session.append', { door: 'delivery', message: { name: 'queued_command' } }, async ($, e, next) => {
-    if (tracking) await onNotification($, textOf(e.message.content))
+    await onNotification($, textOf(e.message.content))
     return next(e)
   })
 
@@ -1905,7 +1985,7 @@ export const register: Register = (on, given) => {
   // `completed` counts there. A main-loop shell always sends the `prompt.submit`.
   on('session.append', { door: 'prompt', origin: { kind: 'task-notification' } }, async ($, e, next) => {
     // Refused, the end is lost: a shell or a Workflow run then shows as running for good.
-    if (tracking) await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
+    await onNotification($, textOf(e.message.content), { completedOnly: !e.agentId }).catch(() => undefined)
     return next(e)
   })
 
@@ -1913,7 +1993,7 @@ export const register: Register = (on, given) => {
   // notification at once, and delivers it only after the call.
   on('session.append', { door: 'queue', origin: { kind: 'engine' } }, async ($, e, next) => {
     // Refused, the row ends when the notification arrives.
-    if (tracking) await onNotification($, textOf(e.message.content), { isQueued: true }).catch(() => undefined)
+    await onNotification($, textOf(e.message.content), { isQueued: true }).catch(() => undefined)
     return next(e)
   })
 
@@ -1952,12 +2032,10 @@ export const register: Register = (on, given) => {
     skillCalls = []
     mcpCalls = []
     effortCarry = (await $.state.get(EFFORT)).value
-    if (tracking) {
-      const { value = {} } = await $.state.get(TASKS)
-      // Rows no list read has decided yet carry on, less any a notification ended.
-      const held = Object.entries({ ...carry, ...value })
-      carry = Object.fromEntries(held.filter(([, task]) => task.status === 'running'))
-    }
+    const { value = {} } = await $.state.get(TASKS)
+    // Rows no list read has decided yet carry on, less any a notification ended.
+    const held = Object.entries({ ...carry, ...value })
+    carry = Object.fromEntries(held.filter(([, task]) => task.status === 'running'))
     return next(e)
   })
 
@@ -2025,16 +2103,7 @@ export const register: Register = (on, given) => {
       return <Box />
     }
     waiting = false
-    if (e.viewport) {
-      // The viewport here is the transcript's width.
-      const columns = widthFor(e.viewport.columns + e.props.bodyColumns + 1)
-      if (columns !== requested) {
-        requested = columns
-        // A refused open keeps the dock at its old width for the session: the
-        // width asked is already recorded, so no later draw asks again.
-        $.clock.after(0, () => void openSidebar($, columns).catch(() => undefined))
-      }
-    }
+    followWidth($, e)
     const { folded, open, scroll, month, mcpServers: listed, mcpUses, usedSkills, work, ...held } = await valuesOf({
       folded: $.state.get(FOLDED),
       open: $.state.get(OPEN),
@@ -2135,6 +2204,7 @@ export const register: Register = (on, given) => {
       const { Box } = ui
       return <Box />
     }
+    followWidth($, e, () => viewPane($, view))
     const { colors } = await (look ??= themeLook($, config.theme))
     return viewBody({
       ui,
@@ -2146,10 +2216,18 @@ export const register: Register = (on, given) => {
     })
   })
 
-  // At its last row, the window follows the new rows again.
+  // At its last row, the window follows the new rows again. Above it, the text
+  // keeps its start: Claude Code holds the offset of the window, not its rows.
   on('ui.scroll', { component: 'Pane', requestId: VIEW_PANE }, async ($, e, next) => {
+    if (e.origin.kind !== 'person') return next(e)
+    const isAtEnd = e.offset + e.bodyRows >= e.contentRows
+    const held = viewed
+    const isBack = isAtEnd && held?.isHeld
+    if (held) held.isHeld = !isAtEnd
+    if (isBack) held.isStale = true
     const moved = await next(e)
-    if (e.origin.kind === 'person' && e.by > 0 && e.offset + e.bodyRows >= e.contentRows) void followEnd($).catch(() => undefined)
+    if (isBack) void refreshView($).then(() => followEnd($)).catch(() => undefined)
+    else if (isAtEnd) void followEnd($).catch(() => undefined)
     return moved
   })
 
@@ -2243,7 +2321,7 @@ export const register: Register = (on, given) => {
         lastTurn = { turn, at: await $.clock.now() }
         await addTurn($, turn)
       }
-    } else if (tracking) {
+    } else {
       const id = e.agentId
       // Refused, the mark is lost: an interrupted or refused agent can then show as done.
       await updateTasks($, (tasks, now) => markTurn(tasks, id, e.reason, now)).catch(() => undefined)
@@ -2269,6 +2347,9 @@ export const register: Register = (on, given) => {
   // MEMORY.md "`/ctui` is one instant menu; it saves in `$.store`".
   // Text after `/ctui` is ignored: `/config` is the way to type a value.
   on('command.run', { command: 'ctui' }, async ($) => {
+    // Refused, the menu opens, and VS Code and mobile show the text in its pane.
+    const surfaces = await $.session.surfaces().catch((): readonly RenderSurface[] => [])
+    if (surfaces.length > 0 && !surfaces.includes('terminal') && !surfaces.includes('desktop')) return { text: CLI_ONLY }
     if (!(await hasConfig($))) return { text: NO_CONFIG }
     await startMenu($)
     return {}
@@ -2283,8 +2364,17 @@ export const register: Register = (on, given) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: MENU_PANE }, async ($, e) => {
-    const { Box, Text, Button, Input } = $.ui.resolve(e)
+    if (e.surface !== 'terminal' && e.surface !== 'desktop') {
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box>
+          <Text>{CLI_ONLY}</Text>
+        </Box>
+      )
+    }
+    const { Box, Text, Button, Input, Client } = $.ui.resolve(e)
     isMenuDocked = e.props.placement !== 'inline'
+    followWidth($, e, menuPane)
     const drawn = menuView({
       ui: { Box, Text, Button, Input },
       ...(await lookNow($)),
@@ -2293,11 +2383,8 @@ export const register: Register = (on, given) => {
       bodyColumns: e.props.bodyColumns,
       menu: await menuOf($),
       facts: await menuFacts($),
-      hasClient: e.surface === 'terminal' || e.surface === 'desktop',
     })
     menuWindow = drawn.window
-    if (e.surface !== 'terminal' && e.surface !== 'desktop') return drawn.tree
-    const { Client } = $.ui.resolve(e)
     // As in the Sidebar's hook: each Client is built in this hook's own body.
     const ready = new Map<MenuPlaceholder, RenderElement>()
     for (const held of placeholdersIn<MenuPlaceholder>(drawn.tree)) {
@@ -2319,18 +2406,10 @@ export const register: Register = (on, given) => {
     return result
   })
 
-  // Enter on the ring, or a click on a row's `›`. The surfaces with no Client
-  // have a Button for each row, for Esc and for the keys.
+  // Enter on the ring, or a click on a row's `›`.
   on('ui.press', { component: 'Pane', requestId: MENU_PANE }, async ($, e, next) => {
     const result = await next(e)
-    if (e.element === ESC_KEY) {
-      const menu = await menuOf($)
-      if (!(await goBack($, menu))) await $.ui.close({ id: MENU_PANE })
-      return result
-    }
-    const part = partOfAction(e.element)
-    const key = part ? menuWindow.selected : e.element
-    if (key) await act($, key, part ?? 'enter')
+    await act($, e.element, 'enter')
     return result
   })
 

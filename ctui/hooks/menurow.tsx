@@ -18,6 +18,7 @@ export type MenuRowProps = {
 export type MenuRowPost = { click: Part } | { select: true }
 
 const partAt = (x: number, { width, eye, right }: MenuRowProps): Part => {
+  // The terminal draws the eye 2 cells wide.
   if (eye && (x === 1 || x === 2)) return 'toggle'
   let end = width
   for (const { part, text } of [...right].reverse()) {
@@ -41,7 +42,7 @@ const MenuRow: ClientModule<MenuRowProps> = (props, surface) => {
   return (
     <Box width="100%" {...(background && { backgroundColor: background })}>
       <Text color={color}> </Text>
-      {eye && <Text color={eye.color}>{`${eye.glyph} `}</Text>}
+      {eye && <Text color={eye.color}>{`${eye.glyph}  `}</Text>}
       <Text color={color} bold={selected} wrap="truncate-end">
         {label}
       </Text>

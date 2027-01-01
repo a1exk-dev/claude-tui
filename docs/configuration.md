@@ -8,6 +8,8 @@ You change ctui's settings in two places. For each setting, the first correct va
 
 So a change in `/config` has no effect on a setting that you changed in `/ctui`. Claude Code deletes ctui's store after 30 days without a session, and your `/config` values then apply again.
 
+ctui works only in the Claude Code CLI. In VS Code and the mobile apps, `/ctui` opens no menu, and the Sidebar stays empty.
+
 The Sidebar docks only in fullscreen (the `"tui": "fullscreen"` setting or `CLAUDE_CODE_NO_FLICKER=1`) in a terminal 110 or more columns wide. Otherwise ctui draws no Sidebar. The toasts, the transcript rows and the line under the prompt work on the main screen too.
 
 ## Sidebar plugins
@@ -43,7 +45,7 @@ In `/config`, `<id>_folded` is the same setting as `Start state`: `true` is `fol
 
 | Setting (`/config` title) | Default | What it does |
 |---|---|---|
-| `order` (Sidebar order) | empty | The sections' order, as comma-separated ids, such as `mcp, todo, context`. Ids it leaves out follow in the default order above. Repeated ids are ignored, and so are `git` and `versions`, which never move. The id of a section from another plugin, such as `acme.weather`, can stand here too. An id ctui doesn't know shows nothing and keeps its place. Empty means the default order. |
+| `order` (Sidebar order) | empty | The sections' order, as comma-separated ids, such as `mcp, todo, context`. Ids it leaves out follow in the default order above, but `speed` goes directly after `context`. For example, `mcp, context, todo` shows `mcp, context, speed, todo, limits, skills, agents`. Repeated ids are ignored, and so are `git` and `versions`, which never move. The id of a section from another plugin, such as `acme.weather`, can stand here too. An id ctui doesn't know shows nothing and keeps its place. Empty means the default order. |
 | `limits_cost` (Limits cost) | `off` | Opens the Limits section with a `cost` row: this month's cost (see [The month's cost](#the-months-cost)) against `limits_cost_monthly`. Showing it reads this month's transcripts, so it is off until you turn it on. `auto` hides it on a Claude plan (when Claude Code reports a 5-hour or weekly limit) and shows it everywhere else, behind a gateway too; `on` always shows it, `off` never does. When Claude Code reports no cost, there is no cost row. |
 | `limits_cost_monthly` (Limits monthly cost) | 100 | The limit, in USD, the cost row measures against. Over it, the bar fills in the error color and the percent passes 100: `134%`, `134.00$ of 100$`. `0` means no limit: the bar stays empty, there is no percent, and the line under it reads the cost alone, `62.00$`. |
 | `todo_tools` (Task tools) | on | Claude Code gives Claude the Task tools (TaskCreate, TaskList, TaskUpdate) by default only on some models; Opus 5.x and Sonnet 5.x don't get them. With this on, ctui sets `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` for each session, and subagents and anything the session starts inherit it. ctui leaves the variable alone when you set it yourself, for example in the `env` block of `settings.json`. With it off, the Todo section reads `no task tools on this model` on such models. It is independent of `todo_enable`. |

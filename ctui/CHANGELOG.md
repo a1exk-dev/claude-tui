@@ -1,5 +1,46 @@
 # Changelog
 
+## [2.0.0] - 2026-12-31
+
+_This release needs Claude Code 2.1.346 or later: update Claude Code before you update ctui._
+
+### Changed
+
+- **Breaking:** Raise the lowest supported version of Claude Code from 2.1.292 to 2.1.346 ([`f5043d5`](https://github.com/a1exk-dev/claude-tui/commit/f5043d5)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- **Breaking:** Support only the Claude Code CLI: `/ctui` opens no menu in VS Code and the mobile apps, and tells you to use the CLI ([`183131b`](https://github.com/a1exk-dev/claude-tui/commit/183131b)) ([#575](https://github.com/a1exk-dev/claude-tui/pull/575)) (Aliaksandr Katkou)
+- Rebuild the `/ctui` menu with 4 levels, mouse control, a start state and a row limit for sections, a reset for one or all settings, and a switch for the sidebar ([`624b3f6`](https://github.com/a1exk-dev/claude-tui/commit/624b3f6)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Apply each change in `/ctui` at once, with no reload of ctui, and keep the folded sections after a restart ([`ab1f1f5`](https://github.com/a1exk-dev/claude-tui/commit/ab1f1f5)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Keep the header at the top of the sidebar, and show a scroll bar, a footer button for `/ctui`, a sign for a linked worktree, and `detached` for a detached HEAD ([`b4422e3`](https://github.com/a1exk-dev/claude-tui/commit/b4422e3)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Use new marks and icons in all sections, and move the mark in a folded title while work runs ([`6a13534`](https://github.com/a1exk-dev/claude-tui/commit/6a13534)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Show in Context how much of the window the cache, the new input and the last reply fill, and use the same percent colors in Context and Limits ([`47901d1`](https://github.com/a1exk-dev/claude-tui/commit/47901d1)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Show in Todo a progress strip and the items around the current work, and open the full list with a click ([`6c288a4`](https://github.com/a1exk-dev/claude-tui/commit/6c288a4)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Show in Skills the source and description of each used skill, the skills that failed to load, and the available skills ([`6ac64f5`](https://github.com/a1exk-dev/claude-tui/commit/6ac64f5)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Show in MCP the state of each server, the calls and failed calls of each tool, and the servers that Claude did not use ([`cfb5a00`](https://github.com/a1exk-dev/claude-tui/commit/cfb5a00)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Group subagents, shells and Workflow runs in Agents & shells, and keep the ended subagents with the reason of each failure ([`dcfbfd6`](https://github.com/a1exk-dev/claude-tui/commit/dcfbfd6)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Merge equal toasts that wait, show failures first, and use new toast texts ([`82f3bde`](https://github.com/a1exk-dev/claude-tui/commit/82f3bde)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+
+### Added
+
+- Add the Speed section with the time to the first token, the prompt speed, the write speed, and a chart of up to 30 turns ([`792ea52`](https://github.com/a1exk-dev/claude-tui/commit/792ea52)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Add full-screen views for the live output of a shell and the transcript of a subagent, which open with a click on the row ([`1713230`](https://github.com/a1exk-dev/claude-tui/commit/1713230)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Add the key `ctrl+x` then `k`, which opens and closes the `/ctui` menu ([`624b3f6`](https://github.com/a1exk-dev/claude-tui/commit/624b3f6)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Add `$.ctui.sections` and `$.ctui.action`, with which another plugin adds its own section to the sidebar ([`186f5e4`](https://github.com/a1exk-dev/claude-tui/commit/186f5e4)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Add a guide, public types and a sample plugin for authors of sidebar sections ([`1c30f29`](https://github.com/a1exk-dev/claude-tui/commit/1c30f29)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+
+### Fixed
+
+- Show the sidebar after the first prompt in a terminal of 110 to 143 columns on Claude Code 2.1.358 ([`5116d73`](https://github.com/a1exk-dev/claude-tui/commit/5116d73)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Keep an error in one section from stopping the full sidebar ([`b4422e3`](https://github.com/a1exk-dev/claude-tui/commit/b4422e3)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Keep an ended shell from coming back as a row that runs forever ([`dcfbfd6`](https://github.com/a1exk-dev/claude-tui/commit/dcfbfd6)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- End the row of a shell at once when the shell ends during a foreground command ([`1de20e1`](https://github.com/a1exk-dev/claude-tui/commit/1de20e1)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Show the full text of names with wide characters, for example Chinese characters or emoji ([`fc6994b`](https://github.com/a1exk-dev/claude-tui/commit/fc6994b)) ([#553](https://github.com/a1exk-dev/claude-tui/pull/553)) (Aliaksandr Katkou)
+- Remove the background of the old `/theme` from the sidebar when the `/theme` changes around a reload of ctui ([`ff5ccf5`](https://github.com/a1exk-dev/claude-tui/commit/ff5ccf5)) ([#572](https://github.com/a1exk-dev/claude-tui/pull/572)) (Aliaksandr Katkou)
+- Show the work from the time when Agents & shells and its toasts were off, after you turn the section on ([`d3e6996`](https://github.com/a1exk-dev/claude-tui/commit/d3e6996)) ([#573](https://github.com/a1exk-dev/claude-tui/pull/573)) (Aliaksandr Katkou)
+- Give the tab of the sidebar the name `Main session` while the `/ctui` menu or a full-screen view is open ([`479ef8f`](https://github.com/a1exk-dev/claude-tui/commit/479ef8f)) ([#577](https://github.com/a1exk-dev/claude-tui/pull/577)) (Aliaksandr Katkou)
+- Change the width of the open `/ctui` menu when the width of the terminal changes ([`2a9e804`](https://github.com/a1exk-dev/claude-tui/commit/2a9e804)) ([#579](https://github.com/a1exk-dev/claude-tui/pull/579)) (Aliaksandr Katkou)
+- Show the Limits cost row up to 0.8 s sooner when ctui reads many transcripts for the first time ([`ec7319e`](https://github.com/a1exk-dev/claude-tui/commit/ec7319e)) ([#578](https://github.com/a1exk-dev/claude-tui/pull/578)) (Aliaksandr Katkou)
+- Show the full month total in the Limits cost row after a session stops while ctui stores the totals ([`ec7319e`](https://github.com/a1exk-dev/claude-tui/commit/ec7319e)) ([#578](https://github.com/a1exk-dev/claude-tui/pull/578)) (Aliaksandr Katkou)
+
 ## [1.0.5] - 2026-12-23
 
 ### Fixed
@@ -382,5 +423,6 @@
 
 - auto-merge the owner's pull requests into develop
 
+[2.0.0]: https://github.com/a1exk-dev/claude-tui/releases/tag/v2.0.0
 [1.0.5]: https://github.com/a1exk-dev/claude-tui/releases/tag/v1.0.5
 [1.0.4]: https://github.com/a1exk-dev/claude-tui/releases/tag/v1.0.4

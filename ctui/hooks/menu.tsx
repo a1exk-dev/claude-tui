@@ -18,7 +18,6 @@ export type MenuInput = {
   placement: 'dock' | 'inline' | 'widget' | 'full'
   bodyRows: number
   bodyColumns: number
-  hasClient: boolean // VS Code and mobile draw no Client
 }
 
 // The list window as last drawn: its first row, its rows, the keys of all rows, and the selected one.
@@ -41,20 +40,6 @@ const HINTS: Record<MenuLevel, readonly (readonly string[])[]> = {
 }
 
 const HINT_GAP = 2
-
-// Without a Client, a surface also raises no `ui.key`: Buttons with these keys
-// stand for the keys that act on the selected row.
-const ACTS = 'menu-act-'
-const ACTIONS: Partial<Record<MenuLevel, readonly { part: Part; label: string }[]>> = {
-  top: [{ part: 'reset', label: 'reset' }],
-  plugins: [
-    { part: 'toggle', label: 'on/off' },
-    { part: 'up', label: 'move up' },
-    { part: 'down', label: 'move down' },
-  ],
-  plugin: [{ part: 'reset', label: 'reset' }],
-}
-export const partOfAction = (key: string) => (key.startsWith(ACTS) ? (key.slice(ACTS.length) as Part) : undefined)
 
 // The lines the hints wrap to in `width`: each pair moves whole.
 function hintLines(hints: readonly (readonly string[])[], width: number) {
@@ -80,7 +65,7 @@ const THEMES_ROWS = 4 // the filter, its blank row, `↑ more` and `↓ more`
 const FIELD_COLUMNS = 16 // the Monthly cost label with its mark
 
 export function menuView(input: MenuInput): { tree: RenderElement; window: MenuWindow } {
-  const { ui, menu, facts, colors: c, background, rowBackground, bodyRows, bodyColumns, hasClient } = input
+  const { ui, menu, facts, colors: c, background, rowBackground, bodyRows, bodyColumns } = input
   const { Box, Text, Input, Button } = ui
   const width = bodyColumns - 4
   const isThemes = menu.level === 'themes'
@@ -108,21 +93,18 @@ export function menuView(input: MenuInput): { tree: RenderElement; window: MenuW
     ]
   }
 
-  // The full row as one text, for the surfaces with no Client.
-  const flat = ({ label, eye, changed, value }: Row) => `› ${label}  ${changed ? '• ' : ''}${eye ? `${eye} · ` : ''}${value.text}`
-
   const rowView = (row: Row) => {
     const isSelected = row.key === selected
     const columns = row.field ? FIELD_COLUMNS : width - 1
     return (
       <Box height={1} width={width} flexShrink={0} {...(isSelected && { backgroundColor: rowBackground })}>
         {row.field ? (
-          <Text color={isSelected ? c.main : c.faint}>{hasClient ? '›' : `› ${row.label} ${row.changed ? '• ' : ''}`}</Text>
+          <Text color={isSelected ? c.main : c.faint}>›</Text>
         ) : (
           // register.tsx's `ui.press` hook acts on each row.
-          <Button key={row.key} plain dimColor={!isSelected} label={hasClient ? '›' : flat(row)} {...(isSelected && { autoFocus: true })} onPress={() => undefined} />
+          <Button key={row.key} plain dimColor={!isSelected} label="›" {...(isSelected && { autoFocus: true })} onPress={() => undefined} />
         )}
-        {hasClient && menuRow(itemKey(row.key), columns, {
+        {menuRow(itemKey(row.key), columns, {
           width: columns,
           label: row.label,
           color: c.main,
@@ -172,11 +154,7 @@ export function menuView(input: MenuInput): { tree: RenderElement; window: MenuW
           </Text>
         </Box>
         <Box flexShrink={0}>
-          {hasClient ? (
-            clientPlaceholders.press(ESC_KEY, { label: 'esc', color: c.muted, hover: c.main })
-          ) : (
-            <Button key={ESC_KEY} plain label={menu.level === 'top' ? 'close' : 'back'} onPress={() => undefined} />
-          )}
+          {clientPlaceholders.press(ESC_KEY, { label: 'esc', color: c.muted, hover: c.main })}
         </Box>
       </Box>
       {blank}
@@ -204,8 +182,7 @@ export function menuView(input: MenuInput): { tree: RenderElement; window: MenuW
       {line('─'.repeat(width), c.faint)}
       {blank}
       <Box flexDirection="row" flexWrap="wrap" flexShrink={0} columnGap={HINT_GAP}>
-        {!hasClient && ACTIONS[menu.level]?.map(({ part, label }) => <Button key={ACTS + part} label={label} onPress={() => undefined} />)}
-        {hasClient && hints.map(([key, action]) => (
+        {hints.map(([key, action]) => (
           <Text color={c.muted}>
             <Text color={c.main}>{key}</Text>
             {` ${action}`}

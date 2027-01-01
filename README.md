@@ -23,7 +23,7 @@ The sidebar folded and expanded. ctui also restyles the Read, Edit and Bash rows
 /plugin install ctui@claude-tui
 ```
 
-The sidebar docks only in fullscreen, in a terminal 110 or more columns wide. Terminal setup, commands and the task tools are in [`ctui/README.md`](ctui/README.md).
+ctui works only in the Claude Code CLI. The sidebar docks only in fullscreen, in a terminal 110 or more columns wide. Terminal setup, commands and the task tools are in [`ctui/README.md`](ctui/README.md).
 
 ## Docs
 

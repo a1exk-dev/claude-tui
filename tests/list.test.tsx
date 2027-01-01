@@ -70,6 +70,26 @@ for (const { name, rows, open, expected } of [
   })
 }
 
+// Claude Code inverts a Button below the pointer, also the one of the other row in its group.
+for (const { name, row, keys } of [
+  { name: 'a moving mark', row: { mark: 'in-progress', opens: true }, keys: ['view-test/0/x'] },
+  { name: 'a still mark and an action', row: { mark: 'done', action: 'open-map' }, keys: ['view-test/0/x'] },
+  { name: 'a reason below it', row: { mark: 'failed', opens: true, under: 'model not found' }, keys: ['view-test/0/x', 'view-test/0/x/under'] },
+] satisfies { name: string; row: Partial<CtuiRow>; keys: string[] }[]) {
+  test(`a row that a click opens keeps its colors below the pointer: ${name}`, async ($, on) => {
+    on('ui.render', { component: 'Pane', requestId: 'unit' }, async ($, e) => {
+      const ui = clientsAsTrees($.ui.resolve(e))
+      const { body } = drawSection({ body: [{ type: 'list', rows: [{ id: 'x', name: 'a', ...row }] }] }, false, drawOf(ui, WIDTH))
+      return <ui.Box flexDirection="column">{body.map(({ node }) => node)}</ui.Box>
+    })
+    const { children: rows } = (await (await $.ui.mount(PANE)).drawn()) as { children: { hover?: unknown; children: { children: unknown[] }[] }[] }
+    const scope = 'view-test/0/x'
+    expect(rows.map(({ hover }) => hover)).toEqual(keys.map(() => ({ scope, backgroundColor: 'userMessageBackgroundHover' })))
+    // The Button is in the last Box of its row.
+    expect(rows.map((drawn) => drawn.children.at(-1)!.children[0])).toMatchObject(keys.map((key) => ({ type: 'Button', props: { key }, hover: { scope, inverse: false } })))
+  })
+}
+
 for (const { name, open, below } of [
   { name: 'closed', open: [], below: [] },
   // 33 columns: the 3 of the mark and its gap stay free.

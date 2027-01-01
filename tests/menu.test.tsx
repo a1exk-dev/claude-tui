@@ -1,4 +1,4 @@
-import type { Chunk, ConfigRow, On, PaneOpenArgs, PluginOptions, UiPane } from 'claude-code'
+import type { Chunk, ConfigRow, On, PaneOpenArgs, PluginOptions, RenderSurface, UiPane } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 
 import { type Change, failedText, moveId, takenBy } from '../hooks/menu-rows'
@@ -23,7 +23,7 @@ const THEME_ROW: ConfigRow = {
 const NAMES: Record<string, string> = { everforest: 'Everforest', 'tokyo-night': 'Tokyo Night', catppuccin: 'Catppuccin' }
 const OPTIONS = ['inherit', 'catppuccin', 'everforest', 'tokyo-night']
 
-type World = { rows?: ConfigRow[]; list?: string; saved?: Record<string, unknown>; deny?: string; register?: string; toasts?: string[]; focused?: 'sidebar'; sidebar?: { isPlaced: boolean } }
+type World = { rows?: ConfigRow[]; list?: string; saved?: Record<string, unknown>; deny?: string; register?: string; toasts?: string[]; focused?: 'sidebar'; sidebar?: { isPlaced: boolean }; surfaces?: RenderSurface[] }
 
 // The world beneath the plugin: files, `/config` rows (none under `claude -p`),
 // the store, the command registry, toasts, and the panes opened and closed.
@@ -42,6 +42,7 @@ function host(on: On, world: World = {}) {
     if (slug) return { value: JSON.stringify({ name: NAMES[slug], base: 'dark', overrides: {} }) }
     return { value: JSON.stringify({ userConfig: { theme: { options: OPTIONS } } }) }
   })
+  on('session.surfaces', () => ({ value: world.surfaces ?? ['terminal'] }))
   on('config.list', () => (world.list === undefined ? { value: world.rows ?? [THEME_ROW] } : { deny: world.list }))
   if (world.saved) seen.store.settings = world.saved
   answerStore(on, { entries: seen.store, ...(world.deny !== undefined && { deny: world.deny }) })
@@ -564,6 +565,36 @@ test('a click on ▼ moves the row, saving each move, and keeps the ring on it',
   expect(seen.store.settings).toEqual({ order: ['speed', 'limits', 'context', 'todo', 'skills', 'mcp', 'agents'] })
 })
 
+const CLICKS = [
+  { name: 'the first cell of the drawn eye', x: 1, crumbs: 'Settings › Plugins', settings: { todo_enable: false } },
+  { name: 'the second cell of the drawn eye', x: 2, crumbs: 'Settings › Plugins', settings: { todo_enable: false } },
+  { name: 'the space between the eye and the title', x: 3, crumbs: 'Settings › Plugins › Todo', settings: undefined },
+]
+for (const { name, x, crumbs, settings } of CLICKS) {
+  test(`a click on a section row: ${name}`, async ($, on) => {
+    const clock = mock.clock(on)
+    const seen = host(on)
+    const pane = await openTop($, 'plugins')
+    await pane.pointer({ ...CLICK, x, in: 'item-plugin-todo' })
+    await clock.settle()
+    await pane.redraw()
+    expect((await pane.find({ type: 'Text', text: /^Settings/ }))?.text).toBe(crumbs)
+    expect(seen.store.settings).toEqual(settings)
+  })
+}
+
+test('the widest section row has two spaces after its eye and fits at 42 columns', async ($, on) => {
+  host(on, { saved: { agents_start_state: 'expanded' } })
+  await start($)
+  const pane = await openTop($, 'plugins')
+  await focus($, 'plugin-agents')
+  await pane.redraw()
+  const text = (await pane.findAll({ type: 'Text', in: 'item-plugin-agents' })).map((piece) => piece.text).join('')
+  expect(text).toBe(` ${EYE}  Agents & shells▲ ▼  • expanded ›`)
+  // One more cell always parts the title from the signs.
+  expect(text.length + 1).toBeLessThanOrEqual(42 - 4 - 1)
+})
+
 test('a move keeps the saved ids ctui does not know, which have no row', async ($, on) => {
   const clock = mock.clock(on)
   const seen = host(on, { saved: { order: ['context', 'acme.weather', 'speed', 'limits', 'todo', 'skills', 'mcp', 'agents'] } })
@@ -704,6 +735,35 @@ test('Sidebar off closes the pane, /ctui still opens the menu, and on opens the 
   await clock.settle()
   expect(seen.store.settings).toEqual({ sidebar: true })
   expect(seen.panes).toEqual(['close sidebar', 'open ctui', 'open sidebar'])
+})
+
+// The width.
+
+// Claude Code gives a docked pane the columns of the transcript, so the
+// terminal's are those plus the pane's body and its rule.
+test('the open menu follows the width of the terminal, stays in front of the Sidebar, and asks for no keys', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = host(on, { sidebar: { isPlaced: true } })
+  await run($)
+  seen.opens.length = 0
+  const draw = async (transcript: number, bodyColumns: number) => {
+    const pane = await $.ui.mount({
+      plugin: 'ctui',
+      surface: 'terminal',
+      component: 'Pane',
+      requestId: 'ctui',
+      props: { title: 'Settings', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+      viewport: { columns: transcript, rows: 40, isFullscreen: true },
+    })
+    await clock.settle()
+    await pane.unmount()
+  }
+  await draw(127, 42) // widened to 170 columns
+  await draw(116, 53) // drawn at the new width
+  await draw(96, 53) // narrowed to 150
+  const { focus: _, ...unfocused } = OPEN
+  expect(seen.opens.filter(({ id }) => id === 'ctui')).toEqual([{ ...unfocused, columns: 53 }, { ...unfocused, columns: 42 }])
+  expect(seen.opens.map(({ id, columns }) => [id, columns])).toEqual([['ctui', 53], ['sidebar', 53], ['ctui', 42], ['sidebar', 42]])
 })
 
 // Monthly cost.
@@ -927,13 +987,13 @@ test('a refused reset toasts and keeps the saved value', async () => {
   expect(seen.settings).toEqual({ mcp_row_limit: 9 })
 })
 
-// VS Code and mobile have no Client: a Button stands for each row and key.
-for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+for (const surface of ['terminal', 'desktop'] as const) {
   test(`on ${surface}, the menu opens, goes a level down and saves a setting`, async ($, on) => {
     const clock = mock.clock(on)
-    const seen = host(on)
+    const seen = host(on, { surfaces: [surface] })
     await start($)
     await run($)
+    expect(seen.opens.map(({ id }) => id)).toContain('ctui')
     const pane = await menuOn($, surface)
     const title = async () => (await pane.find({ type: 'Text', text: /^Settings/ }))?.text
     expect(await title()).toBe('Settings')
@@ -947,55 +1007,26 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
   })
 }
 
+const CLI_ONLY = 'ctui works only in the Claude Code CLI. Open /ctui there.'
 for (const surface of ['vscode', 'mobile'] as const) {
-  test(`on ${surface}, Buttons reset, go back, turn off, move and close`, async ($, on) => {
-    const clock = mock.clock(on)
-    const seen = host(on)
-    await start($)
-    await run($)
-    const pane = await menuOn($, surface)
-    const label = async (key: string) => (await pane.find({ type: 'Button', key }))?.props.label
-    const pressed = async (key: string) => {
-      await pane.press({ key })
-      await clock.settle()
-    }
-    await pressed('row-plugins')
-    await pressed('plugin-context')
-    await pressed('setting-context_start_state')
-    expect(await label('setting-context_start_state')).toBe('› Start state  • folded')
-    await pressed('menu-act-reset')
-    expect(await label('setting-context_start_state')).toBe('› Start state  last')
-    expect(seen.store.settings).toEqual({})
-    await pressed('menu-esc')
-    await pressed('menu-act-toggle')
-    expect(await label('plugin-context')).toBe('› Context  • off · last ›')
-    await pressed('menu-act-down')
-    expect((seen.store.settings as { order: string[] }).order.indexOf('context')).toBe(1)
-    await pressed('menu-esc')
-    expect(seen.closes).toEqual([])
-    await pressed('menu-esc')
-    expect(seen.closes).toEqual(['ctui'])
+  test(`on ${surface}, /ctui names the CLI and opens nothing`, async ($, on) => {
+    const seen = host(on, { surfaces: [surface] })
+    expect(await run($)).toEqual({ text: CLI_ONLY })
+    expect(seen.opens).toEqual([])
   })
 
-  test(`on ${surface}, Limits has its Monthly cost field, and the Themes their filter`, async ($, on) => {
-    const clock = mock.clock(on)
-    mock.env(on, {})
-    const seen = host(on)
+  test(`on ${surface} beside a terminal, the menu shows only the text and the Sidebar is empty`, async ($, on) => {
+    mock.clock(on)
+    const seen = host(on, { surfaces: ['terminal', surface] })
     await start($)
     await run($)
+    expect(seen.opens.map(({ id }) => id)).toContain('ctui')
     const pane = await menuOn($, surface)
-    await pane.press({ key: 'row-plugins' })
-    await pane.press({ key: 'plugin-limits' })
-    expect(await pane.find({ type: 'Text', text: /Monthly cost/ })).toBeDefined()
-    await pane.input({ key: 'menu-monthly-0', text: '250' })
-    await pane.press({ key: 'menu-esc' })
-    await pane.press({ key: 'menu-esc' })
-    await pane.press({ key: 'row-themes' })
-    await pane.input({ key: 'menu-filter', text: 'ever', kind: 'change' })
-    expect(await themesOf(pane)).toEqual(['everforest'])
-    await pane.press({ key: 'theme-everforest' })
-    await clock.settle()
-    expect(seen.store.settings).toEqual({ limits_cost_monthly: 250, theme: 'everforest' })
+    expect((await pane.findAll({ type: 'Text' })).map(({ text }) => text)).toEqual([CLI_ONLY])
+    expect(await pane.findAll({ type: 'Button' })).toEqual([])
+    const sidebar = await $.ui.mount({ ...SIDEBAR, surface: surface as 'terminal' })
+    expect(await sidebar.findAll({ type: 'Text' })).toEqual([])
+    expect(await sidebar.findAll({ type: 'Client' })).toEqual([])
   })
 }
 

@@ -8,6 +8,12 @@ const KEPT_BYTES = 64 * 1024
 const SEQUENCE_LENGTH = 4096
 /** A read also takes the text before the kept text, which tells whether the limit cuts an escape sequence. */
 export const READ_BYTES = KEPT_BYTES + SEQUENCE_LENGTH
+/** A read while the person reads older output. It has room for escape sequences and for characters of 3 bytes. */
+export const HELD_READ_BYTES = 512 * 1024
+/** Such a read stops before the end of a long file, so the end line needs a read of its own. */
+export const END_BYTES = 4096
+// Claude Code draws at most 100,000 characters in one drawing, the heading of the view included.
+const MAX_CHARS = 98_000
 
 /**
  * `ending` is the line that Claude Code adds at the end of a shell, and what it
@@ -53,13 +59,19 @@ function afterCutSequence(text: string, index: number): number {
   return index
 }
 
+/** The index in `raw` where the last 64 KiB start, past an escape sequence that the limit cuts. */
+export const shownStart = (raw: string) => afterCutSequence(raw, keptStart(raw))
+
 const ENDING = /(?:^|\n)\[(?:exited with code (\d+|unknown)|(killed))\]\n*$/
 
-/** `raw` is the end of the output file, or all of it. `isTail`: the file has text before it. */
-export function outputOf(raw: string, isTail: boolean): ShellOutput {
-  const start = keptStart(raw)
-  const text = plainText(start > 0 ? raw.slice(afterCutSequence(raw, start)) : raw)
+/**
+ * `raw` is a part of the output file, or all of it. `isTail`: the file has text
+ * before it. The text starts at the index `start` of `raw`.
+ */
+export function outputOf(raw: string, isTail: boolean, start = shownStart(raw)): ShellOutput {
+  const text = plainText(raw.slice(start))
   const isCut = isTail || start > 0
+  if (text.length > MAX_CHARS) return { text: text.slice(0, MAX_CHARS), isCut }
   const match = ENDING.exec(text)
   if (!match) return { text, isCut }
   const [line, code, killed] = match

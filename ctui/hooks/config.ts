@@ -67,11 +67,13 @@ export const sectionConfig = (config: Config, id: string): SectionConfig => conf
 // The sections' order from the listed ids: repeated ids and the fixed header
 // and footer dropped, missing sections appended in registry order, then the new
 // `external` ones A–Z. An unknown id stays, so an absent External Sidebar plugin
-// keeps its position.
+// keeps its position. Only `speed` joins below `context`: an order saved by 1.0.5
+// has no `speed`, and the end is the wrong position for it.
 function sectionOrder(listed: readonly string[], external: readonly string[]): string[] {
   const fixed = plugins.filter((plugin) => plugin.slot !== 'section').map((plugin): string => plugin.id)
   const ids = listed.map((id) => id.trim()).filter((id) => id && !fixed.includes(id))
-  return [...new Set([...ids, ...sections.map((plugin) => plugin.id), ...[...external].sort()])]
+  const withSpeed = ids.includes('speed') ? ids : ids.flatMap((id) => (id === 'context' ? [id, 'speed'] : [id]))
+  return [...new Set([...withSpeed, ...sections.map((plugin) => plugin.id), ...[...external].sort()])]
 }
 
 // Regroups the settings: for each one, the first correct value of the store,

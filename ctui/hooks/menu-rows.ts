@@ -293,6 +293,7 @@ export function windowFrom(count: number, room: number, from: number, selected: 
 }
 
 export const NO_CONFIG = "Can't open the ctui menu. Change ctui settings in /config in an interactive session."
+export const CLI_ONLY = 'ctui works only in the Claude Code CLI. Open /ctui there.'
 
 // The settings by key, as their rows name them.
 const LABELS: Record<string, string> = Object.fromEntries([COST, TASK_TOOLS, TOASTS, SIDEBAR, MONTHLY_COST].map(({ key, label }) => [key, label]))

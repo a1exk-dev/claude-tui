@@ -37,7 +37,7 @@ A second list in a **Sidebar plugin** for the items of less interest, for exampl
 
 ## View
 
-The pane of **ctui** that shows one background shell or one subagent over the whole window: the live output of the shell, or the messages of the subagent. A click on a row of Agents & shells opens it, and `esc` closes it. It only reads, so it never stops the shell or the subagent. It is not Claude Code's own view of a subagent (`$.ui.view`), where `esc` stops a running subagent. It is also not the `view` function of a **Sidebar plugin** that draws itself.
+The pane of **ctui** that shows one background shell or one subagent over the whole window: the live output of the shell, or the messages of the subagent. A click on a row of Agents & shells opens it, and `esc` closes it. Its tab `Main session` goes back to the transcript and the **Sidebar**, and keeps the View open. It only reads, so it never stops the shell or the subagent. It is not Claude Code's own view of a subagent (`$.ui.view`), where `esc` stops a running subagent. It is also not the `view` function of a **Sidebar plugin** that draws itself.
 
 ## Theme
 

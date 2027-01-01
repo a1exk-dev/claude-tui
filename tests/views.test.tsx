@@ -16,12 +16,13 @@ type World = {
   messages?: Record<string, SessionMessage[]> // absent: Claude Code refuses them
   agents?: AgentInfo[]
   focused?: string
-  panes: Set<string>
+  panes: Map<string, string | undefined> // the title of each open pane
   calls: string[]
   opens: PaneOpenArgs[]
   reads: string[]
+  duringRead?: () => Promise<unknown> // runs one time, in the middle of a read of the output
 }
-const worldOf = (fields: Partial<World> = {}): World => ({ outputPath: OUTPUT, file: '', panes: new Set(['sidebar']), calls: [], opens: [], reads: [], ...fields })
+const worldOf = (fields: Partial<World> = {}): World => ({ outputPath: OUTPUT, file: '', panes: new Map([['sidebar', 'Sidebar']]), calls: [], opens: [], reads: [], ...fields })
 
 const bytesOf = (text: string) => new TextEncoder().encode(text)
 
@@ -48,9 +49,12 @@ function host(on: On, world: World) {
     if (e.path !== OUTPUT || world.file === undefined) throw new Error('ENOENT')
     return { value: { kind: 'file' as const, size: bytesOf(world.file).length, mtimeMs: 1, isLink: false } }
   })
-  on('fs.read', (_, e) => {
+  on('fs.read', async (_, e) => {
     if (e.path !== OUTPUT) return { value: '{}' }
     world.reads.push(e.path)
+    const run = world.duringRead
+    delete world.duringRead
+    await run?.()
     const { offset = 0, length = Infinity } = e as { offset?: number; length?: number }
     return { value: new TextDecoder().decode(bytesOf(world.file ?? '').slice(offset, offset + length)) }
   })
@@ -69,11 +73,11 @@ function host(on: On, world: World) {
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.invalidate', () => ({ value: undefined }))
-  on('ui.panes', () => ({ value: [...world.panes].map((id): UiPane => ({ id, title: id, isShown: true, isFocused: id === world.focused, isPlaced: true })) }))
+  on('ui.panes', () => ({ value: [...world.panes].map(([id, title = id]): UiPane => ({ id, title, isShown: true, isFocused: id === world.focused, isPlaced: true })) }))
   on('ui.open', (_, e) => {
     world.calls.push(`open ${e.id}`)
     world.opens.push(e)
-    world.panes.add(e.id)
+    world.panes.set(e.id, e.title)
     return { value: { isPlaced: true } }
   })
   on('ui.close', (_, e) => {
@@ -143,11 +147,34 @@ async function shellView($: Engine, on: On, world: World, command?: string) {
 test('a click on a shell opens its command, its state and its live output', async ($, on) => {
   const world = worldOf({ file: 'PASS one\n' })
   const { clock, view } = await shellView($, on, world, 'npm test \\\n  --watch')
-  expect(world.opens).toMatchObject([{ id: 'view', title: 'Shell output', focus: true, closeOnEscape: true, placement: 'full' }])
+  expect(world.opens.at(-1)).toMatchObject({ id: 'view', title: 'Shell output', focus: true, closeOnEscape: true, placement: 'full' })
   expect(await textsOf(view)).toEqual(['Shell output', 'Running', 'esc', 'npm test \\ --watch', 'PASS one\n'])
   world.file += 'PASS two\n'
   await clock.advance(1000)
   expect((await textsOf(view)).at(-1)).toBe('PASS one\nPASS two\n')
+})
+
+test('the view follows the width of the terminal while it is docked, and asks for none over the whole window', async ($, on) => {
+  const world = worldOf({ file: 'PASS one\n' })
+  const { clock, view: first } = await shellView($, on, world)
+  await first.unmount()
+  world.opens.length = 0
+  const draw = async (placement: 'full' | 'dock', bodyColumns: number, columns: number) => {
+    const view = await $.ui.mount({
+      plugin: 'ctui',
+      surface: 'terminal',
+      component: 'Pane',
+      requestId: 'view',
+      props: { title: 'Shell output', isFocused: false, bodyColumns, placement, scroll: { offset: 0, bodyRows: 60 }, view: {} },
+      viewport: { columns, rows: 40, isFullscreen: true },
+    })
+    await clock.settle()
+    await view.unmount()
+  }
+  await draw('full', 170, 170)
+  expect(world.opens).toEqual([])
+  await draw('dock', 42, 127) // docked beside a prompt with text, widened to 170 columns
+  expect(world.opens.map(({ id, columns, focus }) => [id, columns, focus])).toEqual([['view', 53, undefined], ['sidebar', 53, undefined]])
 })
 
 test('the view of a shell stays open after the end, with its last output and its state', async ($, on) => {
@@ -164,7 +191,7 @@ test('the view of a shell stays open after the end, with its last output and its
   await clock.advance(5000)
   expect(await textsOf(view)).toEqual(ended)
   expect(await openers(sidebar)).toEqual([])
-  expect(world.calls).toEqual(['open view'])
+  expect(world.calls).toEqual(['open sidebar', 'open view'])
 })
 
 for (const { name, end, expected } of [
@@ -184,6 +211,46 @@ test('a long output shows its last 64 KiB, from a read of the end of the file', 
   const world = worldOf({ file: `${'a'.repeat(200_000)}\n${'b'.repeat(64 * 1024)}` })
   const { view } = await shellView($, on, world)
   expect((await textsOf(view)).slice(-2)).toEqual(['Earlier output omitted · showing recent output', 'b'.repeat(64 * 1024)])
+})
+
+const lines = (from: number, to: number) => Array.from({ length: to - from }, (_, n) => `line ${from + n} ${'x'.repeat(90)}\n`).join('')
+const personScrolls = ($: Engine, offset: number, by: number) =>
+  $.ui.scroll({ component: 'Pane', requestId: 'view', offset, by, bodyRows: 40, contentRows: 100, origin: { kind: 'person' } })
+
+test('while the person reads older output, the text keeps its first line and grows below, until the last row', async ($, on) => {
+  const world = worldOf({ file: lines(0, 1000) })
+  on('ui.scroll', () => ({}))
+  const { clock, view } = await shellView($, on, world)
+  const before = (await textsOf(view)).at(-1)!
+  await personScrolls($, 57, -3)
+  world.file += lines(1000, 1100)
+  await clock.advance(1000)
+  expect((await textsOf(view)).at(-1)).toBe(before + lines(1000, 1100))
+  // More than 64 KiB: the text stops at the limit, and the end of the shell still shows.
+  world.file += `${lines(1100, 2000)}[exited with code 3]\n`
+  await clock.advance(2000)
+  const texts = await textsOf(view)
+  expect(texts.at(-1)).toBe((before + lines(1000, 2000)).slice(0, 98_000))
+  expect(texts[1]).toBe('Exited · code 3')
+  await personScrolls($, 60, 3)
+  await clock.settle()
+  const last = await textsOf(view)
+  expect(last[1]).toBe('Exited · code 3')
+  expect(last.at(-1)).toMatch(/line 1999 x+$/)
+  expect(last.at(-1)!.length).toBeLessThanOrEqual(64 * 1024)
+})
+
+test('a scroll up during a read keeps the first line of the text', async ($, on) => {
+  const world = worldOf({ file: lines(0, 1000) })
+  on('ui.scroll', () => ({}))
+  const { clock, view } = await shellView($, on, world)
+  const before = (await textsOf(view)).at(-1)!
+  world.file += lines(1000, 1100)
+  world.duringRead = () => personScrolls($, 57, -3)
+  await clock.advance(1000)
+  expect((await textsOf(view)).at(-1)).toBe(before)
+  await clock.advance(1000)
+  expect((await textsOf(view)).at(-1)).toBe(before + lines(1000, 1100))
 })
 
 test('ctui reads the output only when it changed, and only while the view is open', async ($, on) => {
@@ -219,19 +286,40 @@ test('after /clear the view closes, because its session is gone', async ($, on) 
   const { clock } = await shellView($, on, world)
   isCleared = true
   await clock.advance(1000)
-  expect(world.calls).toEqual(['open view', 'close view'])
+  expect(world.calls).toEqual(['open sidebar', 'open view', 'close view'])
 })
 
 for (const { name, focused, calls } of [
-  { name: 'at rest, the view opens and the Sidebar stays', focused: undefined, calls: ['open view'] },
+  { name: 'at rest, the Sidebar opens again for the name of its tab, and then the view opens in front', focused: undefined, calls: ['open sidebar', 'open view'] },
   { name: 'with the keyboard in the Sidebar, the Sidebar closes and opens again behind the view', focused: 'sidebar', calls: ['close sidebar', 'open view', 'open sidebar'] },
 ]) {
   test(name, async ($, on) => {
     const world = worldOf({ ...(focused && { focused }) })
     await shellView($, on, world)
     expect(world.calls).toEqual(calls)
+    expect(world.panes.get('sidebar')).toBe('Main session')
   })
 }
+
+test('the tab of the Sidebar has the name Main session only while the view is open', async ($, on) => {
+  const world = worldOf()
+  const { clock, view } = await shellView($, on, world)
+  world.calls.length = 0
+  await clock.advance(2000)
+  expect(world.calls).toEqual([])
+  expect(world.panes.get('sidebar')).toBe('Main session')
+  await view.press({ key: 'view-esc' })
+  await clock.advance(2000)
+  expect(world.calls).toEqual(['close view', 'open sidebar'])
+  expect(world.panes.get('sidebar')).toBe('Sidebar')
+})
+
+test('when another mod refuses the new name of the tab, the view still opens', async ($, on) => {
+  const world = worldOf()
+  on('ui.open', { id: 'sidebar' }, () => ({ deny: 'refused by acme' }))
+  await shellView($, on, world)
+  expect(world.calls).toEqual(['open view'])
+})
 
 test('a long command gets shorter by its cells, so its row keeps the time and one line', async ($, on) => {
   const { sidebar } = await shellView($, on, worldOf(), `echo ${'漢字'.repeat(20)}`)
@@ -264,7 +352,7 @@ test('a click on a subagent opens its messages, which follow the subagent until 
   expect((await openers(sidebar)).map(([key]) => key)).toEqual([AGENT_KEY])
   await sidebar.press({ key: AGENT_KEY })
   await clock.settle()
-  expect(world.opens).toMatchObject([{ id: 'view', title: 'Subagent', focus: true, closeOnEscape: true, placement: 'full' }])
+  expect(world.opens.at(-1)).toMatchObject({ id: 'view', title: 'Subagent', focus: true, closeOnEscape: true, placement: 'full' })
   const view = await paneOf($, 'view', { bodyColumns: 100 })
   expect(await textsOf(view)).toEqual(['Subagent', 'esc', 'Explore · list work dir', 'List the folder.', 'I **look**.'])
 
@@ -276,7 +364,7 @@ test('a click on a subagent opens its messages, which follow the subagent until 
   const reads = world.reads.length
   await clock.advance(5000)
   expect(world.reads).toHaveLength(reads)
-  expect(world.calls).toEqual(['open view'])
+  expect(world.calls).toEqual(['open sidebar', 'open view'])
 })
 
 test('a subagent whose messages Claude Code refuses has a row with no click', async ($, on) => {

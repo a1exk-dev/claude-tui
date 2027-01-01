@@ -334,15 +334,18 @@ const SIDEBAR = {
 
 // What the month total reads, changed by a test as it goes: the main
 // transcripts under `/home/a/.claude/projects/` by `<project>/<file>`, each
-// grep's paths, the plugin's store, the session id, a failing grep, and a
-// gate the transcript listing waits on.
+// grep's paths, the plugin's store, the session id, a failing grep, a store key
+// whose write fails, and the gates the transcript listing and the store writes
+// wait on.
 type World = {
   transcripts: Record<string, { mtimeMs: number; lines: string[] }>
   greps: string[][]
   store?: Record<string, unknown>
   session?: string
   grepFails?: boolean
+  unwritable?: string
   listed?: Promise<void>
+  written?: Promise<void>
   // Each folder under `projects` the month total listed.
   lists?: string[]
 }
@@ -373,7 +376,9 @@ function host(on: On, usage: SessionUsage, world: World = { transcripts: {}, gre
   })
   const store = (world.store ??= {})
   on('store.get', (_, e) => ({ value: store[e.key] }))
-  on('store.set', (_, e) => {
+  on('store.set', async (_, e) => {
+    await world.written
+    if (e.key === world.unwritable) throw new Error('ENOSPC')
     store[e.key] = e.value
     return { value: undefined }
   })
@@ -608,6 +613,29 @@ test('the cost row waits for the first scan', COST_AUTO, async ($, on) => {
   await clock.settle()
   await pane.redraw()
   expect(await costLine(pane)).toBe('5.75$ of 100$')
+})
+
+test('the cost row does not wait for the store writes', COST_AUTO, async ($, on) => {
+  let write = () => {}
+  const world: World = { transcripts: transcripts(), greps: [], written: new Promise((resolve) => (write = resolve)) }
+  const { clock, pane } = await start($, on, world)
+  expect(await costLine(pane)).toBe('5.75$ of 100$')
+  expect(world.store).toEqual({})
+  write()
+  await clock.settle()
+  expect(Object.keys(world.store ?? {})).toEqual(['cost:2026-10:a', 'cost:2026-10:running', 'cost:2026-10:b'])
+})
+
+test('a failed store write leaves the total whole, and the next scan reads that transcript again', COST_AUTO, async ($, on) => {
+  const world: World = { transcripts: transcripts(), greps: [], unwritable: 'cost:2026-10:b' }
+  const { clock, pane } = await start($, on, world)
+  expect(await costLine(pane)).toBe('5.75$ of 100$')
+  world.unwritable = undefined
+  await clock.advance(60_000)
+  await pane.redraw()
+  expect(world.greps).toEqual([['p1/a.jsonl', 'p1/running.jsonl', 'p2/b.jsonl'], ['p2/b.jsonl']])
+  expect(await costLine(pane)).toBe('5.75$ of 100$')
+  expect(world.store?.['cost:2026-10:b']).toMatchObject({ usd: 2.25 })
 })
 
 for (const [name, usage, options] of [

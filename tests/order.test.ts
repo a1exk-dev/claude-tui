@@ -13,6 +13,10 @@ test('no order, or an empty one, is the registry order', () => {
 })
 
 const ORDERS = [
+  { name: 'Speed joins the default sequence of 1.0.5 below Context', order: 'context,limits,todo,skills,mcp,agents', expected: DEFAULT },
+  { name: 'Speed joins below a moved Context', order: 'mcp,limits,context,todo,skills,agents', expected: ['mcp', 'limits', 'context', 'speed', 'todo', 'skills', 'agents'] },
+  { name: 'only Speed joins between listed ids', order: 'mcp,context,todo', expected: ['mcp', 'context', 'speed', 'todo', 'limits', 'skills', 'agents'] },
+  { name: 'a listed Speed keeps its position', order: 'speed,mcp,context', expected: ['speed', 'mcp', 'context', 'limits', 'todo', 'skills', 'agents'] },
   { name: 'listed ids lead; missing ones follow in registry order', order: 'agents,mcp', expected: ['agents', 'mcp', 'context', 'speed', 'limits', 'todo', 'skills'] },
   { name: 'repeated, blank and fixed ids drop', order: ' mcp ,context,mcp,git,versions,', expected: ['mcp', 'context', 'speed', 'limits', 'todo', 'skills', 'agents'] },
   // An absent External Sidebar plugin, or a section of a newer ctui, keeps its position.
