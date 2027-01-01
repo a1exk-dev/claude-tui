@@ -10,12 +10,12 @@ export type Level = 'success' | 'warning' | 'error'
 // The role of a bar's fill.
 export const level = (percent: number): Level => (percent < 50 ? 'success' : percent < 85 ? 'warning' : 'error')
 
-// `18,402`
-export const formatTokens = (tokens: number) => tokens.toLocaleString('en-US')
-
-// `200k`, `1M`
-export const formatWindow = (tokens: number) =>
-  tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : `${Math.round(tokens / 1000)}k`
+// A count in short form: `940`, `18.4k`, `124k`, `1.2M`. From 999,500 `k` would read 1000.
+export function shortNumber(count: number): string {
+  if (count < 1000) return `${count}`
+  const [value, unit] = count < 999_500 ? [count / 1000, 'k'] : [count / 1_000_000, 'M']
+  return `${value < 100 ? Math.round(value * 10) / 10 : Math.round(value)}${unit}`
+}
 
 // `0.21$`: the sign after the digits, as everywhere in the Limits section.
 export const formatUsd = (usd: number) => `${usd.toFixed(2)}$`
@@ -37,16 +37,20 @@ export function formatReset(resetsAt: string, now: number): string {
   return `resets in ${Math.floor(left / DAY)}d ${Math.floor((left % DAY) / HOUR)}h, ${clock}`
 }
 
-// A bar of `width` cells for `percent`: filled `━`, empty `─`. Past 100 it is full.
-export function bar(percent: number, width: number): { filled: string; empty: string } {
-  const cells = Math.max(width, 0)
-  const filled = Math.round((cells * Math.min(Math.max(percent, 0), 100)) / 100)
-  return { filled: '━'.repeat(filled), empty: '─'.repeat(cells - filled) }
-}
+const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0)
 
-// A percent right of a bar, at least 5 columns and always one space from it:
-// `   9%`, ` 100%`, ` 1133%`. The bar takes what is left of the row.
-export const formatPercent = (percent: number) => ` ${Math.round(percent)}%`.padStart(5)
+// The cells of each part in a bar of `width` cells that stands for `limit`, or
+// for all parts when they pass it. A part above 0 has at least 1 cell, and the
+// largest part takes the rounding error.
+export function barCells(parts: readonly number[], limit: number, width: number): number[] {
+  const total = sum(parts)
+  const scale = Math.max(limit, total)
+  const cells = parts.map((value) => (value > 0 ? Math.max(1, Math.round((value / scale) * width)) : 0))
+  const free = width - sum(cells)
+  if (free >= 0 && total < limit) return cells
+  const largest = parts.indexOf(Math.max(...parts))
+  return cells.map((count, index) => (index === largest ? Math.max(0, count + free) : count))
+}
 
 // `21s`, `1m 15s`, `15m 03s`, `1h 02m`.
 export function formatElapsed(ms: number): string {

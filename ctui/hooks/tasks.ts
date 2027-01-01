@@ -3,6 +3,7 @@
 // go to toasts, the live list goes to the sidebar").
 
 import type { Task } from '../types'
+import { cutTo } from './cells'
 import { formatElapsed } from './format'
 
 export type TaskNotification = {
@@ -10,6 +11,7 @@ export type TaskNotification = {
   status: string // an open word: completed, failed, killed, ...
   summary?: string
   exitCode?: number
+  durationMs?: number // a subagent's
 }
 
 const tag = (text: string, name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1]?.trim()
@@ -23,8 +25,19 @@ export function parseTaskNotification(text: string): TaskNotification | undefine
   if (!id || !status) return undefined
   const summary = tag(text, 'summary')
   const exitCode = summary && /exit code (\d+)/.exec(summary)?.[1]
-  return { id, status, ...(summary && { summary }), ...(exitCode && { exitCode: Number(exitCode) }) }
+  const durationMs = tag(text, 'duration_ms')
+  return {
+    id,
+    status,
+    ...(summary && { summary }),
+    ...(exitCode && { exitCode: Number(exitCode) }),
+    ...(durationMs && { durationMs: Number(durationMs) }),
+  }
 }
+
+// Each notification in the text of a message.
+export const parseTaskNotifications = (text: string): TaskNotification[] =>
+  (text.match(/<task-notification>[\s\S]*?<\/task-notification>/g) ?? []).flatMap((block) => parseTaskNotification(block) ?? [])
 
 const REASONS: Record<string, string> = {
   model_not_found: 'model not found',
@@ -40,65 +53,86 @@ export const failureReason = (error: string) => REASONS[error] ?? error.replaceA
 
 // A failed notification's reason: an agent's API error cut at its first
 // period, or a shell's exit code.
-export function notificationReason(note: TaskNotification): string | undefined {
+export function notificationReason(note: Pick<TaskNotification, 'summary' | 'exitCode'>): string | undefined {
   const api = note.summary && /API error: ([^.]+)/.exec(note.summary)?.[1]?.trim()
   return api || (note.exitCode !== undefined ? `exit code ${note.exitCode}` : undefined)
 }
 
+// One start or end of a task, or a notice of ctui itself. A stop shows nothing.
+type TaskEvent = 'started' | 'done' | 'failed' | 'stopped'
+type TaskToast = { event: TaskEvent; task: Task }
+type Notice = { notice: string }
+export type Toast = TaskToast | Notice
+
+export const isNotice = (toast: Toast): toast is Notice => 'notice' in toast
+const isTaskToast = (toast: Toast): toast is TaskToast => 'event' in toast
+export const isStart = (toast: Toast) => isTaskToast(toast) && toast.event === 'started'
+
 // One line: a toast draws `\n` as `�`.
 const line = (text: string) => text.replace(/\s*\n\s*/g, ' ')
 
-export const firstLine = (text: string) => text.trim().split('\n')[0] ?? ''
+// The box draws 3 rows of 40 columns: a longer name would push out the time or the reason.
+const NAME_COLUMNS = 60
 
-export const toastText = {
-  started: (task: Task) =>
-    line(
-      task.kind === 'shell'
-        ? `$ ${task.label} started in background`
-        : task.kind === 'workflow'
-          ? `◆ workflow started: ${task.label}`
-          : `◆ ${task.type} started: ${task.label}`,
-    ),
-  ended: (task: Task) =>
-    line(
-      task.status === 'completed'
-        ? `✓ ${task.type} done · ${task.label} · ${formatElapsed((task.endedAt ?? task.startedAt) - task.startedAt)}`
-        : task.status === 'failed'
-          ? `✗ ${task.type} failed${task.reason ? `: ${task.reason}` : ''}`
-          : `✗ ${task.type} ${task.status}`,
-    ),
+const toastName = ({ label }: Task) => cutTo(line(label), NAME_COLUMNS)
+
+const PLURAL = { agent: 'subagents', shell: 'shells', workflow: 'workflow runs' }
+
+// The toast of `merged`, waiting toasts of one kind and one event, from the oldest.
+function toastText(first: TaskToast, merged: readonly TaskToast[]) {
+  const { event, task } = first
+  if (merged.length > 1) return `${merged.length} ${PLURAL[task.kind]} ${event}: ${toastName(task)}, …`
+  const title = `${task.type.charAt(0).toUpperCase()}${task.type.slice(1)} ${event}`
+  const detail =
+    event === 'done' ? formatElapsed((task.endedAt ?? task.startedAt) - task.startedAt) : event === 'failed' ? line(task.reason ?? '') : ''
+  return `${title}: ${toastName(task)}${detail ? ` · ${detail}` : ''}`
 }
 
-// One toast waiting in the queue; `id` is its task's.
-export type Toast = { id: string; end: boolean; text: string }
-
-// Adds a toast: an end goes ahead of the waiting starts and drops its own
-// task's waiting start.
+// Adds a toast. An end or a stop drops its own task's waiting start, and a
+// second equal event of one task replaces the first.
 export function enqueue(queue: readonly Toast[], toast: Toast): Toast[] {
-  if (!toast.end) return [...queue, toast]
-  const rest = queue.filter((waiting) => waiting.end || waiting.id !== toast.id)
-  const at = rest.findIndex((waiting) => !waiting.end)
-  return at < 0 ? [...rest, toast] : [...rest.slice(0, at), toast, ...rest.slice(at)]
+  if (isNotice(toast)) return [...queue, toast]
+  const { event, task } = toast
+  const rest = queue.filter(
+    (waiting) => isNotice(waiting) || waiting.task.id !== task.id || (waiting.event !== event && waiting.event !== 'started'),
+  )
+  return event === 'stopped' ? rest : [...rest, toast]
 }
 
-export const startedToast = (task: Task): Toast => ({ id: task.id, end: false, text: toastText.started(task) })
+// The next toast's text and what still waits: notices one by one, then
+// failures, ends and starts, each merged with its equals.
+export function takeNext(queue: readonly Toast[]): { text: string; rest: Toast[] } | undefined {
+  const notice = queue.find(isNotice)
+  if (notice) return { text: notice.notice, rest: queue.filter((toast) => toast !== notice) }
+  const events = queue.filter(isTaskToast)
+  for (const event of ['failed', 'done', 'started'] as const) {
+    const first = events.find((toast) => toast.event === event)
+    if (!first) continue
+    const merged = events.filter((toast) => toast.event === event && toast.task.kind === first.task.kind)
+    return { text: toastText(first, merged), rest: events.filter((toast) => !merged.includes(toast)) }
+  }
+  return undefined
+}
 
-// Ends a running task and returns its toast. A shell nested under a Workflow
-// run raises none, and a run's end removes its shells.
+// Ends a running task and returns its toast. Any end word but `completed` and
+// `failed` is a stop (the person's, or Claude's TaskStop). An ended shell has no
+// row, so it goes. A shell under a Workflow run raises no toast, nor does a
+// failure from before the toasts came on. A run's end removes its shells.
 export function endTask(
   tasks: Record<string, Task>,
   task: Task,
   status: string,
   now: number,
-  toast: boolean,
 ): Toast[] {
   const ended: Task = { ...task, status, endedAt: now }
-  tasks[task.id] = ended
+  if (task.kind === 'shell') delete tasks[task.id]
+  else tasks[task.id] = ended
   if (task.kind === 'workflow') {
     for (const child of Object.values(tasks)) if (child.parent === task.id) delete tasks[child.id]
   }
   const quiet = tasks[task.parent ?? '']?.kind === 'workflow'
-  return toast && !quiet ? [{ id: task.id, end: true, text: toastText.ended(ended) }] : []
+  const event = status === 'completed' ? 'done' : status === 'failed' ? 'failed' : 'stopped'
+  return quiet || (event === 'failed' && task.isFailureQuiet) ? [] : [{ event, task: ended }]
 }
 
 // One `$.agent.list()` read, less the teammates, and when it started: a slow
@@ -116,12 +150,14 @@ function removeAgents(tasks: Record<string, Task>, gone: (agent: Task) => boolea
 }
 
 // Merges the rows carried across /clear or /resume. An agent the list doesn't
-// name no longer exists: it stays out.
-export function mergeCarry(tasks: Record<string, Task>, carried: Record<string, Task>, read: AgentRead) {
+// name no longer exists: it stays out. Returns the rows it added.
+export function mergeCarry(tasks: Record<string, Task>, carried: Record<string, Task>, read: AgentRead): Task[] {
   const named = namedIn(read)
   const kept = { ...carried }
   removeAgents(kept, (agent) => !named.has(agent.id))
-  for (const task of Object.values(kept)) tasks[task.id] ??= task
+  const added = Object.values(kept).filter(({ id }) => !tasks[id])
+  for (const task of added) tasks[task.id] = task
+  return added
 }
 
 // The list's words that end an agent. `running` starts an ended one again, and
@@ -166,7 +202,7 @@ function endAbsentAgents(tasks: Record<string, Task>, read: AgentRead, now: numb
     tasks[task.id] = task
     if (task.status !== 'running') continue
     const status = task.aborted ? 'interrupted' : task.reason ? 'failed' : 'completed'
-    raised.push(...endTask(tasks, task, status, now, status !== 'interrupted'))
+    raised.push(...endTask(tasks, task, status, now))
   }
   return raised
 }
@@ -189,11 +225,11 @@ export function applyAgentList(tasks: Record<string, Task>, read: AgentRead, now
     if (held.listed === agent.status || task.status === agent.status) continue
     if (agent.status === 'running') {
       const { endedAt, reason, aborted, ...rest } = task
-      tasks[agent.id] = { ...rest, status: 'running' }
+      tasks[agent.id] = { ...rest, status: 'running', startedAt: now }
     } else if (!ENDED_STATUSES.has(agent.status)) {
       continue
     } else if (task.status === 'running') {
-      raised.push(...endTask(tasks, task, endWord(task, agent.status), now, agent.status !== 'killed'))
+      raised.push(...endTask(tasks, task, endWord(task, agent.status), now))
     } else if (task.status !== 'failed') {
       tasks[agent.id] = { ...task, status: agent.status }
     }
@@ -218,8 +254,16 @@ export function markTurn(tasks: Record<string, Task>, id: string, reason: string
 }
 
 // How a `completed` notification's summary ends when only the agent's turn did.
-// Engine text, as checked on 2.1.300 and 2.1.325 (#474): recheck it on a version bump.
+// Engine text, as checked on 2.1.300, 2.1.325 and 2.1.358 (#474): recheck it on a version bump.
 const WAITING = '" is waiting on its own background work'
+export const waitsOnItsWork = (note: TaskNotification) => note.summary?.endsWith(WAITING) ?? false
+
+// How the summary of a shell that reached its time limit ends. Its status is
+// `killed`, as for a stop. The text before it can hold a command of the person,
+// so it counts only after the closing quote. Engine text, as read in the binary
+// of 2.1.358: recheck it on a version bump.
+const TIME_LIMIT = /" stopped after reaching its background time limit(?:; the sandbox blocked [^"]*)?$/
+export const reachedTimeLimit = ({ summary = '' }: Pick<TaskNotification, 'summary'>) => TIME_LIMIT.test(summary)
 
 // A notification ends a held shell or Workflow run, and a held agent that
 // failed or completed. Claude Code also sends `completed` when an agent's turn
@@ -235,21 +279,13 @@ export function applyNotification(tasks: Record<string, Task>, note: TaskNotific
     const reasoned = reason && !task.reason ? { ...task, reason } : task
     tasks[task.id] = reasoned
     const waits =
-      note.summary?.endsWith(WAITING) ||
+      waitsOnItsWork(note) ||
       Object.values(tasks).some((child) => child.parent === task.id && child.status === 'running')
     const ends = note.status === 'failed' || (note.status === 'completed' && !waits)
-    return ends && task.status === 'running' ? endTask(tasks, reasoned, endWord(task, note.status), now, true) : []
+    return ends && task.status === 'running' ? endTask(tasks, reasoned, endWord(task, note.status), now) : []
   }
   if (task.status !== 'running') return []
-  const toast = note.status === 'completed' || note.status === 'failed'
-  return endTask(tasks, reason ? { ...task, reason } : task, note.status, now, toast)
-}
-
-// Ended rows show this long.
-export const ENDED_MS = 8000
-
-export function dropEnded(tasks: Record<string, Task>, now: number) {
-  for (const task of Object.values(tasks)) {
-    if (task.endedAt !== undefined && now - task.endedAt >= ENDED_MS) delete tasks[task.id]
-  }
+  // Nobody stopped it, so the time limit is a failure.
+  if (note.status === 'killed' && reachedTimeLimit(note)) return endTask(tasks, { ...task, reason: 'timeout' }, 'failed', now)
+  return endTask(tasks, reason ? { ...task, reason } : task, note.status, now)
 }

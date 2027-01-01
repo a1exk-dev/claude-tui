@@ -1,8 +1,8 @@
-import type { SidebarPlugin } from '../plugin'
+import type { DrawnPlugin } from '../plugin'
 
 // The Sidebar footer: installed versions and the Theme, no update icon
 // (MEMORY.md). One row where it fits the body width, else two.
-const plugin: SidebarPlugin = {
+const plugin: DrawnPlugin = {
   id: 'versions',
   title: 'Versions',
   slot: 'footer',

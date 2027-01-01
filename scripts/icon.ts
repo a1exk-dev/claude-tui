@@ -15,7 +15,7 @@ const OFFSET = (SIZE - N * PITCH + GAP) / 2
 // Samples per pixel side, to antialias the rounded corners.
 const SS = 4
 
-// The design renders' colours (docs/design/sidebar.html), each mark keeping its role from ctui/plugins/marks.tsx.
+// The design renders' colours (docs/design/sidebar.html), each mark keeping its role from ctui/plugins/marks.ts.
 const panel = '#141414'
 const unlit = '#1b1b1b'
 const green = '#7fd88f'

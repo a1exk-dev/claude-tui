@@ -10,3 +10,4 @@ prototypes/
 node_modules/
 evals/results/
 ctui/tsconfig.json
+examples/*/tsconfig.json

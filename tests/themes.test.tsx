@@ -4,9 +4,9 @@ import { type Engine, expect, mock, test } from 'claude-code/testing'
 import { plugins } from '../plugins'
 
 // Scenario: the Sidebar under a Theme (MEMORY.md "Sidebar colors inherit the
-// Claude Code theme"). Picking one in `/ctui` reloads the mod with the new
-// `theme` option (tests/menu.test.tsx); the Sidebar then draws with that
-// Theme's role hexes, read from `ctui/themes/<slug>.json`.
+// Claude Code theme"). Picking one in `/ctui` applies at once
+// (tests/settings-store.test.tsx); the Sidebar then draws with that Theme's
+// role hexes, read from `ctui/themes/<slug>.json`.
 
 // The manifest's `theme` options and Everforest's role keys, cut down from
 // `ctui/.claude-plugin/plugin.json` and `ctui/themes/everforest.json`.
@@ -87,14 +87,19 @@ test('with a Theme selected the Sidebar draws its role hexes', { options: { them
   expect(colors.filter((color) => keys.includes(color as string))).toEqual([])
 })
 
-test("with a Theme selected a title row hovers in the Theme's accent", { options: { theme: 'everforest' } }, async ($, on) => {
-  mock.clock(on)
-  files(on)
-  const { drawn } = await sidebar($)
-  const hover = { scope: 'foldrow-context', color: EVERFOREST.overrides.suggestion }
-  expect(await drawn.drawn({ in: 'foldrow-context' })).toMatchObject({ children: [{ type: 'Text', hover }, { type: 'Box' }] })
-  expect(await drawn.drawn({ in: 'fold-context' })).toMatchObject({ type: 'Text', hover })
-})
+for (const { name, env, backgroundColor } of [
+  { name: "12% of the Theme's text in its glass", env: {}, backgroundColor: '#494d4e' },
+  { name: 'a grey under tmux', env: { TMUX: '/tmp/tmux-1000/default,1,0' }, backgroundColor: '#4c4c4c' },
+]) {
+  test(`with a Theme selected the title row below the pointer has its own background: ${name}`, { options: { theme: 'everforest' } }, async ($, on) => {
+    mock.clock(on)
+    files(on, env)
+    const { drawn } = await sidebar($)
+    const scope = 'foldrow-context'
+    expect(await drawn.drawn({ in: 'foldrow-context' })).toMatchObject({ hover: { scope, backgroundColor } })
+    expect(await drawn.drawn({ in: 'fold-context' })).toMatchObject({ hover: { scope, color: EVERFOREST.overrides.text, backgroundColor } })
+  })
+}
 
 test('under inherit the Sidebar draws with key names', async ($, on) => {
   mock.clock(on)
@@ -109,13 +114,13 @@ const rules = async (drawn: Awaited<ReturnType<typeof pane>>) =>
 test('under inherit the rules between sections draw subtle', async ($, on) => {
   mock.clock(on)
   files(on)
-  expect(await rules((await sidebar($)).drawn)).toEqual(Array(5).fill('subtle'))
+  expect(await rules((await sidebar($)).drawn)).toEqual(Array(6).fill('subtle'))
 })
 
 test("with a Theme selected the rules draw in the Theme's subtle", { options: { theme: 'everforest' } }, async ($, on) => {
   mock.clock(on)
   files(on)
-  expect(await rules((await sidebar($)).drawn)).toEqual(Array(5).fill(EVERFOREST.overrides.subtle))
+  expect(await rules((await sidebar($)).drawn)).toEqual(Array(6).fill(EVERFOREST.overrides.subtle))
 })
 
 test("with a Theme selected the Sidebar's root paints the Theme's glass", { options: { theme: 'everforest' } }, async ($, on) => {
@@ -146,13 +151,13 @@ test('under inherit the Sidebar paints no background', async ($, on) => {
 // no dock color, the Sidebar paints that theme's glass and follows a switch.
 
 const OFF = Object.fromEntries(
-  [...['context', 'limits', 'todo', 'mcp', 'agents'].map((id) => `${id}_enable`), 'agents_toasts'].map((key) => [key, false]),
+  [...['context', 'speed', 'limits', 'todo', 'mcp', 'agents'].map((id) => `${id}_enable`), 'agents_toasts'].map((key) => [key, false]),
 )
 
 // The always-on git header and versions footer: outside a repo, with a version.
 function headerFooter(on: On) {
   on('session.cwd', () => ({ value: '/srv/x' }))
-  on('session.version', () => ({ value: { version: '2.1.292' } }))
+  on('session.version', () => ({ value: { version: '2.1.358' } }))
   on('process.run', () => ({
     value: { exitCode: 128, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
@@ -166,7 +171,7 @@ function claudeHome(on: On, world: { theme: string; file: string; mtimeMs: numbe
   headerFooter(on)
   mock.env(on, { HOME: '/home/a', ...env })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
-  on('env.set', () => ({ value: undefined }))
+  on('env.set', () => ({ value: {} }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('settings.read', () => ({ value: {} }))
   on('config.list', () => ({ value: [{ ...THEME_ROW, key: 'theme', value: world.theme }] }))
@@ -181,7 +186,7 @@ function claudeHome(on: On, world: { theme: string; file: string; mtimeMs: numbe
   })
 }
 
-test('under inherit a custom /theme without a dock color paints its glass, and follows a switch', { options: OFF }, async ($, on) => {
+test('under inherit a custom /theme without a dock color paints its glass and the row below the pointer, and follows a switch', { options: OFF }, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const world = { theme: 'custom:omarchy', file: omarchy('#1a1b26', '#a9b1d6'), mtimeMs: 1 }
   claudeHome(on, world)
@@ -189,19 +194,25 @@ test('under inherit a custom /theme without a dock color paints its glass, and f
   await clock.settle()
   const drawn = await pane($, 'sidebar')
   const background = async () => ((await drawn.drawn()) as { props: { backgroundColor?: string } }).props.backgroundColor
+  // Skills stays on in OFF: its title row.
+  const rowBackground = async () =>
+    ((await drawn.drawn({ in: 'foldrow-skills' })) as { hover?: { backgroundColor?: string } }).hover?.backgroundColor
   expect(await background()).toBe('#232431')
+  expect(await rowBackground()).toBe('#333545')
 
   // An Omarchy switch to Everforest rewrites the file.
   Object.assign(world, { file: omarchy('#2d353b', '#d3c6aa'), mtimeMs: 2 })
   await clock.advance(1000)
   await drawn.redraw()
   expect(await background()).toBe('#373e42')
+  expect(await rowBackground()).toBe('#4a4e4e')
 
   // A built-in /theme pick: Claude Code's dock, no paint.
   world.theme = 'dark'
   await clock.advance(1000)
   await drawn.redraw()
   expect(await background()).toBeUndefined()
+  expect(await rowBackground()).toBe('userMessageBackgroundHover')
 })
 
 test('under tmux a custom /theme without a dock color paints its glass as a grey', { options: OFF }, async ($, on) => {
@@ -234,13 +245,37 @@ test('after /clear empties $.state, the tick paints the glass again', { options:
   expect(await background()).toBe('#373e42')
 })
 
+// #566: `$.state` outlives a reload, so the new module starts with the old
+// `/theme`'s colors, which these state hooks hold until ctui sets its own.
+test('after a reload, a /theme with no file clears the kept glass and row background', { options: OFF }, async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  claudeHome(on, { theme: 'custom:ctui:everforest', file: '', mtimeMs: 1 })
+  const kept = new Map([['glass', '#373e42'], ['rowBackground', '#4a4e4e']])
+  on('state.get', async ($, e, next) => (kept.has(e.key) ? { value: { value: kept.get(e.key), version: 0 } } : next(e)))
+  on('state.set', async ($, e, next) => {
+    kept.delete(e.key)
+    return next(e)
+  })
+  const drawn = await pane($, 'sidebar')
+  const background = async () => ((await drawn.drawn()) as { props: { backgroundColor?: string } }).props.backgroundColor
+  const rowBackground = async () =>
+    ((await drawn.drawn({ in: 'foldrow-skills' })) as { hover?: { backgroundColor?: string } }).hover?.backgroundColor
+  expect(await background()).toBe('#373e42')
+  expect(await rowBackground()).toBe('#4a4e4e')
+  await $.session.start({ cwd: '/srv/x', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await drawn.redraw()
+  expect(await background()).toBeUndefined()
+  expect(await rowBackground()).toBe('userMessageBackgroundHover')
+})
+
 test('Claude Code keeps its themes in CLAUDE_CONFIG_DIR when that is set', { options: OFF }, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const file = omarchy('#2d353b', '#d3c6aa')
   headerFooter(on)
   mock.env(on, { HOME: '/home/a', CLAUDE_CONFIG_DIR: '/cfg' })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
-  on('env.set', () => ({ value: undefined }))
+  on('env.set', () => ({ value: {} }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('settings.read', () => ({ value: {} }))
   on('config.list', () => ({ value: [{ ...THEME_ROW, key: 'theme', value: 'custom:omarchy' }] }))

@@ -1,7 +1,7 @@
 # Live-check harness
 
 Drives the pinned Claude Code (`node_modules/.bin/claude --plugin-dir ./ctui`) in a **bare pty** and reads the
-screen back cell by cell: text, background runs, per-cell `fg`/`bg`, bold and underline. No tmux — tmux
+screen back cell by cell: text, background runs, per-cell `fg`/`bg`, bold, underline and inverse. No tmux — tmux
 under-reports painted blank cells and never delivers ctrl+x x.
 
 The files, all under `.claude/skills/live-checks/harness/`:
@@ -76,7 +76,7 @@ One step per line, `#` comments and blank lines skipped. Each prints its own ech
 | `wait <s>` | read the child's output for that long |
 | `type <text>` | type text (no Enter) |
 | `enter` | press Enter, submitting a prompt |
-| `key <escaped>` | send bytes, written with `\x1b[B`, `\x18\t`, `\e`, `\n`, `\r`, `\t` escapes |
+| `key <escaped>` | send bytes, written with `\x1b[B`, `\x18\t`, `\e`, `\n`, `\r`, `\t` escapes. For `ctrl+x` then `k`, send `key \x18`, `wait 0.3`, `key k`: one step with the two keys does nothing |
 | `click <col> <row>` | SGR mouse press and release at 0-based col,row |
 | `move <col> <row>` | move the pointer there, for a hover |
 | `wheel <col> <row> up\|down` | one wheel notch there |
@@ -86,8 +86,8 @@ One step per line, `#` comments and blank lines skipped. Each prints its own ech
 | `sh <command>` | run a shell command on the side and print its output |
 | `dump` | every row as numbered text |
 | `dumpbg` | every row as its background runs, `<color>:<first>-<last>`, where a color is `#rrggbb`, `idx<n>` or `default` |
-| `cells <row> <a> <b>` | per-cell `fg`, `bg`, `b` (bold) and `u` (underline) over a column range |
-| `runs <row>` | one row as its `fg`/`bg`/`b`/`u` runs with each run's text — how a theme role is read |
+| `cells <row> <a> <b>` | per-cell `fg`, `bg`, `b` (bold), `u` (underline) and `i` (inverse) over a column range |
+| `runs <row>` | one row as its `fg`/`bg`/`b`/`u`/`i` runs with each run's text — how a theme role is read |
 | `grep <text>` | the numbered rows holding that text |
 | `watch <timeout-s> <text>` | wait for text to appear and print the **measured ms**, or `NOT FOUND` |
 | `anim <count> <interval-s> <text>` | sample the rows holding that text over time, for a spinner |
@@ -105,7 +105,7 @@ Measured on the pin at 45 rows, with no dragged or keyed `dockColumns`:
 | 150 cols | col 107 | cols 108–149 | 42 | cols 110–147 |
 | 170 cols | col 116 | cols 117–169 | 53 | cols 117–167 |
 
-Content sits 2 columns inside the body, so a count or a folded summary ends 2 columns before the frame. A
+Content sits 2 columns inside the body, except the scroll bar, which takes the body's last column. So a count or a folded summary ends 2 columns before the frame. A
 section's rows are indented 2 further than the git header's, so at 150 columns a header glyph sits at col 110
 and a section row's glyph at col 112 — the column each `glyph-columns` check reads as its content column 0. The
 Sidebar asks for 42 columns from 144 and 53 from 160; below 110 it does not dock. `dockColumns` in `.claude.json`
@@ -122,7 +122,8 @@ drive a fold `grep` the title for its row and click col 113 at 150 columns.
 - ctui Everforest paints the body one flat `#363d41`, Catppuccin Latte `#e5e7ed`. Under `inherit` the body takes
   the `/theme`'s dock color, so no frame shows. Under `inherit` on the seeded `custom:fixture` it is that
   theme's background `#2d353b` mixed 6% toward its foreground `#d3c6aa`, which is `#373e42`.
-- Flexoki Light draws fold arrows in `#706e69` and a hovered arrow in `#205ea6`.
+- Flexoki Light draws fold arrows in `#706e69`. Below the pointer, the arrow is `#100f0f` and the title row's
+  background `#d6d3ca`, on a glass of `#f1eee3`.
 
 ## Cost and care
 

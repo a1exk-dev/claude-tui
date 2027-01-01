@@ -8,11 +8,11 @@ Use Node 22.18 or newer, which runs `.ts` files without a flag. Run `npm ci`. It
 
 ## Checks
 
-Run `node scripts/check.ts` before each commit. It runs `tsc` (against the pin's types and, for ctui's production code, the support floor's), `claude plugin validate ctui` and `validate .` (failing on any error or warning), `claude plugin test` on a scratch copy of `ctui/` with `tests/` inside, the consistency checks (`ctui/`'s tracked files against `ctui/package.json`'s `files`; Sidebar plugin folders, registry imports and `<id>_enable` keys; themes; both READMEs, `ctui/hooks/floor.ts` and the floor types against the pin and the floor; the root README's `/plugin` lines against `ctui/README.md`'s; `ctui/README.md`'s Examples, Support, Privacy and data and Troubleshooting sections and its security link), the Theme generator's tests in `scripts/themes.test.ts`, the cost live check's fixture generator's tests in `scripts/cost-fixture.test.ts`, the release version's tests in `scripts/release-version.test.ts`, the changelog's tests in `scripts/changelog.test.ts`, `plugin.json`'s version tests in `scripts/plugin-version.test.ts`, the back-merge's tests in `scripts/back-merge.test.ts`, a check that `node scripts/themes.ts` would change no Theme and no `docs/configuration.md` table, and `cspell`. A word it flags that is spelled right, such as a new name, goes in `cspell.json`'s `words`. It exits 1 when `node_modules/.bin/claude` or `cspell` is missing. CI runs the same command. The whole run stays under the 2-minute ceiling in the `MEMORY.md` entry "Tests cover real usage"; nothing asserts it, so watch it as the suite grows.
+Run `node scripts/check.ts` before each commit. It runs `tsc` (against the pin's types and, for ctui's production code, the support floor's), `claude plugin validate ctui` and `validate .` (failing on any error or warning), `claude plugin test` on a scratch copy of `ctui/` with `tests/` inside, the consistency checks (`ctui/`'s tracked files against `ctui/package.json`'s `files`; Sidebar plugin folders, registry imports and `<id>_enable` keys; themes; both READMEs, `ctui/hooks/floor.ts`, `plugin.json`'s `engines` and the floor types against the pin and the floor; the root README's `/plugin` lines against `ctui/README.md`'s; `ctui/README.md`'s Examples, Support, Privacy and data and Troubleshooting sections and its security link), the Theme generator's tests in `scripts/themes.test.ts`, the cost live check's fixture generator's tests in `scripts/cost-fixture.test.ts`, the release version's tests in `scripts/release-version.test.ts`, the release tags' tests in `scripts/release.test.ts`, the changelog's tests in `scripts/changelog.test.ts`, `plugin.json`'s version tests in `scripts/plugin-version.test.ts`, the back-merge's tests in `scripts/back-merge.test.ts`, the author guide's code examples and the sample plugin against the exported types in `scripts/author-kit.test.ts`, a check that `node scripts/themes.ts` would change no Theme and no `docs/configuration.md` table, and `cspell`. A word it flags that is spelled right, such as a new name, goes in `cspell.json`'s `words`. It exits 1 when `node_modules/.bin/claude` or `cspell` is missing. CI runs the same command. The whole run stays under the 2-minute ceiling in the `MEMORY.md` entry "Tests cover real usage"; nothing asserts it, so watch it as the suite grows.
 
 ## Tests
 
-`tests/*.test.ts(x)` hold unit tests per module, and scenario tests that drive the hooks through real usage with the `claude-code/testing` drivers. They live outside `ctui/`, because Anthropic's plugin directory scans that whole folder, and `claude plugin test` runs only tests under the plugin's folder: `node scripts/check.ts` copies `ctui/` into a scratch folder in the OS temp dir with `tests/` inside, runs them there and removes the copy. A test imports from `../hooks/…` and `../plugins/…` as if it sat in `ctui/tests/`, and the root `tsconfig.json`'s `rootDirs` resolves those for the type check and editors.
+`tests/*.test.ts(x)` hold unit tests per module, and scenario tests that drive the hooks through real usage with the `claude-code/testing` drivers. They live outside `ctui/`, because Anthropic's plugin directory scans that whole folder, and `claude plugin test` runs only tests under the plugin's folder: `node scripts/check.ts` copies `ctui/` into a scratch folder in the OS temp dir with `tests/` and `examples/` inside, runs them there and removes the copy. A test imports from `../hooks/…` and `../plugins/…` as if it sat in `ctui/tests/`, and the root `tsconfig.json`'s `rootDirs` resolves those for the type check and editors.
 
 ## Live checks
 
@@ -71,7 +71,21 @@ On the `release/X.Y.Z` or `hotfix/<name>` branch, do these steps and commit the 
 1. Run `node scripts/prepare-release.ts`. It takes the version from the branch name and writes it into `ctui/.claude-plugin/plugin.json`.
 2. Write the release's entry on top of [`ctui/CHANGELOG.md`](ctui/CHANGELOG.md) with the `common-changelog` skill, which [`docs/agents/changelog-policy.md`](docs/agents/changelog-policy.md) configures. On a `hotfix/<name>` branch, give the skill the version that step 1 printed. The entry lists only the changes that a user of ctui sees. Entries up to 1.0.3 keep their older form.
 
-Review the entry in the pull request into `main`. Its required check fails unless the top entry names the branch's version and `plugin.json`'s `version` equals it, and on the merge `release.yml` uses that entry, without its heading, as the GitHub Release body.
+Review the entry in the pull request into `main`. Its required check fails unless the top entry names the branch's version and `plugin.json`'s `version` equals it, and on the merge `release.yml` makes the tags `v<version>` and `ctui--v<version>` on the merge commit, and uses that entry, without its heading, as the GitHub Release body.
+
+### Install check
+
+`engines` in `plugin.json` keeps people on Claude Code 2.1.323 up to the support floor on the newest ctui that works for them. Check this on Claude Code 2.1.340 two times: before the merge, from a scratch copy of the repository that has the release commit on its default branch and the two tags `ctui--v1.0.5` and `ctui--v<version>`, and after the release, from `a1exk-dev/claude-tui`. It needs no sign-in and no model turn:
+
+```bash
+DIR=$(mktemp -d)
+npm install --prefix "$DIR" @anthropic-ai/claude-code@2.1.340
+export CLAUDE_CONFIG_DIR="$DIR/config"
+"$DIR/node_modules/.bin/claude" plugin marketplace add <owner/repo or git URL>
+"$DIR/node_modules/.bin/claude" plugin install ctui@claude-tui
+```
+
+It passes when the last command prints `Installed 1.0.5, the newest that works on your version`. Add the scratch copy from a git URL that starts with `http`, not as a local folder: Claude Code installs the newest ctui from a folder on every version.
 
 ## Pull requests and pin bumps
 

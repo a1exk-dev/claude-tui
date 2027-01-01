@@ -6,7 +6,7 @@ import {
   failureReason,
   notificationReason,
   parseTaskNotification,
-  toastText,
+  takeNext,
   type Toast,
 } from '../hooks/tasks'
 import type { Task } from '../types'
@@ -78,6 +78,7 @@ test('parseTaskNotification reads a completed shell and agent', () => {
     id: 'ab89930ac3538a164',
     status: 'completed',
     summary: 'Agent "ok probe" finished',
+    durationMs: 971,
   })
 })
 
@@ -106,7 +107,7 @@ test('failure reasons from a notification: the API error to its first period, or
   const reason = (text: string) => notificationReason(parseTaskNotification(text)!)
   expect(reason(AGENT_FAILED)).toBe("There's an issue with the selected model (claude-haiku-9-9-20990101)")
   expect(reason(SHELL_FAILED)).toBe('exit code 3')
-  expect(notificationReason({ id: 'a', status: 'failed' })).toBeUndefined()
+  expect(notificationReason({})).toBeUndefined()
 })
 
 const task = (fields: Partial<Task>): Task => ({
@@ -119,24 +120,43 @@ const task = (fields: Partial<Task>): Task => ({
   ...fields,
 })
 
-test('toast texts, one line each', () => {
-  expect(toastText.started(task({}))).toBe('◆ Explore started: list work dir')
-  expect(toastText.started(task({ kind: 'shell', type: 'shell', label: 'npm test' }))).toBe(
-    '$ npm test started in background',
-  )
-  expect(toastText.started(task({ kind: 'workflow', type: 'workflow', label: 'review' }))).toBe(
-    '◆ workflow started: review',
-  )
-  expect(toastText.started(task({ label: 'two\nlines' }))).toBe('◆ Explore started: two lines')
-  expect(toastText.ended(task({ status: 'completed', endedAt: 4000 }))).toBe('✓ Explore done · list work dir · 4s')
-  const shell = task({ kind: 'shell', type: 'shell', label: 'npm test', status: 'completed', endedAt: 75_000 })
-  expect(toastText.ended(shell)).toBe('✓ shell done · npm test · 1m 15s')
-  expect(toastText.ended(task({ status: 'failed', reason: 'model not found' }))).toBe(
-    '✗ Explore failed: model not found',
-  )
-  expect(toastText.ended(task({ status: 'failed' }))).toBe('✗ Explore failed')
-  expect(toastText.ended(task({ status: 'killed' }))).toBe('✗ Explore killed')
-})
+// The texts the queue shows for `toasts` that all wait together.
+function drained(toasts: readonly Toast[]) {
+  let queue = toasts.reduce<Toast[]>(enqueue, [])
+  const texts: string[] = []
+  for (let next = takeNext(queue); next; next = takeNext(queue)) {
+    texts.push(next.text)
+    queue = next.rest
+  }
+  return texts
+}
+
+const shellTask = (fields: Partial<Task>): Task => task({ kind: 'shell', type: 'shell', label: 'npm test', ...fields })
+const runTask = (fields: Partial<Task>): Task => task({ kind: 'workflow', type: 'workflow', label: 'review', ...fields })
+const WIDE = 'x'.repeat(60)
+
+for (const { name, tasks, event, text } of [
+  { name: 'a subagent starts', tasks: [task({ type: 'general', label: 'Review the API' })], event: 'started', text: 'General started: Review the API' },
+  { name: 'a subagent ends', tasks: [task({ type: 'general', label: 'Review the API', endedAt: 42_000 })], event: 'done', text: 'General done: Review the API · 42s' },
+  { name: 'a subagent fails with a reason', tasks: [task({ type: 'general', label: 'Review the API', reason: 'auth failed' })], event: 'failed', text: 'General failed: Review the API · auth failed' },
+  { name: 'a subagent fails with no reason', tasks: [task({})], event: 'failed', text: 'Explore failed: list work dir' },
+  { name: 'a shell starts', tasks: [shellTask({})], event: 'started', text: 'Shell started: npm test' },
+  { name: 'a shell ends', tasks: [shellTask({ endedAt: 75_000 })], event: 'done', text: 'Shell done: npm test · 1m 15s' },
+  { name: 'a shell fails', tasks: [shellTask({ reason: 'exit code 3' })], event: 'failed', text: 'Shell failed: npm test · exit code 3' },
+  { name: 'a Workflow run starts', tasks: [runTask({})], event: 'started', text: 'Workflow started: review' },
+  { name: 'a line break in a name', tasks: [task({ label: 'two\nlines' })], event: 'started', text: 'Explore started: two lines' },
+  { name: 'a name of 60 columns', tasks: [shellTask({ label: WIDE })], event: 'started', text: `Shell started: ${WIDE}` },
+  { name: 'a longer name keeps its detail', tasks: [shellTask({ label: `${WIDE}x`, reason: 'exit code 3' })], event: 'failed', text: `Shell failed: ${'x'.repeat(59)}… · exit code 3` },
+  { name: 'a name of 60 columns in wide characters', tasks: [shellTask({ label: '漢'.repeat(30) })], event: 'started', text: `Shell started: ${'漢'.repeat(30)}` },
+  { name: 'a longer name in wide characters', tasks: [shellTask({ label: '漢'.repeat(31), reason: 'exit code 3' })], event: 'failed', text: `Shell failed: ${'漢'.repeat(29)}… · exit code 3` },
+  { name: 'merged subagents', tasks: [task({ label: 'Review the tests' }), task({ id: 'a2' }), task({ id: 'a3' }), task({ id: 'a4' })], event: 'started', text: '4 subagents started: Review the tests, …' },
+  { name: 'merged shells', tasks: [shellTask({ reason: 'exit code 3' }), shellTask({ id: 'b2' })], event: 'failed', text: '2 shells failed: npm test, …' },
+  { name: 'merged Workflow runs', tasks: [runTask({ endedAt: 4000 }), runTask({ id: 'w2' })], event: 'done', text: '2 workflow runs done: review, …' },
+] as const) {
+  test(`toast texts, one line each: ${name}`, () => {
+    expect(drained(tasks.map((task) => ({ event, task })))).toEqual([text])
+  })
+}
 
 test('the agent list acts on a change of its own status only', () => {
   const tasks = { a1: task({ id: 'a1', status: 'failed', endedAt: 1, listed: 'running' }) }
@@ -149,8 +169,8 @@ test('the agent list acts on a change of its own status only', () => {
 // Each word the list gives, against a running row and an ended one (#246, #474).
 const LIVE: Partial<Task> = { status: 'running', listed: 'running' }
 const ENDED: Partial<Task> = { status: 'completed', listed: 'completed', provenAt: 1, endedAt: 1 }
-const DONE = '✓ Explore done · list work dir · 4s'
-const FAILED = '✗ Explore failed'
+const DONE = 'Explore done: list work dir · 4s'
+const FAILED = 'Explore failed: list work dir'
 for (const [row, held, word, status, endedAt, toasts] of [
   ['a running row', LIVE, 'running', 'running', undefined, []],
   ['a running row', LIVE, 'idle', 'running', undefined, []],
@@ -173,14 +193,14 @@ for (const [row, held, word, status, endedAt, toasts] of [
     const tasks = { a1: task(held) }
     const raised = applyAgentList(tasks, { agents: [{ id: 'a1', status: word }], readAt: 4000 }, 4000)
     expect([tasks.a1.status, tasks.a1.endedAt]).toEqual([status, endedAt])
-    expect(raised.map((toast) => toast.text)).toEqual([...toasts])
+    expect(drained(raised)).toEqual([...toasts])
   })
 }
 
 // The list doesn't name the agent, on a read that started at 100 s and is
 // applied at 101 s. `after` is each row left, as its status and its end.
 const NAMED: Partial<Task> = { listed: 'running', provenAt: 99_000 }
-const ABSENT_DONE = '✓ Explore done · list work dir · 1m 41s'
+const ABSENT_DONE = 'Explore done: list work dir · 1m 41s'
 for (const { name, held, after, toasts } of [
   { name: 'no proof, started under 1 minute before the read', held: { startedAt: 40_001 }, after: [['running', undefined]], toasts: [] },
   { name: 'no proof, started exactly 1 minute before the read', held: { startedAt: 40_000 }, after: [['running', undefined]], toasts: [] },
@@ -194,7 +214,7 @@ for (const { name, held, after, toasts } of [
     const tasks: Record<string, Task> = { a1: task(held) }
     const raised = applyAgentList(tasks, { agents: [], readAt: 100_000 }, 101_000)
     expect(Object.values(tasks).map((left) => [left.status, left.endedAt])).toEqual(after)
-    expect(raised.map((toast) => toast.text)).toEqual(toasts)
+    expect(drained(raised)).toEqual(toasts)
   })
 }
 
@@ -208,17 +228,30 @@ test('a list read that started before the row ended leaves it ended; a later run
   expect([tasks.a1.status, tasks.a1.endedAt]).toEqual(['running', undefined])
 })
 
-const start = (id: string): Toast => ({ id, end: false, text: `start ${id}` })
-const end = (id: string): Toast => ({ id, end: true, text: `end ${id}` })
+const start = (id: string): Toast => ({ event: 'started', task: task({ id, label: id }) })
+const end = (id: string): Toast => ({ event: 'done', task: task({ id, label: id, endedAt: 1000 }) })
+const fail = (id: string): Toast => ({ event: 'failed', task: task({ id, label: id }) })
+const stop = (id: string): Toast => ({ event: 'stopped', task: task({ id, label: id }) })
+const shellOf = (event: 'started' | 'done', id: string): Toast => ({ event, task: shellTask({ id, label: id, endedAt: 1000 }) })
+const runOf = (event: 'started' | 'done', id: string): Toast => ({ event, task: runTask({ id, label: id, endedAt: 1000 }) })
 
-test('the queue takes an end before waiting starts, in arrival order among ends', () => {
-  let queue: Toast[] = []
-  for (const toast of [start('a'), start('b'), end('c'), end('d'), start('e')]) queue = enqueue(queue, toast)
-  expect(queue.map((toast) => toast.text)).toEqual(['end c', 'end d', 'start a', 'start b', 'start e'])
-})
-
-test("an end drops its own waiting start", () => {
-  let queue: Toast[] = []
-  for (const toast of [start('a'), start('b'), end('a')]) queue = enqueue(queue, toast)
-  expect(queue.map((toast) => toast.text)).toEqual(['end a', 'start b'])
-})
+for (const { name, toasts, texts } of [
+  {
+    name: 'the queue takes failures, then ends, then starts, and merges equal events',
+    toasts: [start('a'), start('b'), end('c'), end('d'), start('e'), fail('f')],
+    texts: ['Explore failed: f', '2 subagents done: c, …', '3 subagents started: a, …'],
+  },
+  {
+    name: 'kinds do not merge with each other, in arrival order',
+    toasts: [shellOf('done', 'b1'), end('a'), runOf('done', 'w1'), shellOf('done', 'b2')],
+    texts: ['2 shells done: b1, …', 'Explore done: a · 1s', 'Workflow done: w1 · 1s'],
+  },
+  { name: 'an end drops its own waiting start', toasts: [start('a'), start('b'), end('a')], texts: ['Explore done: a · 1s', 'Explore started: b'] },
+  { name: 'a stop drops its own waiting start and shows nothing', toasts: [start('a'), start('b'), stop('a')], texts: ['Explore started: b'] },
+  { name: 'a second end of one agent replaces the first', toasts: [end('a'), end('a')], texts: ['Explore done: a · 1s'] },
+  { name: 'a notice shows first and merges with nothing', toasts: [fail('a'), { notice: 'one' }, { notice: 'two' }], texts: ['one', 'two', 'Explore failed: a'] },
+] satisfies { name: string; toasts: Toast[]; texts: string[] }[]) {
+  test(name, () => {
+    expect(drained(toasts)).toEqual(texts)
+  })
+}

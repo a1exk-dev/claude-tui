@@ -38,6 +38,6 @@ test('any other branch throws', () => {
 })
 
 test('tags that are not v<semver> are ignored', () => {
-  assert.equal(nextVersion('hotfix/footer', ['v0.6.0', 'v9.9.9-rc.1', '1.0.0', 'v2.0', 'latest']), '0.6.1')
-  assert.throws(() => nextVersion('hotfix/footer', ['1.0.0', 'nightly']), /No v<semver> tag on main/)
+  assert.equal(nextVersion('hotfix/footer', ['v0.6.0', 'v9.9.9-rc.1', '1.0.0', 'v2.0', 'latest', 'ctui--v9.9.9']), '0.6.1')
+  assert.throws(() => nextVersion('hotfix/footer', ['1.0.0', 'nightly', 'ctui--v1.0.0']), /No v<semver> tag on main/)
 })
